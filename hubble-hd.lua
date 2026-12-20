@@ -2163,6 +2163,16 @@ end
 -- A galaxy that the view is going through thins out as there is less of it ahead: it starts to
 -- when this share of the way there is left, and none of it is left at this share.
 local THIN_FROM, THIN_TO = 0.5, 0.1
+-- What comes up or fades is drawn again each time this much of the light on the screen has come or
+-- gone, which is too small a step to see, and no more often than every FADE_EVERY frames. FADE_REST
+-- is the light of everything else, taking a big galaxy that fills the screen as 1.
+local FADE_STEP, FADE_REST = 0.012, 0.4
+local FADE_EVERY = 2
+-- Only what is this much of the sheet's height across is big enough for its coming or going to show.
+local FADE_SIZE = 0.05
+-- How many pixels a second the galaxy that the view is going through is drawn on while it fades. It
+-- is drawn often then, and this keeps that to about a third of what one core can do.
+local FADE_PIXELS = 1.2e7
 -- How many seconds a galaxy takes to come up sharp once the view starts to go through it.
 local SHARPEN = 1.2
 
@@ -2558,7 +2568,7 @@ local function develop(self, sheet)
     for x = first, last do
       local at = (y * width + x) * 3
       local red, green, blue = light[at], light[at + 1], light[at + 2]
-      if red + green + blue > 0.002 then
+      if red + green + blue > (sheet.smooth and 0.0005 or 0.002) then
         local dither = DITHER[y % 8 * 8 + x % 8]
         red = CURVE[min(CURVE_STEPS, red * scale)]
         green = CURVE[min(CURVE_STEPS, green * scale)]
@@ -2573,14 +2583,27 @@ local function develop(self, sheet)
           --
           -- The fewer shades, the less there is to send, so a dim pixel has fewer than a bright one.
           local most = max(red, green, blue)
-          local alpha = min(255, floor(most / 2 + dither) * 2)
-          if alpha > 0 then
-            local step = alpha < 40 and 32 or alpha < 96 and 16 or alpha < 176 and 8 or 4
-            local full = 255 / most / step
-            bytes[to] = min(255, floor(red * full + dither) * step)
-            bytes[to + 1] = min(255, floor(green * full + dither) * step)
-            bytes[to + 2] = min(255, floor(blue * full + dither) * step)
-            bytes[to + 3] = alpha
+          if sheet.smooth then
+            -- A small image is shown large, where a pattern of few shades would show. It has every
+            -- shade there is, and they cost little on so few pixels.
+            local alpha = min(255, floor(most + 0.5))
+            if alpha > 0 then
+              local full = 255 / most / 4
+              bytes[to] = min(255, floor(red * full + 0.5) * 4)
+              bytes[to + 1] = min(255, floor(green * full + 0.5) * 4)
+              bytes[to + 2] = min(255, floor(blue * full + 0.5) * 4)
+              bytes[to + 3] = alpha
+            end
+          else
+            local alpha = min(255, floor(most / 2 + dither) * 2)
+            if alpha > 0 then
+              local step = alpha < 40 and 32 or alpha < 96 and 16 or alpha < 176 and 8 or 4
+              local full = 255 / most / step
+              bytes[to] = min(255, floor(red * full + dither) * step)
+              bytes[to + 1] = min(255, floor(green * full + dither) * step)
+              bytes[to + 2] = min(255, floor(blue * full + dither) * step)
+              bytes[to + 3] = alpha
+            end
           end
         end
       end
@@ -2594,6 +2617,23 @@ local function develop(self, sheet)
     end
   end
   return width * sheet.height * depth
+end
+
+---How much of its light a galaxy shows at an age and a size. New ones come up out of the dark. The
+---view goes through some, and there is less of one ahead all the time. The others only fade as they
+---near, from when they are `from` of the sheet's height across.
+---@return number shown
+---@return number age Of what it takes to come up.
+---@return number thin What going through it or nearing has left of it.
+local function showing(galaxy, height, grows, from, born, radius)
+  local age = min(1, born / grows)
+  local thin
+  if galaxy.entered then
+    thin = smooth(THIN_TO, THIN_FROM, galaxy.entered / radius)
+  else
+    thin = max(0, 1 - max(0, radius / height - from) / (1.45 - from)) ^ 1.6
+  end
+  return age * age * thin, age, thin
 end
 
 ---Draw a sheet as it is some seconds later. Leaves the image in `self.bytes`, and how long it is
@@ -2623,41 +2663,51 @@ function Field:draw(sheet, seconds)
     end
     -- Nor is there much to see in what is going by fast.
     fine = max(0.2, min(1, 1.5 / soft, (1.7 / self:gear(sheet.time)) ^ 2))
+    if sheet.fades then
+      -- It is fading, and is drawn too often for more than this.
+      fine = max(0.2, min(fine, sqrt(FADE_PIXELS * sheet.fades / (sheet.width * sheet.height))))
+    end
     -- One that has just come from the sheet behind is no sharper than it was there, to begin with.
     local behind = self.near.height / sheet.height
     fine = min(fine, behind + (1 - behind) * smooth(0, SHARPEN, sheet.time - newest))
     view = self.view
     view.width, view.height = floor(sheet.width * fine / 2) * 2, floor(sheet.height * fine / 2) * 2
     view.from, view.to, view.opaque = sheet.from, sheet.to, sheet.opaque
+    view.smooth = fine < 0.75
     fine, soft = view.height / sheet.height, min(soft, 1e3) * view.height / sheet.height
   end
   local across, down = view.width / sheet.width, view.height / sheet.height
   local middle_x, middle_y = sheet.width / 2, sheet.height / 2
   local fastest = 0 -- Pixels a second, at the edge of what turns.
   local flaring = 0 -- How much of its brightest a star that has blown up gains or loses in a second.
-  local thinning = 0 -- How much the galaxies that the view is going through thin out in a second.
+  -- The light of the big things that are coming up or fading, and how much of it comes or goes in
+  -- a second. A thing that fills the screen at its brightest counts as 1.
+  local fading, changing = 0, 0
+  local swell = exp(self:rate(sheet, sheet.time) * 0.1) -- How much they grow in a tenth of a second.
   for index, galaxy in ipairs(sheet.galaxies) do
     local bright = galaxy.bright
     -- New ones come up out of the dark.
-    local age = min(
-      1,
-      galaxy.born
-        / (galaxy.hero and 0.6 or galaxy.mote and 0.5 or sheet.name == "deep" and 0.7 or galaxy.veil and 0.4 or 1.2)
-    )
-    bright = bright * age * age
-    local thin
-    if galaxy.entered then
-      -- The view is going through it, and there is less of it ahead all the time.
-      local left = galaxy.entered / galaxy.radius
-      thin = smooth(THIN_TO, THIN_FROM, left)
-      local soon = smooth(THIN_TO, THIN_FROM, left / exp(self:rate(sheet, sheet.time) * 0.1))
-      thinning = max(thinning, (thin - soon) * 10)
-    else
-      -- Or it only fades as it nears. One that is waiting to be gone through holds on for longer.
-      local from = galaxy.hero and self.pass and 0.9 or 0.5
-      thin = max(0, 1 - max(0, galaxy.radius / sheet.height - from) / (1.45 - from)) ^ 1.6
+    local grows = galaxy.hero and 0.6
+      or galaxy.mote and 0.5
+      or sheet.name == "deep" and 0.7
+      or galaxy.veil and 0.4
+      or 1.2
+    -- One that is waiting to be gone through holds on for longer as it nears.
+    local from = galaxy.hero and self.pass and 0.9 or 0.5
+    local shown, age, thin = showing(galaxy, sheet.height, grows, from, galaxy.born, galaxy.radius)
+    bright = bright * shown
+    if galaxy.radius > sheet.height * FADE_SIZE then
+      -- How fast its light is changing: over the next tenth of a second, or over a few of them, so
+      -- that one which is about to start fading is not left as it is until after it has.
+      local soon = showing(galaxy, sheet.height, grows, from, galaxy.born + 0.1, galaxy.radius * swell)
+      local later = showing(galaxy, sheet.height, grows, from, galaxy.born + 0.4, galaxy.radius * swell ^ 4)
+      local rate = max(math.abs(soon - shown) * 10, math.abs(later - shown) * 2.5)
+      if rate > 0 then
+        local share = min(1, 3 * galaxy.radius * galaxy.radius * (galaxy.flat or 1) / (sheet.width * sheet.height))
+        fading = fading + bright * share
+        changing = changing + galaxy.bright * rate * share
+      end
     end
-    bright = bright * thin
     if galaxy.hero and galaxy.picture then
       -- The outer part is too dim to see move.
       fastest = max(fastest, bright > 0.04 and turning(galaxy, sheet) * galaxy.radius * 0.7 or 0)
@@ -2742,10 +2792,6 @@ function Field:draw(sheet, seconds)
     -- already loses nothing by growing more.
     local most = sheet.name == "pass" and max(sheet.growth, min(2.5, soft / 1.1)) or sheet.growth
     good_for = log(most) / (self:rate(sheet, sheet.time) * 1.3)
-    if thinning > 0 then
-      -- A step in brightness that is too small to see.
-      good_for = min(good_for, max(0.07, 0.04 / thinning))
-    end
     if sheet.name == "pass" and sheet.time - newest < SHARPEN + 0.2 then
       good_for = min(good_for, 0.2)
     end
@@ -2761,6 +2807,10 @@ function Field:draw(sheet, seconds)
   if flaring > 0 then
     -- In steps too small to see.
     good_for = min(good_for, max(0.1, 0.05 / flaring))
+  end
+  sheet.fades = changing > 0 and max(FADE_EVERY / FPS, FADE_STEP * (FADE_REST + fading) / changing) or nil
+  if sheet.fades then
+    good_for = min(good_for, sheet.fades)
   end
   if sync and sync > sheet.time and (sheet.name == "near" or sheet.name == "pass") then
     -- A galaxy is about to change sheets, and both are drawn for when it does.
