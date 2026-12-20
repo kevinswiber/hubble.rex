@@ -1,0 +1,227 @@
+# hubble.rex
+
+An endless zoom through a deep field of galaxies, after the Hubble Space Telescope's pictures of one. It is drawn in your terminal in real pixels, 60 times a second. Every big galaxy is painted when it comes, so no two are the same, and the view goes right through them.
+
+![Two spiral galaxies in a field of small, far ones](docs/hubble-hd.jpg)
+
+It is a screensaver for [Rex](https://www.superlogical.com/rex/docs) through [screensaver.rex](https://github.com/kevinswiber/screensaver.rex), and it also runs by hand in a terminal. There are two savers:
+
+| Saver | Draws in | Needs |
+| --- | --- | --- |
+| `hubble-hd` | Pixels | [LuaJIT](https://luajit.org) and a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which Rex has |
+| `hubble` | Characters | Only screensaver.rex |
+
+[The kinds of galaxy](docs/galaxies.md) has pictures of all 17 kinds that `hubble-hd` paints.
+
+None of this is a photograph. The program paints every galaxy itself. The project isn't affiliated with NASA, ESA, or STScI.
+
+## Requirements
+
+For `hubble-hd`:
+
+- LuaJIT 2.1. See [Installing LuaJIT](#installing-luajit).
+- A terminal with the Kitty graphics protocol. Rex for Mac and Rex for Windows are the ones it has been tested in. In a terminal without the protocol it says so and exits.
+- zlib, to make the images small to send. macOS has it. On Windows the saver uses the one in [Git for Windows](https://git-scm.com/download/win), or a `zlib1.dll` beside LuaJIT or on the `PATH`. Without one it still runs, but slowly.
+
+To use either saver as a screensaver:
+
+- [Rex](https://www.superlogical.com/rex/docs) and [screensaver.rex](https://github.com/kevinswiber/screensaver.rex), on macOS or Windows.
+- [clutch.rex](https://github.com/kevinswiber/clutch.rex) to install them, or a `require` in your own `init.lua`.
+
+Tested on 2026-12-20:
+
+| System | LuaJIT | Rex |
+| --- | --- | --- |
+| macOS on Apple silicon | 2.1, from Homebrew | Server 1.1.0-snapshot.3518 |
+| Windows 11 on ARM64 | 2.1, from Scoop | Server 1.1.0-snapshot.3539, Rex for Windows 0.1.1-snapshot.897 |
+
+It held 60 frames a second on both at full detail. Linux, and other terminals with the protocol such as Kitty and Ghostty, should work and haven't been tried.
+
+## Installing LuaJIT
+
+On macOS, with [Homebrew](https://brew.sh):
+
+```sh
+brew install luajit
+```
+
+On Windows, with [Scoop](https://scoop.sh), in PowerShell:
+
+```powershell
+scoop install luajit
+```
+
+Check it with `luajit -v`. Any LuaJIT 2.1 will do, so one from another package manager is fine.
+
+## Running it by hand
+
+Clone the repository and run the saver in a Rex pane:
+
+```sh
+git clone https://github.com/kevinswiber/hubble.rex
+luajit hubble.rex/hubble-hd.lua
+```
+
+A key or a click ends it. [Settings](#settings) follow the command as `name=value`:
+
+```sh
+luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
+```
+
+## As a Rex screensaver
+
+Install it on the machine you sit at, which is where screensaver.rex runs.
+
+On Windows, read `%APPDATA%\rex` wherever this page says `~/.config/rex`.
+
+### With clutch.rex
+
+1. Set up [clutch.rex](https://github.com/kevinswiber/clutch.rex#installation) if you haven't. On Windows, follow its [Windows guide](https://github.com/kevinswiber/clutch.rex/blob/main/docs/windows.md).
+2. Add a plugin spec in `~/.config/rex/plugins/screensaver.lua`. If you already have one for screensaver.rex, add the `dependencies` line and the lines that use `hubble` to it:
+
+   ```lua
+   return {
+     "kevinswiber/screensaver.rex",
+     dependencies = { "kevinswiber/hubble.rex" },
+     opts = function(_, opts)
+       local hubble = require("hubble")
+       opts.idle_minutes = 5
+       opts.savers = hubble.savers(opts.savers)
+       opts.saver = hubble.name()
+       return opts
+     end,
+   }
+   ```
+
+3. Reload your Rex config (`rex config reload`) and run **Plugins: Sync** from the command palette, or `rex do clutch_sync reload=true`.
+4. Try it without waiting for idle:
+
+   ```sh
+   rex do screensaver_start name=hubble-hd
+   ```
+
+`hubble.savers()` returns both savers in the form that screensaver.rex's `savers` option takes, and adds them to a table you pass it. `hubble.name()` is `"hubble-hd"` where LuaJIT is installed and `"hubble"` where it isn't, so one config works on every machine. To have it take turns with other savers, give `saver` a list:
+
+```lua
+opts.saver = { "dvd", "matrix", hubble.name() }
+```
+
+### Without a plugin manager
+
+Clone both repositories, and load them from `~/.config/rex/init.lua`:
+
+```lua
+local src = os.getenv("HOME") .. "/src" -- on Windows, os.getenv("USERPROFILE")
+for _, dir in ipairs({ src .. "/screensaver.rex", src .. "/hubble.rex" }) do
+  package.path = dir .. "/lua/?.lua;" .. dir .. "/lua/?/init.lua;" .. package.path
+end
+
+local hubble = require("hubble")
+require("screensaver").setup({
+  idle_minutes = 5,
+  saver = hubble.name(),
+  savers = hubble.savers(),
+})
+```
+
+Then reload your Rex config (`rex config reload`).
+
+## Options
+
+The module takes two options. Neither is needed.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `luajit` | Looked for | The LuaJIT that runs `hubble-hd`: its path, or a name your shell can find. `false` does without `hubble-hd`. |
+| `settings` | `{}` | `hubble-hd`'s [settings](#settings) by name. |
+
+With clutch.rex, give the plugin a spec of its own beside the one for screensaver.rex:
+
+```lua
+return {
+  {
+    "kevinswiber/hubble.rex",
+    opts = {
+      settings = { speed = 0.8, gas = 2.4, only = { "spiral", "pair", "ring" } },
+    },
+  },
+  {
+    "kevinswiber/screensaver.rex",
+    dependencies = { "kevinswiber/hubble.rex" },
+    -- opts as above
+  },
+}
+```
+
+Without a plugin manager, call `hubble.setup({ settings = { speed = 0.8 } })` before `hubble.savers()`.
+
+A setting that doesn't exist, or a kind of galaxy that doesn't, is an error when the config loads. With clutch.rex it shows in **Plugins: Status**, and the saver runs with its defaults.
+
+Left to itself, the module looks for LuaJIT in every directory on the Rex server's `PATH`. Then it looks where Homebrew, MacPorts, and Nix put programs, in `/usr/bin`, and in `~/.local/bin`. On Windows it looks in Scoop's `shims` folder. If yours is somewhere else, name it with `luajit`.
+
+## Settings
+
+These are `hubble-hd`'s. All but `only` take a number.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `speed` | `1` | How fast the view moves in. `2` is twice as fast. |
+| `space` | `1` | How long the wait is between one lot of big galaxies and the next. `2` is twice as long. |
+| `group` | `3` | How many big galaxies come together, at the most. |
+| `pass_near`, `pass_far` | `0.5`, `0.6` | How near the view passes a big galaxy, at the nearest and at the farthest, in its own radii from its middle. Under `1` goes through its disk. |
+| `wander` | `0.5` | How far the view's heading strays from the middle of the pane. At `0` everything comes out of the middle. At `1` it goes as far as the edges. |
+| `hold`, `swing` | `30`, `10` | About how many seconds the view keeps one heading, and how many it takes to swing to the next. |
+| `turn` | `1` | How fast the galaxies turn. `0` stops them. |
+| `turn_at` | `0.07` | How large a galaxy is before it starts to turn: its radius, as a share of the pane's height. |
+| `through` | `1` | What going through a big galaxy looks like. At `0` it only fades out as it nears. Above that it comes on faster until it is past, and its stars stream by. `2` is twice as many stars. |
+| `enter` | `0.42` | How large a galaxy is when the view starts to go through it: its radius, as a share of the pane's height. |
+| `gas` | `1.8` | How much of a galaxy's glowing gas goes by on the way through it, in curtains like an aurora's. `0` is none. |
+| `relief` | `1` | How much the light in the middle of a big galaxy shows on its dust. `0` is none. |
+| `companions` | `1` | How many small galaxies keep a big one company. `1` is up to three each, and `0` is none. |
+| `novae` | `10` | How often a star blows up in a big galaxy and outshines the rest of it for a few seconds. `1` is about once a minute, `10` is about every six seconds, and `0` is never. |
+| `detail` | `2` | How sharp a big galaxy is from close by: `0`, `1`, or `2`. Each step up takes more of the processor and of memory. `2` has all the pixels the pane has. |
+| `crowd` | `1` | How many small, far galaxies there are. `2` is twice as many. |
+| `stars` | `5` | How many of our own galaxy's stars are in the way. |
+| `only` | All kinds | Only these [kinds of big galaxy](docs/galaxies.md), with commas between. In the module's `settings` it can also be a list. |
+| `seed` | `0` | A number other than `0` gives the same show each time. |
+| `trust` | `0` | `1` takes it that the terminal can show images without asking it. For a terminal that can, but doesn't say so. |
+
+The `hubble` saver has no settings. The numbers at the top of [savers/hubble.lua](savers/hubble.lua) say how fast it goes and how full the field is.
+
+## If it doesn't work
+
+- **"This terminal doesn't say that it can show images."** The terminal has no Kitty graphics protocol, or doesn't answer when asked. If you know that it can show images, add `trust=1`. Otherwise use `hubble`.
+- **"Hubble HD runs under LuaJIT, not Rex's own Lua."** screensaver.rex found `hubble-hd.lua` in its `screensavers` folder and ran it as a Lua saver. Take the copy out of that folder, and give screensaver.rex the savers from `hubble.savers()`, which start it with LuaJIT.
+- **There is no saver named "hubble-hd".** The module didn't find LuaJIT. Set the [`luajit`](#options) option to its path and reload your Rex config.
+- **The saver opens and closes at once.** Run its command by hand in a Rex pane to see what it says. **List Screensavers** in the command palette shows the command.
+- **It is slow, and says so when it ends.** It found no zlib. On Windows, install Git for Windows or put a `zlib1.dll` beside `luajit.exe`.
+- **It uses too much of the processor.** Try `detail=1`, or `detail=0`.
+
+## How it draws
+
+There are three sheets of galaxies, one behind another, and the nearer ones grow faster. A sheet is an image that the terminal keeps. Every frame only says which part of each sheet to show, a little less each time, which is the zoom. That takes a few bytes, so 60 frames a second is easy on the terminal. Before a sheet starts to look soft, a sharp one painted for where the zoom has got to takes its place.
+
+Three more sheets in front are for going through a big galaxy. The galaxy moves on to one of them when it is near, and that one speeds up, as anything does that you are about to pass. The other two have the galaxy's glowing gas and its stars, which go by faster still.
+
+The painting is the slow part. It runs a little at a time between frames, which is why this needs LuaJIT. Rex's own Lua is many times too slow for it.
+
+## Development
+
+```sh
+tests/run.sh
+stylua --check . && luacheck .
+```
+
+- `tests/module_spec.lua` tests the module under LuaJIT, Lua, and Rex's own Lua.
+- `tests/terminal.py` runs `hubble-hd.lua` in a pty that plays the terminal. It checks every graphics command the saver sends, that it ends on a key, and that it leaves the terminal as it found it. It needs macOS or Linux.
+
+| Path | What's there |
+| --- | --- |
+| `hubble-hd.lua` | The saver in pixels, a program for LuaJIT |
+| `savers/hubble.lua` | The saver in characters, for screensaver.rex |
+| `lua/hubble/init.lua` | The module that tells screensaver.rex about both |
+| `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
+
+## License
+
+[MIT](LICENSE)

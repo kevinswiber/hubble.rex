@@ -1,0 +1,40 @@
+#!/bin/sh
+# Run the tests.
+#
+#   tests/run.sh
+#
+# The module's tests run under every Lua that is installed: luajit, lua, and Rex's own, through
+# `rex config check`, which loads a file without a server. Then the saver itself runs in a pty
+# that plays the terminal, which needs luajit and python3. Whatever is missing is skipped with a
+# note.
+
+set -u
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root" || exit 1
+failed=0
+
+have() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  echo "SKIP $1: not on PATH" >&2
+  return 1
+}
+
+have luajit && { luajit tests/module_spec.lua || failed=1; }
+have lua && { lua tests/module_spec.lua || failed=1; }
+if have rex; then
+  # `rex config check` prints a report of the config after the file's own output. Show it only
+  # when the file failed.
+  if output=$(rex --autostart=false config check tests/module_spec.lua 2>&1); then
+    printf '%s\n' "$output" | grep '^PASS '
+  else
+    printf '%s\n' "$output" >&2
+    failed=1
+  fi
+fi
+if have luajit && have python3; then
+  python3 tests/terminal.py || failed=1
+  python3 tests/terminal.py --no-graphics || failed=1
+fi
+
+exit "$failed"
