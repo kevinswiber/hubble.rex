@@ -2,7 +2,7 @@
 
 An endless zoom through a deep field of galaxies, after the Hubble Space Telescope's pictures of one. It is drawn in your terminal in real pixels, 60 times a second. Every big galaxy is painted when it comes, so no two are the same, and the view goes right through them.
 
-![Two spiral galaxies in a field of small, far ones](docs/hubble-hd.jpg)
+https://github.com/user-attachments/assets/d5ec4b44-ccb5-47f8-8c08-d1fa2e3316df
 
 It is a screensaver for [Rex](https://www.superlogical.com/rex/docs) through [screensaver.rex](https://github.com/kevinswiber/screensaver.rex), and it also runs by hand in a terminal. There are two savers:
 
