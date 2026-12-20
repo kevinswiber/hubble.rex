@@ -213,7 +213,7 @@ stylua --check . && luacheck .
 ```
 
 - `tests/module_spec.lua` tests the module under LuaJIT, Lua, and Rex's own Lua.
-- `tests/terminal.py` runs `hubble-hd.lua` in a pty that plays the terminal. It checks every graphics command the saver sends, that it ends on a key, and that it leaves the terminal as it found it. It needs macOS or Linux.
+- `tests/terminal.py` runs `hubble-hd.lua` in a pty that plays the terminal. It checks every graphics command the saver sends, that it ends on a key, and that it leaves the terminal as it found it. It needs macOS or Linux. With `--stats` it also says what the saver cost, which is how the numbers in [What `hubble-hd` costs](docs/performance.md) were made.
 
 | Path | What's there |
 | --- | --- |
@@ -221,6 +221,7 @@ stylua --check . && luacheck .
 | `savers/hubble.lua` | The saver in characters, for screensaver.rex |
 | `lua/hubble/init.lua` | The module that tells screensaver.rex about both |
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
+| `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |
 
 ## License
 
