@@ -150,23 +150,6 @@ impl<const N: usize> Raster<N> {
         })
     }
 
-    /// On an axis-aligned zoom each column and row has one pair of weights.
-    /// Reuse them across the view, rounding only after both interpolations.
-    pub fn zoom(&self, x0: f32, y0: f32, step: f32) -> Self {
-        let [w, h] = self.size;
-        let columns: Vec<_> = (0..w).map(|i| Axis::at(x0 + i as f32 * step, w)).collect();
-        let mut view = Self::new(self.size);
-        for (j, row) in view.pixels.chunks_exact_mut(w as usize).enumerate() {
-            let y = Axis::at(y0 + j as f32 * step, h);
-            let top = &self.pixels[y.lo * w as usize..];
-            let bottom = &self.pixels[y.hi * w as usize..];
-            for (pixel, &x) in row.iter_mut().zip(&columns) {
-                *pixel = Self::blend(top, bottom, x, y.weight);
-            }
-        }
-        view
-    }
-
     /// Expand the samples for Kitty without changing the painting budget.
     pub fn expand(&self, size: Size) -> Self {
         let mut out = Self::new(size);
@@ -213,27 +196,6 @@ mod tests {
             assert_eq!(a[2], 40);
         }
     }
-    #[test]
-    fn cached_axes_match_point_sampling() {
-        for size @ [w, h] in [[1, 5], [15, 1], [121, 57]] {
-            let mut image = Raster::<3>::new(size);
-            for (i, rgb) in image.pixels.iter_mut().enumerate() {
-                *rgb = [i as u8, (i * 67) as u8, (i / 13) as u8];
-            }
-            for (x0, y0, step) in [(0., 0., 1.), (1.573, 2.034, 0.943), (-0.5, 0.51, 1.05)] {
-                let dst = image.zoom(x0, y0, step);
-                for j in 0..h {
-                    for i in 0..w {
-                        assert_eq!(
-                            dst.pixels[(j * w + i) as usize],
-                            image.sample(x0 + i as f32 * step, y0 + j as f32 * step)
-                        );
-                    }
-                }
-            }
-        }
-    }
-
     #[test]
     fn interpolate_between_pixel_centers() {
         let mut image = Raster::new([2, 2]);

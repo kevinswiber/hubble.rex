@@ -1,16 +1,24 @@
 //! The same two layers feed every presenter. Replacements are sampled at
 //! absolute times, so skipping a deadline never slows the flight.
 use crate::{
-    camera::{self, DEEP_SECONDS, FOCUS, NEAR_SECONDS, Size},
-    config::SceneKind,
+    camera::{DEEP_SECONDS, FOCUS, NEAR_SECONDS, Size},
+    config::{Mode, SceneKind},
     galaxy::{self, Random, glow, smooth},
     pass::Pass,
     raster::{Raster, Texture},
 };
 
-/// A new cohort fades in while older stars move past the edges. At a sheet
-/// boundary identical seeds reproduce the same sky at its new magnification.
-pub fn stars(size: Size, seed: u64, at: f64) -> Raster<3> {
+/// Approximate the footprint of a unit pixel by a Gaussian with the same
+/// variance (1/12 per axis). glow() uses exp(-d²/r²), whose variance is r²/2.
+/// Keep the integral of the spot constant as its peak gets wider and dimmer.
+fn pixel_filter(radius: f32, light: f32) -> (f32, f32) {
+    let area = radius * radius;
+    let filtered = area + 1. / 6.;
+    (filtered.sqrt(), light * area / filtered)
+}
+
+/// Each cohort repeats the same random draws as it grows and moves offscreen.
+pub fn stars(size: Size, seed: u64, at: f64, mode: Mode) -> Raster<3> {
     let mut sky = Raster::new(size);
     let [w, h] = size.map(|n| n as f32);
     let scale = (h / 620.).clamp(0.65, 2.0);
@@ -47,7 +55,15 @@ pub fn stars(size: Size, seed: u64, at: f64) -> Raster<3> {
                     color.map(|c| c * light * 0.085),
                 );
             }
-            glow(&mut sky, x, y, radius, color.map(|c| c * light));
+            let (radius, light) = if mode == Mode::Filtered {
+                pixel_filter(radius, light)
+            } else {
+                (radius, light)
+            };
+            // Every channel below one truncates to zero in glow().
+            if light >= 1. {
+                glow(&mut sky, x, y, radius, color.map(|c| c * light));
+            }
         }
     }
     sky
@@ -56,8 +72,6 @@ pub fn stars(size: Size, seed: u64, at: f64) -> Raster<3> {
 pub struct Scene {
     seed: u64,
     foreground: Foreground,
-    // Reuse the unexpanded star field between filtered frames.
-    sky: Option<(f64, Raster<3>)>,
 }
 
 enum Foreground {
@@ -103,29 +117,14 @@ impl Scene {
                 SceneKind::Flight => Foreground::Spiral(galaxy::spiral(seed, 1024)),
                 SceneKind::Pass => Foreground::Passage(Box::new(Pass::new(seed))),
             },
-            sky: None,
         }
     }
 
-    /// Sample the same star texture as the retained modes, but map pixel
-    /// centers through the unrounded camera. Draw the spiral at this tick's
-    /// rotation and magnification before handing one RGB image to the terminal.
-    pub fn filtered(&mut self, size: Size, at: f64) -> Raster<3> {
-        let base = sky_time(at);
-        if self
-            .sky
-            .as_ref()
-            .is_none_or(|(start, sky)| *start != base || sky.size != size)
-        {
-            self.sky = Some((base, stars(size, self.seed, base)));
-        }
-        let sky = &self.sky.as_ref().unwrap().1;
-        let span = camera::span(at - base, DEEP_SECONDS) as f32;
-        let [w, h] = size;
-        let [dx, dy] = [w, h].map(|n| n as f32);
-        let x0 = (1. - span) * (FOCUS[0] as f32 * dx - 0.5);
-        let y0 = (1. - span) * (FOCUS[1] as f32 * dy - 0.5);
-        let mut view = sky.zoom(x0, y0, span);
+    /// Project each star at the requested time. Zooming a cached sky
+    /// changes its sampling grid every 10% of growth, making the stars
+    /// snap back to sharp points together on the replacement frame.
+    pub fn filtered(&self, size: Size, at: f64) -> Raster<3> {
+        let mut view = stars(size, self.seed, at, Mode::Filtered);
         match &self.foreground {
             Foreground::Empty => {}
             Foreground::Spiral(disk) => {
@@ -244,13 +243,42 @@ impl Pose {
 }
 
 pub fn sky_time(at: f64) -> f64 {
-    let period = camera::deep_period();
+    let period = crate::camera::deep_period();
     (at / period).floor() * period
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_star_keeps_its_light_and_tracks_the_camera() {
+        // Move diagonally across a pixel. Point sampling makes the star
+        // brighten at integer coordinates and dim between them.
+        let (radius, light) = pixel_filter(0.53, 64.);
+        let mut energy = [0.; 64];
+        let mut error = 0.;
+        for (i, sum) in energy.iter_mut().enumerate() {
+            let x = 6. + i as f32 / 64.;
+            let mut image = Raster::new([14, 14]);
+            glow(&mut image, x, x, radius, [light; 3]);
+            let mut moment = 0.;
+            for (index, rgb) in image.pixels.iter().enumerate() {
+                let value = f32::from(rgb[0]);
+                *sum += value;
+                moment += (index % 14) as f32 * value;
+            }
+            error += (moment / *sum - x).powi(2);
+        }
+        let mean = energy.iter().sum::<f32>() / 64.;
+        let variance = energy.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / 64.;
+        let variation = variance.sqrt() / mean;
+        let drift = (error / 64.).sqrt();
+        assert!((50.0..56.).contains(&mean), "average light {mean}");
+        assert!(variation < 0.05, "relative light variation {variation}");
+        assert!(drift < 0.04, "centroid error {drift} pixels");
+    }
+
     #[test]
     fn alpha_conversion_keeps_the_original_rounding() {
         for (peak, row) in STRAIGHT.iter().enumerate().skip(1) {
@@ -263,8 +291,8 @@ mod tests {
 
     #[test]
     fn successive_hybrid_poses_are_visible_and_match_filtered_composition() {
-        let mut flight = Scene::new(3, SceneKind::Flight);
-        let mut background = Scene::new(3, SceneKind::Stars);
+        let flight = Scene::new(3, SceneKind::Flight);
+        let background = Scene::new(3, SceneKind::Stars);
         let size = [260, 146];
         let mut previous = Vec::new();
         for t in [1., 1.05, 13., 17.5] {
@@ -287,10 +315,10 @@ mod tests {
 
     #[test]
     fn stars_are_stable_and_time_addressable() {
-        let mut scene = Scene::new(3, SceneKind::Stars);
+        let scene = Scene::new(3, SceneKind::Stars);
         let size = [176, 100];
         let first = scene.filtered(size, 0.);
-        assert_eq!(first.pixels, stars(size, 3, 0.).pixels);
+        assert_eq!(first.pixels, stars(size, 3, 0., Mode::Filtered).pixels);
         let next = scene.filtered(size, 1. / 60.);
         assert_ne!(next.pixels, first.pixels);
         scene.filtered(size, 5.);

@@ -158,7 +158,7 @@ impl Painter {
         };
         let (image, paint, cpu) = match layer {
             Layer::Sky => {
-                let sky = scene::stars(source, self.config.seed, at);
+                let sky = scene::stars(source, self.config.seed, at, self.config.mode);
                 let sky = if source == size {
                     sky
                 } else {

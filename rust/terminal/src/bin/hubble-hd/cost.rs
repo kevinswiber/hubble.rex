@@ -149,7 +149,7 @@ fn compare_minification() {
 fn compare_frame_costs() {
     const N: usize = 48;
     let size = [1032, 580];
-    let mut scene = Scene::new(3, crate::config::SceneKind::Flight);
+    let scene = Scene::new(3, crate::config::SceneKind::Flight);
     let mut encoders = [Encoder::default(), Encoder::default()];
     let mut out = Vec::new();
     let mut painting = [0.; 2];

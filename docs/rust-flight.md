@@ -18,7 +18,7 @@ $flight mode=hybrid format=png
 $flight mode=dense fps=24 mbps=8
 ```
 
-To see the difference in the sky, follow one bright star near an edge. Try the same settings for each mode. At normal speed the sky is repainted about every 3.58 seconds. At quarter speed it takes about 14.3 seconds. Watch for a jump at that point, then bring back the spiral with `scene=flight` and watch how evenly its arms turn.
+To see the difference in the sky, follow one bright star near an edge. Try the same settings for each mode. Retained and Dense replace the sky about every 3.58 seconds at normal speed, or 14.3 seconds at quarter speed. Filtered now [draws the stars directly](rendering-decisions.md#why-the-sky-jumped-every-358-seconds) at every pose. Watch the star through that boundary, then bring back the spiral with `scene=flight` and watch how evenly its arms turn.
 
 ```fish
 $flight scene=stars mode=retained speed=0.25

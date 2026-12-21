@@ -111,7 +111,24 @@ At seven fixed camera times in the group fly-through, the smaller image kept the
 
 The [diagnostic](../rust/terminal/src/bin/hubble-hd/quality.rs) compares corresponding pixel centers after bilinear enlargement to 2916 × 1705. It models a common view without assuming the terminal uses that filter. These results used the cached sky at `db695c7`. The [Mac comparison](rex-profile.md#fewer-pixels-at-60-hz) then held scale fixed for a full flight at a time. It saved 7.4% CPU at the smaller size. A resolution change during motion could make individual stars shift.
 
-The second check isolates the sky. For the first six replacements 3.58 seconds apart, measure the root mean square change in the native RGB values over a 60 Hz step centered on the replacement. Compare with the immediately preceding and following steps. At 0.375 the mean rose from 0.74 to 2.48, or 3.36 times the ordinary change. At 0.333 it rose from 0.71 to 2.80, or 3.92 times. Two poses just 0.2 microseconds apart still differed by 2.65 and 2.99 respectively. That establishes a discontinuity in the raster independently of the terminal's clock.
+## Why the sky jumped every 3.58 seconds
+
+The old Filtered renderer painted a sky, enlarged it fractionally and replaced it when the scene had grown by 10%. Stars softened as the grid shifted. The fresh sky put them all back on a sharp grid together. Their radii, light and fades also advanced in steps. This produced a visible change in the pixels even with a perfectly regular clock.
+
+For the first six replacements, measure the root mean square change in the native RGB values over a 60 Hz step centered on the replacement. Compare with the mean of the immediately preceding and following steps. A second pair just 0.2 microseconds apart isolates the boundary itself. Use `scene=stars`, seed 3 and the 2916 × 1705 pane. Run the [diagnostics](../rust/terminal/src/bin/hubble-hd/quality.rs) at `899a038` for the original behavior.
+
+| Sky | Scale | Neighboring steps | Across boundary | Nearly simultaneous |
+| --- | ---: | ---: | ---: | ---: |
+| Cached | 0.375 | 0.737 | 2.475 | 2.647 |
+| Cached | 0.333 | 0.714 | 2.799 | 2.985 |
+| Direct, pixel filtered | 0.375 | 0.768 | 0.767 | 0.000 |
+| Direct, pixel filtered | 0.333 | 0.746 | 0.746 | 0.000 |
+
+**Draw the stars at their current positions.** Filtered now projects the same seeded stars at every requested camera time. The change at the former replacement fell from 3.36 and 3.92 times a regular step to about one at both scales. This removes a periodic raster jump. It leaves late frames, uneven presentation and integer crops in other modes as separate issues.
+
+**Account for small stars.** Sampling the center of a narrow Gaussian directly can make a star pulse as it crosses pixels. We approximate a square pixel with a Gaussian of equal per-axis variance. For the [star core](../rust/terminal/src/bin/hubble-hd/scene.rs) this adds 1/6 to squared radius. Reduce the peak in proportion to preserve integrated light before 8-bit quantization. Moving a star of radius 0.53 and peak 64 diagonally across a pixel in 64 steps reduced the standard deviation of summed light from 18.1% of its mean to 3.3%. The root mean square error in the horizontal center of light fell from 0.085 to 0.022 pixel. This is one controlled example. Very dim stars can still vary with rounding.
+
+The retained modes still use their original star profile. A separate comparison of Dense, Retained and Hybrid with the original painter at four scales and eight times matched all 96 star fields byte for byte.
 
 ```fish
 cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd quality:: -- --ignored --nocapture --test-threads=1
