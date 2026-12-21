@@ -160,7 +160,7 @@ On [four full flights in isolated Rex sessions](rex-profile.md#checking-the-new-
 - **Low CPU or a constrained connection.** Keep Dense available. For a narrow link try a lower placement rate and [paced edits](rust-flight.md#a-slower-reader). Even the smallest unpaced trial here sent over 11 MB/s into the terminal. Actual network traffic depends on what the terminal server forwards.
 - **Adaptation.** The [opt-in controller](#when-should-the-rate-change) keeps the preferred Filtered motion and varies cadence. Lower sampling resolution and retained layers are separate experiments. [Battery caps](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal. Actual energy savings remain unmeasured.
 
-The opt-in binary still defaults to Dense and zlib. The [Mac fly-through](rex-profile.md#same-pane-both-orders) compared two transfers for Filtered. A general default also needs evidence from slower machines and remote viewers. The Lua savers and launcher are unchanged.
+With no arguments the binary still runs the Dense single spiral with zlib. The [Mac fly-through](rex-profile.md#same-pane-both-orders) compared two transfers for Filtered. A general default also needs evidence from slower machines and remote viewers. The [Rust field](rust-field.md#in-rex) is opt-in. The LuaJIT launcher and character saver remain available.
 
 ## Repeat the comparison
 
@@ -326,8 +326,41 @@ cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd co
 
 Compare the same scene, dimensions, seed and camera time across revisions on the same host. A change in `rgb_crc32` is a reason to inspect the pixels. When claiming byte equality, compare the complete buffers as we did above. Compare full-pass and close-approach CPU separately. For a small difference, vary run order and keep each revision's result separate. Avoid a fixed timing threshold in the test suite.
 
+## Why port the field first
+
+The repeating pass prepares the same two spirals once. The [endless field](rust-field.md) prepared eight large galaxies in the first 45 seconds of seed 3. It also has to turn, fade between groups, light supernovae and draw two moving populations of small galaxies. Reducing a fixed spiral's cost could miss most of that work.
+
+That mattered in the [first timed comparison](rust-field.md#what-the-port-costs). Both scenes sent 60 updates/s to a test terminal after startup at 0.375 scale. Moving from the pass to the field raised saver CPU from 39.80% to 50.48% of one core and peak resident memory from 15 to 119 MiB. Each frame still used 1,010,988 shared RGB bytes. Detail and transfer are separate choices. The same dimensions also say little about a compressed stream, where the contents matter.
+
+### Keep a new galaxy from popping into view
+
+Plan encounters 30 camera seconds ahead. Paint the initial previews together and make at most one new preview on subsequent ticks, while the group is still invisible. A skipped interval can bring a group straight into view. Without a fallback, a sparse flight with no sky or foreground stars could go black. Keep a small picture of each kind ready for that case. Avoid changing a visible fallback to another preview.
+
+Only one background worker prepares a large texture and its smaller filtered versions at a time. Keep up to five detailed portraits. Begin the 1.2 camera second blend when the texture is ready and entry is at most six camera seconds away. An early result waits, a late result can fade in and an obsolete result is discarded. A resize reprojects the same scene. Input and terminal cleanup do not wait for the worker.
+
+The camera follows elapsed travel time. Rotation, flares and the birth and fade of nearby stars and gas have their own timing. Slowing the zoom used to prolong a supernova and suppress further events. The field now allows a second flare on a long approach after the first one's 14 wall seconds have elapsed. Tests cover slow and skipped approaches, a resize during a turn, a passage exit and the former 24-second loop boundary.
+
+For a motion check, render 2,700 poses at 60 Hz, finish each portrait synchronously and measure the root mean square change in RGB values between successive frames before video encoding. Divide each step by the median of up to three neighboring steps on each side, excluding the step itself. On seed 3 at detail 2 the ratios ranged from **0.978 to 1.032**, with the largest at 14.75 seconds. All 180 quarter-second checksums matched the [fixed-time profile](field-poses.csv). That rules out a large whole-frame step of the kind we saw at the old sky refreshes on this path. A small local jump, the timing of a background worker or a hold in the viewer could escape this check.
+
+### Reuse the description of the sky
+
+The first profile spent 1.60 ms per pose on the sky and 1.81 ms on the large galaxies. We tested three independent changes against the same starting code (`3634f55`). Each row covers 180 poses, spaced 250 ms apart, at 759 × 444, seed 3 and detail 2. CPU times exclude portrait generation. All four layers include the passage and foreground stars.
+
+| [Run](field-poses.csv) | Change | Sky | Galaxies | All four layers |
+| --- | --- | ---: | ---: | ---: |
+| `initial` | Generate the distant galaxies from their seeds every frame | 1.600 ms | 1.813 ms | 4.025 ms |
+| `colors` | Tabulate the three channel gains for radii of at least 32 pixels | 1.711 ms | 2.017 ms | 4.337 ms |
+| `interpolation` | Interpolate with a shift and one multiply per channel | 1.600 ms | 1.821 ms | 4.039 ms |
+| `cached` | Remember birth positions, shapes and colors at each depth | 1.396 ms | 1.808 ms | 3.817 ms |
+
+All 180 RGB checksums agreed across the four runs. The table and interpolation changes showed no saving, so we left both out. Caching birth traits saved **12.8% of sky CPU** and **5.2% across the four layers** in this sample. These are single runs. Separate byte comparisons against the original sky matched all 183,147,060 RGB bytes over 191 poses, including another seed, a density change, two aspect ratios and a one-day jump.
+
+Keep eight batches of births at each depth and reuse their slots. At `crowd=1` that stores up to 33,752 descriptions, about 1.42 MiB on this build. Reproject, filter and fade at each pose. Caching a projected sky would bring back the [periodic sampling change](#why-the-sky-jumped-every-358-seconds).
+
+[Reducing texture detail](rust-field.md#how-much-memory-can-detail-save) saved much more memory than frame CPU. Keep detail 2 as the reference and offer 0 for a smaller working set. Switching detail during the approach could move individual stars. When sustained load is the problem, adjust cadence first.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
 
-The [original LuaJIT comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) changed the performance target. The Rust saver used 34.5 percentage points less of a core, but Rex used 43.9 points more. Most of that increase was in the server. Keep the standalone Rust option for its low saver memory, fractional motion and independence from LuaJIT. Judge the next optimization on all three processes together. A remote connection still needs its own link measurements.
+In the [original LuaJIT comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app), the fixed Rust pass used 34.5 percentage points less of a core, while Rex used 43.9 points more. Most of that increase was in the server. That comparison predates the full field. Measure the field, server and viewer together before claiming a saving over LuaJIT. A remote connection still needs its own link measurements.

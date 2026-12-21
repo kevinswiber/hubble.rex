@@ -1,8 +1,8 @@
 # A standalone Hubble flight in Rust
 
-For a smooth local flight, try **Filtered at 60 ticks/s**, starting at scale 0.375. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved [17% across Hubble and Rex](rex-profile.md#same-pane-both-orders) with similar window timing to PNG. Try [0.333 for fewer pixels](rex-profile.md#fewer-pixels-at-60-hz) at the same rate, 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** can save CPU and traffic. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
+Start with [the endless field](rust-field.md) for the screensaver. `scene=field` chooses **Filtered at 60 ticks/s**, scale 0.375 and automatic transfer. It paints all 17 galaxy kinds, steers between groups and follows stars and gas through each encounter. See the [field measurements](rust-field.md#what-the-port-costs) for this workload.
 
-The default experiment paints a star field and one approaching, rotating spiral. It repeats the approach every 24 seconds at normal speed. A second scene lets you fly through a group of spirals. The [full LuaJIT saver](../README.md) still has more galaxy types, a changing course and supernovae. The Rust command is separate and has its own options.
+Keep `scene=flight`, `scene=stars` and `scene=pass` for controlled comparisons. The first repeats one rotating spiral every 24 seconds, the second isolates the sky and the third repeats a fly-through. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved [17% across Hubble and Rex](rex-profile.md#same-pane-both-orders) on the fixed pass at similar window timing to PNG. Try [0.333 for fewer pixels](rex-profile.md#fewer-pixels-at-60-hz) at the same rate, 0.5 for more detail or 30 ticks/s to send fewer images. See the [experiment log](rendering-decisions.md) for the trade-offs.
 
 ## Try it
 
@@ -11,6 +11,7 @@ Build from the repository root with Rust, Cargo and a C compiler. Run one comman
 ```fish
 cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
 set flight "$PWD/rust/target/release/hubble-hd"
+$flight scene=field seed=3 --stats
 $flight mode=filtered format=auto fps=60 scale=0.375 --stats
 $flight mode=filtered format=png fps=30 scale=0.5 --stats
 $flight
@@ -27,11 +28,11 @@ $flight scene=stars mode=filtered speed=0.25
 $flight --help
 ```
 
-Defaults are `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0 adaptive=0`. The seed varies the scene. All modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
+Without arguments the binary preserves the original experiment, `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0 adaptive=0`. The three study scenes use the first heading of Hubble's seed 3 camera throughout. The [field](rust-field.md#settings) has its own defaults and follows a changing course. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
 
 ### Choose a transfer at startup
 
-Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, the last field on exit shows the selected format. Explicit `format=shm` and `format=png` still fail if the requested probe fails. Omit `format` to keep the default zlib path.
+Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, the last field on exit shows the selected format. Explicit `format=shm` and `format=png` still fail if the requested probe fails. The three study scenes default to zlib. The field defaults to automatic transfer.
 
 | Settings with `format=auto` | Order of preference |
 | --- | --- |
@@ -63,19 +64,21 @@ The [motion comparison](rendering-decisions.md#what-changes-on-a-fly-through) ex
 
 ### In Rex
 
+For the complete field, [set `rust` on the Hubble module](rust-field.md#in-rex). This registers the Rust command under the usual `hubble-hd` name. Leave the module alone to keep your existing savers and add a comparison separately.
+
 Add a name to the existing [screensaver.rex command table](https://github.com/kevinswiber/screensaver.rex#any-terminal-program) before setup. Use an absolute path on the machine running the saver. Pick **Hubble flight** with **Choose Screensaver…** to try it without changing the configured default.
 
 ```lua
 opts.savers = opts.savers or {}
 opts.savers["hubble-flight"] = {
   title = "Hubble flight",
-  command = { "/path/to/hubble-hd", "mode=filtered", "format=auto", "fps=60", "scale=0.375" },
+  command = { "/path/to/hubble-hd", "scene=field", "seed=3" },
 }
 ```
 
 Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. [Battery adjustments](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal.
 
-Use `"scene=pass"` in the command array for the fly-through. On an isolated server, `screensaver.rex` at `333dc45` opened the shared version with `Pane.show`. We verified the foreground process path and that sending `q` removed just the saver and left its parent pane running. This exercised a direct command launch without the idle watcher or a graphical app.
+For the fixed fly-through, use `"scene=pass", "mode=filtered", "format=auto", "fps=60", "scale=0.375"` after the path. On an isolated server, `screensaver.rex` at `333dc45` opened that version with `Pane.show`. We verified the foreground process path and that sending `q` removed just the saver and left its parent pane running. This exercised a direct command launch without the idle watcher or a graphical app.
 
 On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
 
@@ -215,7 +218,8 @@ Use `--stats` for a whole run of any length. It prints one line after restoring 
 | Did the comparison finish at the same size? | `pane_px` is the initial pixel size. `resizes` counts observed changes in cells or pixels, including during uploads. The OS can merge notifications. `limit_reached=1` means the requested `seconds` ended the flight. An ordinary dismissal or an unlimited flight reports zero. |
 | Did we send on every tick after startup? | For a run with at least one batch, subtract `first_batch_tick - 1` from `ticks - batches`. If the difference is zero, every observed tick from the first batch onward produced an update. The clock can skip expired deadlines before counting a tick. |
 | How regular were the updates? | `sender_hz` divides `batches - 1` by the seconds from first to last batch. `sender_max_ms` is the longest gap between them. `sender_gt25` counts gaps strictly over 25 ms. These fields are zero with fewer than two batches. A 33 ms gap is normal at 30 Hz. |
-| How much CPU did Hubble use? | On macOS and Linux, `saver_cpu_pct` measures process CPU over `elapsed_ms`, with 100% equal to one core. Measure Rex and the viewer separately. |
+| How much CPU did Hubble use? | On macOS and Linux, `saver_cpu_pct` measures process CPU over `elapsed_ms`, with 100% equal to one core. It includes background texture preparation in the field. Measure Rex and the viewer separately. |
+| Can I follow the same course again? | `seed` reports the actual unsigned seed, including the one chosen at startup for `scene=field seed=0`. Pass the reported value back with the same settings and build. |
 | Which layers got fresh pixels? | `skies` and `spirals` count freshly placed views of each layer. A moving crop increments neither counter. A composite counts for both unless the scene is stars only. |
 | What did Hubble send? | `uploads` counts base uploads and `edits` counts row edits. `upload_bytes` counts the image commands including inline data. `shared_bytes` counts RGB bytes handed off locally. `format` gives the selected transfer. |
 | How long did the work take? | `paint_ms`, `encode_ms` and `write_ms` are elapsed totals that can overlap. `max_write_ms` measures the longest single transfer. Transfers include input checks and flushing. They exclude deliberate pacing and [waiting for a shared image to be released](rendering-decisions.md#should-a-remote-viewer-trigger-a-lower-rate). |

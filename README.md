@@ -8,18 +8,20 @@ It is a screensaver for [Rex](https://www.superlogical.com/rex/docs) through [sc
 
 | Saver | Draws in | Needs |
 | --- | --- | --- |
-| `hubble-hd` | Pixels | [LuaJIT](https://luajit.org) and a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which Rex has |
+| `hubble-hd` | Pixels | The [Rust executable](docs/rust-field.md) or [LuaJIT](https://luajit.org), and a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which Rex has |
 | `hubble` | Characters | Only screensaver.rex |
 
 [The kinds of galaxy](docs/galaxies.md) has pictures of all 17 kinds that `hubble-hd` paints.
 
-There is also an [experimental Rust flight](docs/rust-flight.md). It runs without LuaJIT. Try a [fly-through](docs/rust-flight.md#fly-through-a-group-of-galaxies) or compare four ways to move a star field and one rotating spiral. The [experiment log](docs/rendering-decisions.md) covers jitter, compression and the costs of each approach. The two savers above still use their usual launchers.
+The [Rust field](docs/rust-field.md) paints all 17 kinds on a changing course. It runs on its own or as the HD command in Rex. Existing configurations keep their LuaJIT or character saver. The [controlled flights](docs/rust-flight.md) and [experiment log](docs/rendering-decisions.md) cover jitter, compression and the costs of each approach.
 
 None of this is a photograph. The program paints every galaxy itself. The project isn't affiliated with NASA, ESA, or STScI.
 
 ## Requirements
 
-For `hubble-hd`:
+For **Rust**, build `hubble-hd` with Rust, Cargo and a C compiler. The resulting binary needs a terminal with Kitty graphics. It runs without LuaJIT, FFI or a separate encoder library. The [field guide](docs/rust-field.md) covers setup and platform limits.
+
+For the **LuaJIT** version, install LuaJIT and check your terminal and zlib.
 
 - LuaJIT 2.1. See [Installing LuaJIT](#installing-luajit).
 - A terminal with the Kitty graphics protocol. Rex for Mac and Rex for Windows are the ones it has been tested in. In a terminal without the protocol it says so and exits.
@@ -57,7 +59,14 @@ Check it with `luajit -v`. Any LuaJIT 2.1 will do, so one from another package m
 
 ## Running it by hand
 
-Clone the repository and run the saver in a Rex pane:
+For Rust, run these commands from the checkout in a Rex pane or another compatible terminal. Press a key or click to exit. Add `seed=3` to replay the example course.
+
+```fish
+cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
+./rust/target/release/hubble-hd scene=field
+```
+
+For LuaJIT, clone the repository and run the script in a Rex pane.
 
 ```sh
 git clone https://github.com/kevinswiber/hubble.rex
@@ -72,7 +81,7 @@ luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 
 ### Over a slower connection
 
-Try `scale=0.5` first. It keeps the usual 60 fps target and the same zoom steps. The image is softer. To limit traffic further, pace the replacement images and lower the frame rate.
+For the LuaJIT script, try `scale=0.5` first. It keeps the usual 60 fps target and the same zoom steps. The image is softer. To limit traffic further, pace the replacement images and lower the frame rate.
 
 ```fish
 luajit hubble-hd.lua fps=24 scale=0.5 detail=0 mbps=8
@@ -80,13 +89,13 @@ luajit hubble-hd.lua fps=24 scale=0.5 detail=0 mbps=8
 
 The same settings work in `hubble.setup({ settings = { fps = 24, scale = 0.5, detail = 0, mbps = 8 } })`. They affect every viewer of the pane. If the terminal can edit images, Hubble sends large replacements in bands while the old sheet keeps moving. The flight keeps its speed, but a tight budget makes turns and fades less frequent. Leave out `mbps` if smooth fades matter more.
 
-Lowering `fps` alone mostly saves small commands that move images. [What the measurements show](docs/rendering.md) explains why, how the budget works and when the optional Rust encoder helps.
+With LuaJIT, lowering `fps` alone mostly saves small commands that move images. [What the measurements show](docs/rendering.md) explains why. The Rust field sends a fresh image per update. See [rate and transfer controls](docs/rust-field.md#rate-and-transfer) for the trade-off.
 
 ## As a Rex screensaver
 
-Install it on the machine you sit at, which is where screensaver.rex runs.
+Install it on the host running screensaver.rex. For Rust, [set the binary path](docs/rust-field.md#in-rex) before registering the savers.
 
-A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs its script and LuaJIT at the configured paths there.
+A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs the Rust executable or the script and LuaJIT at the configured paths there.
 
 On Windows, read `%APPDATA%\rex` wherever this page says `~/.config/rex`.
 
@@ -116,7 +125,7 @@ On Windows, read `%APPDATA%\rex` wherever this page says `~/.config/rex`.
    rex do screensaver_start name=hubble-hd
    ```
 
-`hubble.savers()` returns both savers in the form that screensaver.rex's `savers` option takes, and adds them to a table you pass it. `hubble.name()` is `"hubble-hd"` where LuaJIT is installed and `"hubble"` where it isn't, so one config works on every machine. To have it take turns with other savers, give `saver` a list:
+`hubble.savers()` returns the available savers in the form that screensaver.rex's `savers` option takes, and adds them to a table you pass it. `hubble.name()` is `"hubble-hd"` when you choose Rust or the module finds LuaJIT. Otherwise it returns `"hubble"`. To have it take turns with other savers, give `saver` a list.
 
 ```lua
 opts.saver = { "dvd", "matrix", hubble.name() }
@@ -144,11 +153,12 @@ Then reload your Rex config (`rex config reload`).
 
 ## Options
 
-The module takes two options. Neither is needed.
+Call `hubble.setup()` without arguments to use the defaults.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `luajit` | Looked for | The LuaJIT that runs `hubble-hd`: its path, or a name your shell can find. `false` does without `hubble-hd`. |
+| `rust` | Unset | Absolute path to the [Rust executable](docs/rust-field.md#in-rex) on the server. Takes precedence over `luajit` and starts `scene=field`. |
+| `luajit` | Looked for | Path or command name for LuaJIT. `false` disables the LuaJIT launcher. |
 | `settings` | `{}` | `hubble-hd`'s [settings](#settings) by name. |
 
 With clutch.rex, give the plugin a spec of its own beside the one for screensaver.rex:
@@ -177,7 +187,7 @@ Left to itself, the module looks for LuaJIT in every directory on the Rex server
 
 ## Settings
 
-These are `hubble-hd`'s. All but `only` and `encoder` take a number.
+These are the **LuaJIT** defaults. All but `only` and `encoder` take a number. The [Rust field](docs/rust-field.md#settings) accepts the same visual controls, adds `format` and `adaptive`, and has its own sampling and transfer defaults.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -212,24 +222,27 @@ The `hubble` saver has no settings. The numbers at the top of [savers/hubble.lua
 
 - **"This terminal doesn't say that it can show images."** The terminal has no Kitty graphics protocol, or doesn't answer when asked. If you know that it can show images, add `trust=1`. Otherwise use `hubble`.
 - **"Hubble HD runs under LuaJIT, not Rex's own Lua."** screensaver.rex found `hubble-hd.lua` in its `screensavers` folder and ran it as a Lua saver. Take the copy out of that folder, and give screensaver.rex the savers from `hubble.savers()`, which start it with LuaJIT.
-- **There is no saver named "hubble-hd".** The module didn't find LuaJIT. Set the [`luajit`](#options) option to its path and reload your Rex config.
+- **There is no saver named "hubble-hd".** Set the [`rust` or `luajit` option](#options) to the program's path and reload your Rex config.
 - **The saver opens and closes at once.** Run its command by hand in a Rex pane to see what it says. **List Screensavers** in the command palette shows the command.
 - **It is slow, and says so when it ends.** It found no zlib. On Windows, install Git for Windows or put a `zlib1.dll` beside `luajit.exe`.
-- **It uses too much of the processor.** Try `detail=1`, or `detail=0`.
+- **It uses too much of the processor.** In the Rust field, try `fps=30` to paint fewer frames or `adaptive=1` to [respond to sustained load](docs/rust-field.md#rate-and-transfer). Reducing `detail` saves memory and work on new galaxies. With LuaJIT, try `detail=1` or `detail=0`.
 
 ## How it draws
 
-There are three sheets of galaxies, one behind another, and the nearer ones grow faster. A sheet is an image that the terminal keeps. Between uploads the saver tells the terminal which part of each sheet to show, a little less each time, which is the zoom. A crop that hasn't moved a whole pixel can be left alone. Before a sheet starts to look soft, a sharp one painted for where the zoom has got to takes its place.
+The Rust field projects each galaxy at a fractional pixel position and sends one complete image per update. The [rendering notes](docs/rendering-decisions.md#why-port-the-field-first) explain how it prepares the next group while the current one moves.
+
+In LuaJIT there are three sheets of galaxies, one behind another, and the nearer ones grow faster. A sheet is an image that the terminal keeps. Between uploads the saver tells the terminal which part of each sheet to show, a little less each time, which is the zoom. A crop that hasn't moved a whole pixel can be left alone. Before a sheet starts to look soft, a sharp one painted for where the zoom has got to takes its place.
 
 Three more sheets in front are for going through a big galaxy. The galaxy moves on to one of them when it is near, and that one speeds up, as anything does that you are about to pass. The other two have the galaxy's glowing gas and its stars, which go by faster still.
 
-Painting a new galaxy takes time. It runs a little at a time between frames, which is why this needs LuaJIT. Rex's own Lua is many times too slow for it.
+The LuaJIT version paints each new galaxy a little at a time between frames. The Rust version prepares its detailed image on a background thread. Rex's own Lua only needs to pass the command and its arguments to screensaver.rex.
 
 ## Development
 
-```sh
+```fish
 tests/run.sh
 stylua --check . && luacheck .
+cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
 ```
 
 - `tests/module_spec.lua` tests the module under LuaJIT, Lua, and Rex's own Lua.
@@ -246,6 +259,7 @@ stylua --check . && luacheck .
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
 | `rust/` | [Reusable Kitty encoder, optional LuaJIT bridge and terminal code shared by Hubble and Dusk](rust/README.md) |
 | `docs/rust-flight.md` | [Rust flight, motion tests and slow-reader measurements](docs/rust-flight.md) |
+| `docs/rust-field.md` | [Endless Rust field, Rex configuration and full-flight measurements](docs/rust-field.md) |
 | `docs/rendering-plan.md` | [Rendering plan and current progress](docs/rendering-plan.md) |
 | `docs/rendering-decisions.md` | [What we tried and why](docs/rendering-decisions.md), with [full-flight measurements](docs/flight-measurements.csv) |
 | `docs/rendering.md` | [Performance comparisons](docs/rendering.md) and [ideas for adapting to load and battery power](docs/rendering.md#can-a-saver-adjust-while-it-runs) |

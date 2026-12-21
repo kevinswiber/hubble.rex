@@ -1,6 +1,6 @@
 # Terminal screensavers in Rust
 
-[Dusk](terminal/examples/dusk.rs) and the [Hubble flight](../docs/rust-flight.md) are standalone commands. Both use the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). Neither needs Rex or LuaJIT.
+[Dusk](terminal/examples/dusk.rs) and the [endless Hubble field](../docs/rust-field.md) are standalone commands. Both use the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). Neither needs Rex or LuaJIT. Hubble also includes [controlled flights](../docs/rust-flight.md) for comparing motion and transfer costs.
 
 | Package | What another saver can reuse |
 | --- | --- |

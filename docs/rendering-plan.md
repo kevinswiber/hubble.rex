@@ -2,9 +2,9 @@
 
 Make the Rust flight as smooth as the preferred Filtered preview, then find out how cheaply we can sustain it in Rex. Keep the Rust renderer useful to other Kitty graphics programs. Rex owns launch and session policy. The standalone program owns its clock, input and pixels.
 
-The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. The [flight guide](rust-flight.md) covers building, running and checking the prototype. Update this plan as each decision changes.
+The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Current choice, 21 December 2026.** Finish the Rust field before tuning the renderer again. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). Leave adaptation off when judging motion. Dense remains the binary default and the installed plugin is unchanged.
+**Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
 ## 1. Establish the visual reference · complete
 
@@ -40,7 +40,7 @@ Keep the reference motion and image quality fixed. Use the profile to choose a c
 
 The [second Mac comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) ran the original LuaJIT saver first and last around two Rust passes. Rust cut mean peak saver memory from 391 to 17 MiB. Total CPU rose from 97.1% to 106.5% of a core. This gives us a local target of **9.4 percentage points** to recover while keeping the preferred motion. The scenes differ, so compare changes to the Rust flight against the same Rust flight.
 
-Keep the single spiral as a stable benchmark. Recheck the cost of the overlap between layers in the group fly-through before porting more galaxy types.
+Keep the single spiral and the fixed pass to isolate changes in projection and transfer. The 9.4-point difference belongs to the fixed pass. Establish a new baseline for the complete field.
 
 **Decision.** Verify that the optimization holds on a busy scene, the flight still feels continuous and the binary runs through the existing screensaver command without LuaJIT or FFI.
 
@@ -65,18 +65,22 @@ Recover more slowly than we reduce quality. Test overload, recovery, resize and 
 | How much motion does recovery cost? | A [slow-reader comparison](rendering-decisions.md#when-should-the-rate-change) halved uploads during seconds 2–6, even after the reader recovered. Camera speed stayed within 0.2% of real time. | Keep cadence changes opt-in. Test an actual viewer before shortening the recovery window. |
 | Can the direct sky cost less? | [Skipping zero contributions](rendering-decisions.md#which-star-samples-can-we-skip) reduced mean painting CPU by 5.9% for the 0.375 pass. All compared RGB bytes matched. | Keep the tighter bounds. Leave out [two slower layer changes](rendering-decisions.md#two-shortcuts-we-left-out). Reuse the fixed camera profile for new ideas. |
 
-## 7. Port the complete field first
+## 7. Port the complete field first · verified in an isolated Rex server
 
 The fixed pass reuses two spiral textures and one gas curtain. Hubble continually paints new galaxies, steers through them and replenishes several depths of the field. Texture preparation, memory, the work per pose and even the number of compressed bytes can change. A timing improvement on the repeating flight could miss the cost that matters in the saver.
 
-1. Add `scene=field` with the seven spiral styles and ten other kinds, including interacting pairs. Check morphology and the `only` selector against [the Lua gallery](galaxies.md).
-2. Restore continuous travel, changes of heading, groups and companions, foreground stars, dust relief, gas and supernovae. Keep fractional motion, timed comparisons, transfer negotiation and independent rate control. Bound the scene's memory and keep expensive galaxy preparation away from input handling.
-3. Let the existing Lua module launch a specified Rust binary directly. Keep the character saver and the established LuaJIT configuration available. Leave the installed configuration alone.
-4. Check seeded motion, scene transitions, resizing, dismissing and the terminal protocol offline. Inspect the full flight, compare its resource use with the control and identify what still needs to be measured in Rex.
+1. `scene=field` paints the seven spiral styles and ten other kinds, including interacting pairs. The [same selectors](galaxies.md) work in both versions. The Rust populations and textures differ from LuaJIT's.
+2. The field follows a continuous course through groups, companions, foreground stars, dust, gas and supernovae. The [preview and portrait schedule](rendering-decisions.md#keep-a-new-galaxy-from-popping-into-view) limits memory and keeps expensive texture work away from input handling.
+3. The [Lua launcher](rust-field.md#in-rex) can run a specified Rust binary directly. A [real plugin launch](rust-field.md#check-the-launcher-separately) on a private server passed the resize, dismissal and focus checks without a graphical client.
+4. At the [same sender rate](rust-field.md#what-the-port-costs) the full field used 10.68 percentage points more of one core and 104 MiB more peak memory than the pass in the test terminal. [Reusing distant galaxy traits](rendering-decisions.md#reuse-the-description-of-the-sky) saved about 5% of layer CPU at the same camera times with matching pixels.
+
+**Decision.** Use the full field for performance decisions. Keep detail 2 for quality and try 0 to reduce memory. Keep the texture level fixed while the camera moves.
 
 ## Next comparison
 
-**Identify which poses reach the window.** In [13 saved Filtered trials](rex-traffic.md#what-follows-a-pause), a short interval often followed a pause, even in trials without active window checks. Keep Filtered at 0.375 and 60 Hz. Before changing the rate controller, distinguish a late update from a missing one.
+**Measure the field in a visible Mac pane.** Compare detail 2, 0, 0, 2 in one pane with equal warm-ups and 45 seconds of the same seed, size, speed, transfer and rate. Confirm an unobstructed foreground viewer without a second viewer or idle saver. Record saver, Rex server and app CPU separately, saver peak memory, fresh updates and long/short window intervals. Discard an interrupted run as a timing comparison and record why. Keep remote traffic and app timing separate. The [offline detail sweep](rust-field.md#how-much-memory-can-detail-save) predicts less memory and preparation work. Check whether those savings survive in Rex and whether the change to small stars is acceptable.
+
+**Identify which poses reach the window if holds remain.** In [13 saved Filtered trials](rex-traffic.md#what-follows-a-pause), a short interval often followed a pause, even in trials without active window checks. Keep Filtered at 0.375 and 60 Hz. Before changing the rate controller, distinguish a late update from a missing one.
 
 Start with a diagnostic build that marks a small corner of each composite with its pose number and records it in the sender trace. Test the reader offline with repeated, skipped and unreadable numbers at the viewer's sampling resolution. Require an unreadable mark to produce an unknown result. A marker changes the image and may change its compression, so keep it out of traffic comparisons and normal flights.
 

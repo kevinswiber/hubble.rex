@@ -1,5 +1,7 @@
 # What to change on a slow connection
 
+These measurements cover the LuaJIT saver with its built-in and optional Rust encoders. The [standalone Rust field](rust-field.md#rate-and-transfer) sends a complete image on each update, so reducing `fps` has a larger effect there.
+
 Try `scale=0.5` alone first. It preserves the 60 fps target and the usual zoom steps. If traffic still matters more than smooth fades, try `fps=24 scale=0.5 detail=0 mbps=8`. Both work with the LuaJIT encoder.
 
 ## Why a frame limit isn't enough
@@ -94,7 +96,7 @@ The [standalone flight study](rendering-decisions.md) follows one spiral through
 | LuaJIT and system zlib, level 1 | 858 ms | 36.09 MB |
 | Rust and libdeflate, level 1 | 449 ms | 31.66 MB |
 
-The Rust encoder took about 48% less time and produced 12% fewer bytes in this test. An earlier development build took 1,067 and 562 ms respectively with the same encoded sizes. This comparison changes the compression library as well as the language. Translating the painters could give quite different results. The bridge also needs extra buffers, a C compiler at build time and a native binary for each platform. Keep it optional. For another Rust experiment, compare a single painter on a fixed set of galaxies with the same pixel inputs and a check on visual fidelity before porting all 17.
+The Rust encoder took about 48% less time and produced 12% fewer bytes in this test. An earlier development build took 1,067 and 562 ms respectively with the same encoded sizes. This comparison changes the compression library as well as the language. The bridge also needs extra buffers, a C compiler at build time and a native binary for each platform. Keep it optional. The [full Rust port](rust-field.md#what-the-port-costs) has its own painters and transfer strategy. Its costs need a separate comparison.
 
 ## What terminal-browser contributed
 

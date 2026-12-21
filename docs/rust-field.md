@@ -1,0 +1,140 @@
+# Hubble HD in Rust
+
+Run `scene=field` for the endless screensaver. It draws all [17 kinds of galaxy](galaxies.md) along a changing course. Galaxies approach in groups, rotate, flare and thin out as the view enters their stars and gas. The camera keeps moving through the next group.
+
+![A bright irregular galaxy fills the upper center of a deep field. A spiral approaches below it.](rust-field.png)
+
+*Seed 3 at 23.5 seconds, detail 2. These are the original 759 × 444 RGB samples from the fixed-time renderer.*
+
+## Run it
+
+Build in the checkout with Rust, Cargo and a C compiler. Run one command at a time in a terminal with Kitty graphics. Press a key or click after the first half second to dismiss.
+
+```fish
+cargo build --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd
+set hd "$PWD/rust/target/release/hubble-hd"
+$hd scene=field seed=3 --stats
+$hd scene=field
+$hd scene=field only=pair,ring group=1
+```
+
+The field starts at **Filtered, 0.375 scale, 60 Hz, automatic transfer and detail 2**. This keeps the fractional motion from the preferred preview. Omit the seed for a fresh course. `--stats` prints the chosen seed and [timing counters](rust-flight.md#read-the-exit-summary) on exit. Repeat a positive seed with the same settings and build to follow the same course. Load can affect when a detailed image becomes available.
+
+With no arguments the binary still runs the original Dense single-spiral study. Use the [controlled flights](rust-flight.md) to isolate one effect or reproduce an earlier result. `scene=pass` repeats the fixed fly-through every 24 seconds.
+
+## In Rex
+
+Use the [Hubble module](../README.md#as-a-rex-screensaver) from the same checkout as the binary. Set `rust` to an absolute executable path on the host running the command. Register the savers once. If you already have a screensaver configuration, call `hubble.setup` before building its `savers` table and keep your existing options.
+
+```lua
+local hubble = require("hubble").setup({
+  rust = "/absolute/path/to/hubble.rex/rust/target/release/hubble-hd",
+  settings = { detail = 2, pass_far = 0.6, novae = 10 },
+})
+require("screensaver").setup({
+  saver = hubble.name(),
+  savers = hubble.savers(),
+})
+```
+
+The Lua module registers `hubble-hd` as an argument list starting with the executable and `scene=field`. Other settings follow in sorted order. The Rust executable owns the clock, input, painting, Kitty commands and cleanup. It runs without LuaJIT, `hubble-hd.lua`, FFI or a separate encoder library. The character saver remains available as `hubble`.
+
+`rust` takes precedence over `luajit`, even when `luajit = false`. The module checks for an absolute, readable, nonempty file and validates settings before the pane opens. Run the binary by hand to confirm execute permission and platform compatibility. Remove `rust` from the setup table to restore LuaJIT discovery. To keep both HD commands in the menu, use [a second command entry](rust-flight.md#in-rex) instead.
+
+On macOS and Linux the command can probe for graphics and try local shared memory. Windows requires `settings = { trust = 1 }` in a known compatible terminal, or `trust=1` on the command line. That skips probing and `auto` uses zlib. The Rust field has run on macOS. Windows path handling was exercised with simulated inputs.
+
+## Settings
+
+The [LuaJIT settings](../README.md#settings) describe the same visual controls. The field uses its own random sequence, population schedule, exposure and texture sizes. A LuaJIT seed will produce a different sky. The Rust binary already contains the encoder, so it rejects the LuaJIT `encoder` option.
+
+| Controls | Defaults | Effect in the Rust field |
+| --- | --- | --- |
+| `only` | All kinds | A comma-separated list, or a Lua list in `settings`. `spiral` selects the seven spiral styles. Naming a style limits that family to the named styles. Small background galaxies keep their variety. |
+| `seed` | `0` | Zero chooses a fresh course. A positive 64-bit unsigned integer repeats it. Use a decimal string in Lua to preserve every digit of large seeds. |
+| `speed`, `space`, `group` | `1`, `1`, `3` | Camera speed from 0.05 to 4, approach interval multiplier from 0.05 to 10⁶, and one to twelve large galaxies per group. |
+| `pass_near`, `pass_far` | `0.5`, `0.6` | Offset of the first galaxy from the camera heading at entry, measured in its radii. Range 0 to 1,000. The upper bound is raised to at least the lower one. |
+| `wander`, `hold`, `swing` | `0.5`, `30`, `10` | Heading range from 0 to 0.9, average steady and turning intervals from 1 to 10⁶ camera seconds. Set `wander=0` for centered travel. |
+| `turn`, `turn_at` | `1`, `0.07` | Angular speed multiplier from 0 to 1,000 and starting radius from 0.001 to 1,000 pane heights. Zero turn stops rotation. |
+| `through`, `enter`, `gas` | `1`, `0.42`, `1.8` | Passing star density from 0 to 12, entry radius from 0.2 to 0.8 pane heights and gas density from 0 to 20. `through=0` lets galaxies fade without a passage. |
+| `relief`, `detail` | `1`, `2` | Light and shade on dust lanes from 0 to 100. Detail 0, 1 and 2 use 1024, 1280 and 1536 pixels per texture side. |
+| `companions`, `novae` | `1`, `10` | Companion multiplier from 0 to 10 and target flares per minute from 0 to 600. An eligible disk must be available. |
+| `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. |
+
+Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats` and `--trace` are for direct commands. The Lua launcher selects the field and its required Filtered mode.
+
+## Rate and transfer
+
+- **For less memory**, start with `detail=0`. This changes the large textures and the fine structure of their stars. It keeps the frame dimensions and the same camera path.
+- **For less work per second**, try `fps=30`. The field sends a whole image per update. `fps` accepts integers from 1 to 60. `adaptive=1` [halves the rate under sustained pressure](rust-flight.md#adapt-to-a-slow-machine-or-reader) and recovers more slowly. It keeps Filtered, scale and detail fixed. The default is off.
+- **For fewer pixels per frame**, try `scale=0.333`. Scale ranges from 0.25 to 1. It acts on both dimensions after the grid is limited to about 2.4 million pixels. Smaller features can disappear.
+- **For a slow connection**, start by measuring [what the client receives](rex-traffic.md#measure-a-remote-flight). `format=auto` probes shared memory, PNG and finally uses zlib. A local Rex server can accept `shm` even with a remote viewer. The server controls the next hop. A positive `mbps` paces inline uploads to the server and disables shared memory. Zero turns pacing off. A positive value below 1 is raised to 1. The largest accepted value is 10⁶.
+
+Use `format=png`, `format=zlib` or `format=shm` to force a transfer. See [transfer negotiation](rust-flight.md#choose-a-transfer-at-startup) for the restrictions. The command has no client presentation or battery signal. See the [power and plugin design notes](rendering.md#can-a-saver-adjust-while-it-runs).
+
+## What the port costs
+
+The fixed pass missed two costs. A full field continuously paints new large galaxies, and its sky contains small galaxies with their own textures. Measure the field before deciding what to trade for smoothness.
+
+On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Max, macOS 27.2.1) ran the [test terminal](../tests/terminal.py) once per scene for 45 seconds after short checks of both scenes. Fixed pass first. Both used 2916 × 1705 pixels, 759 × 444 samples, seed 3, speed 1, Filtered, 60 Hz, automatic transfer with shared memory selected, no byte limit and no adaptation.
+
+| Sender or process measurement | Fixed pass | Full field |
+| --- | ---: | ---: |
+| Updates per second after startup | 60.00 | 60.00 |
+| Complete images | 2,694 | 2,697 |
+| First batch including probes | 103.1 ms | 53.8 ms |
+| Longest sender gap | 30.772 ms | 22.746 ms |
+| Sender gaps over 25 ms | 2 | 0 |
+| Mean elapsed paint time per upload | 6.42 ms | 7.48 ms |
+| Saver CPU as a share of one core | 39.80% | 50.48% |
+| Peak resident memory | 15 MiB | 119 MiB |
+
+The [run records](field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage.
+
+Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the small commands that refer to them are separate from traffic between the Rex server and an app. The [earlier Mac viewer measurements](rex-profile.md#original-luajit-and-rust-in-the-mac-app) covered the fixed pass. This test excludes the server, viewer and network. It cannot establish a CPU win over LuaJIT or rule out visible jitter.
+
+### How much memory can detail save?
+
+We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, in order 1, 0, 2. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame.
+
+| Detail | Texture side | Peak test RSS | CPU for eight textures | Mean CPU per frame |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 1024 | 52.36 MiB | 0.892 s | 3.708 ms |
+| 1 | 1280 | 84.52 MiB | 1.434 s | 3.749 ms |
+| 2 | 1536 | 109.69 MiB | 2.086 s | 3.804 ms |
+
+Detail 0 cut the test process peak by **52%** and preparation CPU by **57%** relative to 2. The 1.19 CPU seconds saved over 45 seconds of travel would amount to about 2.7 percentage points of a core for preparation alone at normal speed. Per-frame CPU changed little. These offline values exclude terminal work and measure CPU time on one thread. The timed flight above reports elapsed paint time with concurrent work and all-process CPU.
+
+Detail changes where small stars and bright regions form. At six seconds, just 0.36% of color channels differed by more than eight levels between detail 0 and 2. At 23.5 seconds that rose to 7.13%. Detail 1 does not always look closer to 2. Keep the choice fixed for a flight. Try 0 first when memory matters. Keep 2 as the visual reference. See [the decision log](rendering-decisions.md#why-port-the-field-first) for the cache, camera and transition checks.
+
+## Reproduce the checks
+
+On macOS or Linux, build the release executable above. The pseudo-terminal test answers Kitty probes, reads shared images and checks motion, timing and cleanup without opening a graphical window.
+
+```fish
+set trial python3 tests/terminal.py --rust --stats --expect-timer --check-motion --pane 108x31x27x55
+set opts mode=filtered format=auto scale=0.375 fps=60 seed=3 speed=1 adaptive=0
+for scene in pass field
+    $trial --seconds 3 scene=$scene $opts seconds=1.35
+end
+for scene in pass field
+    $trial --seconds 47 scene=$scene $opts seconds=45
+end
+```
+
+The [manual profile](../rust/terminal/src/bin/hubble-hd/field/tests.rs) uses the same dimensions and camera times each run. `HUBBLE_PROFILE_DETAIL` defaults to 2. Omit `HUBBLE_PROFILE_FRAMES` to skip the five PPM stills per tier. It needs an existing output directory and refuses to overwrite a still.
+
+```fish
+set frames (mktemp -d)
+for d in 1 0 2
+    env HUBBLE_PROFILE_DETAIL=$d HUBBLE_PROFILE_FRAMES=$frames cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::profile_field -- --ignored --exact --nocapture --test-threads=1
+end
+echo $frames
+```
+
+To measure resident memory on macOS, use the **test executable** printed after `Running unittests`, excluding Cargo and the compiler. For each tier we ran `/usr/bin/time -l` around that executable with `--ignored --exact --nocapture --test-threads=1 field::tests::profile_field`. Divide maximum resident bytes by 1,048,576. [The pose data](field-poses.csv) records CPU nanoseconds and RGB checksums. Sum `portrait_ns` where `portraits` is nonzero. Per-frame CPU adds `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`. Planning, previews, frame allocation and checksums are outside that sum.
+
+### Check the launcher separately
+
+The Lua tests cover argument validation, the character saver, LuaJIT discovery, Rust precedence, large decimal seeds and simulated Windows paths. A real Rex configuration check with screensaver.rex `333dc45` resolved the Rust command with LuaJIT disabled and the script missing. We passed those arguments to the test terminal, added `--trace`, resized and dismissed by click. Separate checks exercised shared memory refusal, PNG refusal and a terminal without graphics.
+
+On an isolated Rex server with no viewer, a temporary home, no restored sessions and the idle watcher disabled, we invoked the plugin's `screensaver_start` action for `hubble-hd`. The focused floating pane ran the exact release binary with `scene=field seed=3`. It remained active through a resize. A targeted `q` removed the saver and restored focus to the original pane. The empty test session and isolated server were removed. The installed configuration was left alone.
