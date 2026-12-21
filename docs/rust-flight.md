@@ -1,6 +1,6 @@
 # A standalone Hubble flight in Rust
 
-For a smooth local flight, try **Filtered with PNG at 60 ticks/s**, starting at scale 0.375. Try 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** uses less CPU and traffic on the test Mac. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
+For a smooth local flight, try **Filtered at 60 ticks/s**, starting at scale 0.375. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved [17% across Hubble and Rex](rex-profile.md#same-pane-both-orders) with similar window timing to PNG. Try 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** can save CPU and traffic. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
 
 The default experiment paints a star field and one approaching, rotating spiral. It repeats the approach every 24 seconds at normal speed. A second scene lets you fly through a group of spirals. The [full LuaJIT saver](../README.md) still has more galaxy types, a changing course and supernovae. The Rust command is separate and has its own options.
 
@@ -65,10 +65,10 @@ On Unix the command checks Kitty graphics support. With `format=png` it asks spe
 
 ### Local shared memory experiment
 
-If Hubble and the terminal server share a POSIX memory namespace, try this alternative to PNG. It uses the same Filtered samples. The [server measurements](rex-profile.md#send-pixels-through-local-shared-memory) show why this is worth testing and why the choice stays explicit.
+When Hubble and the terminal server share a POSIX memory namespace, use this path for the same Filtered samples with less CPU on the test Mac. The [attached comparison](rex-profile.md#same-pane-both-orders) ran the fly-through below with PNG and shared RGB in both orders.
 
 ```fish
-rust/target/release/hubble-hd mode=filtered format=shm fps=60 scale=0.375 --stats
+rust/target/release/hubble-hd scene=pass mode=filtered format=shm fps=60 scale=0.375 --stats
 ```
 
 `format=shm` requires macOS or Linux, `mode=filtered`, `trust=0` and `mbps=0`. It sends uncompressed pixels through a local memory object, with only the name and metadata in the upload command. It requires a successful probe and removal of the query object. Try `format=png` or `format=zlib` if unavailable. For a slow connection, use a paced inline format. The local command rate cannot predict the server's network traffic.
@@ -181,4 +181,4 @@ $reader --seconds 7 --frame-edits --read-mbps 16 mode=dense fps=24 mbps=8
 
 `--stats` on the binary reports ticks, changed batches, base uploads, image-transfer bytes and edits. `skies` and `spirals` count new views of each layer placed on screen. Moving a crop alone increments neither counter. A composite frame counts for both unless the scene is stars only. It also totals paint, encode and transfer time and gives the longest transfer in milliseconds. Those times can overlap. Transfer time includes input checks and flushing. It excludes deliberate delays between transfers.
 
-On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, the three original modes and later the PNG Filtered and Hybrid paths opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. No graphical Rex client or remote viewer was measured. Compare the slow sky, sheet change and closest pass in an attached client before choosing a production default.
+On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, the three original modes and later the PNG Filtered and Hybrid paths opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. The [Mac viewer comparison](rex-profile.md#same-pane-both-orders) used a directly launched command in a temporary pane. Remote viewer cost remains unmeasured.

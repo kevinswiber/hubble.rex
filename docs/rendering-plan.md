@@ -22,17 +22,17 @@ Compare the reference with Filtered 30 at the same scale and Dense 60 at half sc
 
 **Decision.** Identify which component accounts for the extra work. Start there. If a component cannot be measured, preserve the results for the others and document the missing observation.
 
-## 3. Reduce the cost of Filtered · local candidate measured
+## 3. Reduce the cost of Filtered · measured with the Mac app
 
-[Shared RGB](rex-profile.md#send-pixels-through-local-shared-memory) preserved the pixels and reduced combined saver and server CPU to about 57% of a core from 102% with PNG. [Waiting briefly for a late paint](rex-profile.md#a-late-paint-can-still-make-the-tick) recovered four poses in one flight. The worst gap still exceeded 40 ms. Leave the transfer opt-in until graphical timing, startup order and remote behavior have been checked.
+[Shared RGB](rex-profile.md#send-pixels-through-local-shared-memory) preserved the sampled pixels. On the unattached single-spiral control it reduced combined saver and server CPU from 102% to 57% of a core. [Waiting briefly for a late paint](rex-profile.md#a-late-paint-can-still-make-the-tick) recovered four poses in one flight. On the [attached Mac fly-through](rex-profile.md#same-pane-both-orders), shared RGB saved **17% across all three processes** at similar observed cadence. Prefer it for local Filtered runs where the server can open the shared images. Keep PNG for comparison and measure remote viewing separately.
 
 Keep the reference motion and image quality fixed. Use the profile to choose a change, compare identical poses and verify decoded pixels. Check the whole flight again with the same controls. Count completed frames and fresh poses so skipped work cannot masquerade as a saving. If the terminal dominates, investigate transfer and decode costs before tuning the painter.
 
 **Decision.** Keep changes that reduce measured cost without worsening motion, detail, wake or resize behavior. Record the conditions that would justify revisiting rejected changes.
 
-## 4. Exercise a representative Hubble flight · prototype measured
+## 4. Exercise a representative Hubble flight · both orders measured
 
-[`scene=pass`](rust-flight.md#fly-through-a-group-of-galaxies) brings in companions, dust, gas and nearby stars. [Motion and pixel checks](rendering-decisions.md#what-changes-on-a-fly-through) and [an isolated pass](rex-profile.md#through-the-disk) passed. The real plugin launched the command in an isolated floating pane and returned to the parent on dismissal. The next visual comparison should include the new scene on an attached client.
+[`scene=pass`](rust-flight.md#fly-through-a-group-of-galaxies) brings in companions, dust, gas and nearby stars. [Motion and pixel checks](rendering-decisions.md#what-changes-on-a-fly-through) and [an isolated pass](rex-profile.md#through-the-disk) passed. The real plugin launched the command in an isolated floating pane and returned to the parent on dismissal. The Mac comparison ran PNG, shared RGB, shared RGB and PNG in one pane with matched warm-ups. PNG used almost the same CPU first and last. The [window timings](rex-window-measurements.csv) include the slow approach and overlap at 15–18.79 seconds.
 
 Bring multiple galaxies, a fly-through, dust and gas into an opt-in Rust scene in small steps. Keep the single spiral as a stable benchmark. Compare against the Lua flight at the same key moments, including approach, passage and exit. Recheck the cost of the overlap between layers before porting more galaxy types.
 
@@ -50,4 +50,6 @@ Recover more slowly than we reduce quality. Test overload, recovery, resize and 
 
 ## Next comparison
 
-Use the fly-through with the same seed, size and scale in a visible local client. Start the observer before warm-up, give each variant the same warm-up and compare PNG then shared RGB, followed by the reverse order. Include the slow approach and the overlap at seconds 15–18.79. Keep adaptation off for this comparison. Check observed motion, large gaps, per-process CPU, wake and resize before considering a new default. Then test an adaptive transition separately. A remote viewer needs its own measurements of link traffic and displayed motion.
+1. **Check presentation timing.** The four runs produced four sender gaps over 25 ms and 241 window gaps over 25 ms. Look for long intervals followed by short ones. Separate the terminal's presentation timing from the observer's sampling if client timestamps become available. A sender-only measurement cannot establish the cause.
+2. **Exercise an adaptive transition separately.** Use the same fly-through and compare fixed and adaptive settings under a repeatable slowdown and recovery. Check the displayed changes, time to recover, skipped ticks, wake and resize. Keep the camera speed and Filtered sampling fixed. Only reduce cadence for sustained pressure.
+3. **Measure a remote viewer.** Compare actual link bytes, client CPU and displayed motion with a paced inline control. Check what the server forwards. Access to a shared memory object only establishes that the saver and terminal reader share a namespace.

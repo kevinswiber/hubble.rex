@@ -1,8 +1,31 @@
 # Where does the time go in Rex?
 
-**Measure the server as well as the saver.** With the preferred Filtered settings, switching from PNG to zlib made the Rust program more expensive but cut the combined CPU used by Hubble and a local Rex server. The PNG path still sent fewer bytes. This finding changed [where we chose to optimize](rendering-plan.md).
+**Shared RGB saved 17% across Hubble, the Rex server and the Mac app** in a [four-run fly-through](#same-pane-both-orders). Both transfers averaged about 60 changes per second at the window. The earlier 45% saving covered only Hubble and an unattached server running a different scene.
 
 These [measurements](rex-measurements.csv) are local diagnostics on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used a release build, normal speed, seed 3, a 24.3-second run and no upload limit. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
+
+## Same pane, both orders
+
+We ran the [group fly-through](rust-flight.md#fly-through-a-group-of-galaxies) with Filtered, scale 0.375, 60 Hz and adaptation off. The four runs shared one foreground Mac pane at 2916 × 1705 on a 120 Hz display. We started the [window observer](#did-the-view-change) before the first warm-up. Each trial had its own two-second warm-up in the same format, then a fresh Hubble process. The server, app and pane stayed open. We checked focus, size and occlusion at the trial boundaries.
+
+| Trial | Transfer | Hubble CPU | Server CPU | App CPU | Total CPU | Changes/s | Window p95 | Longest gap | Gaps >25 ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | PNG | 36.4% | 57.0% | 35.3% | 128.7% | 59.96 | 24.97 ms | 36.14 ms | 66 |
+| 2 | Shared RGB | 24.0% | 46.3% | 37.0% | 107.3% | 60.00 | 24.87 ms | 34.32 ms | 56 |
+| 3 | Shared RGB | 23.5% | 46.6% | 36.6% | 106.7% | 59.91 | 25.00 ms | 33.70 ms | 69 |
+| 4 | PNG | 37.0% | 57.5% | 35.0% | 129.5% | 60.00 | 24.83 ms | 33.31 ms | 50 |
+
+**Order and cost.** PNG used 0.8 percentage points more CPU last than first. Shared RGB saved 16.6% in the first pair and 17.6% in the reverse pair. The mean fell from 129.1% to 107.0% of one core. Hubble and the server both saved CPU while the app used slightly more. The first PNG trial had more long gaps than the last. Two samples per format cannot separate startup, cache state and ordinary variation. Both shared runs were in the middle.
+
+**Timing.** Hubble sent 1,453–1,455 fresh poses per trial. Across seconds 1–24 of all four trials, only four intervals between completed batches exceeded 25 ms. At the window, 116 PNG intervals and 125 shared intervals exceeded 25 ms. Both formats had four window gaps longer than two target periods (33⅓ ms). During the overlap at seconds 15–18.79 the longest window gaps were 26.15, 26.29, 28.99 and 25.81 ms in order. The first completed batch took about 101 ms with PNG and 118 ms with shared RGB on the animation clock. All four runs exited within 59 ms of the dismissal command. Separate pseudo-terminal checks covered resize in both formats.
+
+At 120 Hz, a 25 ms interval followed by an 8.3 ms interval averages 60 Hz but can look uneven. About 77% of the intervals for each format were within half a display refresh of the 16.67 ms target. Shared RGB stayed in that range for 86–87% of intervals during seconds 10–19 and 62–68% during 19–24. The sender trace alone misses much of that variation. The measurements cannot distinguish server buffering, app presentation, compositor scheduling or capture timing. **Prefer shared RGB here for CPU savings. Keep PNG as the visual reference.** Neither format eliminated uneven spacing.
+
+### Reading the ordered trials
+
+- The four `ordered` rows in [the process measurements](rex-measurements.csv) use renderer `95d5d2d`. CPU covers each full trial. Totals add the trace's saver CPU to sampled server and app CPU over slightly different boundaries. Using sampled CPU for all three also gives a 17.1% reduction. Other sessions were attached. Idle was 2.7% server and 8.7% app over three seconds, included in the reported process use. The observer ran throughout and its own CPU is excluded.
+- [The timing measurements](rex-window-measurements.csv) use intervals including the start and excluding the end. The table above uses seconds 1–24 to exclude startup and dismissal. The sender clock starts after probes. Window times are relative to launching the process. Compare distributions by phase, without assigning a window event to an individual batch. The phase rows overlap. A change of one sample instead of 20 yielded the same counts.
+- `window_hz` divides the change count by the interval length. Short windows can include one extra change at a boundary. For continuity the older `changes_s_14_24` column divides the number of gaps by the time between the first and last changes. Gaps use consecutive events inside each interval. Percentiles use nearest rank. `gt25` means strictly over 25 ms before rounding. `window_within_half_refresh_pct` uses 16.67 ± 4.17 ms and `window_long_short_pairs` counts an interval longer than 2½ display refreshes immediately followed by one shorter than 1½.
 
 ## Mac app in the foreground
 
@@ -83,7 +106,7 @@ The server saved almost half a core. The saver itself used a little more CPU. Pr
 
 Both paths sustained 60 fresh poses/s during seconds 10–19. Across the whole flight the shared version sent 1,445 poses and PNG sent 1,454. Nine ticks after startup had no replacement in the shared run. The next paint took 14.9–29.6 ms of elapsed time but only 3.4–9.5 ms of thread CPU. A quick check once per tick can turn a short wait into a full-frame hold. This matters even when the average looks good.
 
-**Count the right bytes.** Inline PNG sent 25.73 MB/s of image commands. Shared memory sent 127,160 command bytes over the entire flight, plus 60.08 MB/s of raw local pixels. These rates describe the saver-to-server handoff. Rex can send a different representation onward. The shared trials had no viewer, so client cost, visible motion and network savings remain open.
+**Count the right bytes.** Inline PNG sent 25.73 MB/s of image commands. Shared memory sent 127,160 command bytes over the entire flight, plus 60.08 MB/s of raw local pixels. These rates describe the saver-to-server handoff. Rex can send a different representation onward. These trials had no viewer. The [attached comparison](#same-pane-both-orders) measures the Mac app with a busier scene. Neither experiment measures network traffic.
 
 ### A late paint can still make the tick
 
@@ -91,11 +114,11 @@ In `2a35e0c` the writer checked once for a replacement. In the `wait` build, if 
 
 The new trace logged **four waits and four arrivals**. The writer sent 1,454 fresh poses in 24.33 seconds at 43.6% saver CPU and 13.1% server CPU. Every tick after the first image carried a replacement. A timeout keeps the job for the next tick. The tests also covered resize, a rejected query, a reader that replies OK without unlinking, a delayed reader, a reader that stops, a click and a hangup signal.
 
-That leaves a second timing problem. The number of gaps above 25 ms fell from 12 to 5, yet the worst grew to 40.3 ms. That gap included a 10.5 ms paint, a 0.14 ms image write and no wait for paint. The p95 was 17.9 ms. Measure these gaps by subtracting consecutive `elapsed_us` values where `batches` increased. The wait counters show what the writer caught during this run. One pair of runs cannot attribute all of the difference to the change. Keep PNG as the quality reference pending a visible comparison.
+That leaves a second timing problem. The number of gaps above 25 ms fell from 12 to 5, yet the worst grew to 40.3 ms. That gap included a 10.5 ms paint, a 0.14 ms image write and no wait for paint. The p95 was 17.9 ms. Measure these gaps by subtracting consecutive `elapsed_us` values where `batches` increased. The wait counters show what the writer caught during this run. One pair of runs cannot attribute all of the difference to the change.
 
 ## Through the disk
 
-The final `pass` row uses the [group fly-through](rust-flight.md#fly-through-a-group-of-galaxies), shared RGB and the bounded wait. All other settings match the 2916 × 1705 single-spiral trial. This changes the projected areas over time as well as the number of layers. The flight sent 1,454 poses over 24.335 seconds, or 59.75/s. The writer waited for six paints and received all six during the wait. Eleven gaps exceeded 25 ms, the p95 gap was 19.7 ms and the longest was 30.3 ms.
+The isolated `pass` row uses the [group fly-through](rust-flight.md#fly-through-a-group-of-galaxies), shared RGB and the bounded wait. All other settings match the 2916 × 1705 single-spiral trial. This changes the projected areas over time as well as the number of layers. The flight sent 1,454 poses over 24.335 seconds, or 59.75/s. The writer waited for six paints and received all six during the wait. Eleven gaps exceeded 25 ms, the p95 gap was 19.7 ms and the longest was 30.3 ms.
 
 | Phase | Time in seconds | Paint CPU | Saver CPU | Server CPU | Updates/s |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -118,7 +141,7 @@ python3 tests/flight_profile.py $trace --window 10 19
 
 The saver keeps the first 3,600 ticks in memory, then writes a CSV to standard error on exit. It rejects an interactive error stream and simultaneous `--stats`. The [reader](../tests/flight_profile.py) takes differences between the first and last samples in each interval. It uses the first tick as a baseline, ignores ticks without a new batch when computing gaps and reports the measured duration. A paste, key or click can end the run early. Check duration and dimensions before comparing runs.
 
-For reproducibility, the CSV's `build` values identify the renderer sources. Use `1ad116d` for `profile`, `2a35e0c` for `shared`, `8fde446` for `wait` and `c87e2f9` for `pass`. Every row has fixed cadence. Newer binaries accept [adaptive mode](rendering-decisions.md#when-should-the-rate-change), with cumulative `rate_changes` and `skipped_ticks` in the trace. The reader accepts earlier traces lacking these columns.
+For reproducibility, the CSV's `build` values identify the renderer sources. Use `1ad116d` for `profile`, `2a35e0c` for `shared`, `8fde446` for `wait`, `c87e2f9` for `pass` and `95d5d2d` for `ordered`. Every row has fixed cadence. The `ordered` build accepts [adaptive mode](rendering-decisions.md#when-should-the-rate-change), with cumulative `rate_changes` and `skipped_ticks` in the trace. The reader accepts earlier traces lacking these columns.
 
 - **Time.** `elapsed_us` starts at the animation clock after the probes. Each row ends after presentation or an interrupted transfer. All other time columns are cumulative. The `_cpu_us` fields use thread clocks for painting, encoding and sending image data. `process_cpu_us` covers the saver process. Elapsed times include waits and can overlap.
 - **Attribution.** Painting and encoding are counted when the transfer starts. A delayed image can move one job across a time boundary. A discarded job may never reach these counters. Writing includes transfer flushes and input checks, excluding crop placement. Process CPU also includes initialization, scheduling, placements and any other work outside the three stages.

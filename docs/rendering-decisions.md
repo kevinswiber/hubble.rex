@@ -2,7 +2,7 @@
 
 This is the experiment log for the [standalone Rust flight](rust-flight.md). It records what we tried, why we tried it and what the measurements can support. The [rendering plan](rendering-plan.md) tracks what comes next. The [earlier work on the Lua saver](rendering.md) explains integer crops, paced uploads, the Rex block preview and adaptive quality.
 
-**For local viewing, start with `mode=filtered format=png scale=0.375 fps=60`.** That trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
+**For local viewing, start with `mode=filtered scale=0.375 fps=60`.** Use `format=shm` on a [compatible local server](rust-flight.md#local-shared-memory-experiment) or `format=png` for the visual reference. The PNG trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
 
 ## Start with the visible problem
 
@@ -107,11 +107,11 @@ At the same 0.375 scale, capping Filtered at 30 Hz roughly halved traffic but on
 
 ## Which would we choose?
 
-- **Local viewing.** Try Filtered, PNG, 60 ticks/s and scale 0.375. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
+- **Local viewing.** Try Filtered, 60 ticks/s and scale 0.375. Prefer [shared RGB](rust-flight.md#local-shared-memory-experiment) on the measured Mac. Use PNG as the visual reference. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
 - **Low CPU or a constrained connection.** Keep Dense available. For a narrow link try a lower placement rate and [paced edits](rust-flight.md#a-slower-reader). Even the smallest unpaced trial here sent over 11 MB/s into the terminal. Actual network traffic depends on what the terminal server forwards.
 - **Adaptation.** The [opt-in controller](#when-should-the-rate-change) keeps the preferred Filtered motion and varies cadence. Lower sampling resolution and retained layers are separate experiments. [Battery caps](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal. Actual energy savings remain unmeasured.
 
-The opt-in binary still defaults to Dense and zlib. A change to the general default needs a comparison in a graphical Rex client, including decode cost and the closest pass. The Lua savers and launcher are unchanged.
+The opt-in binary still defaults to Dense and zlib. The [Mac fly-through](rex-profile.md#same-pane-both-orders) compared two transfers for Filtered. A general default also needs evidence from slower machines and remote viewers. The Lua savers and launcher are unchanged.
 
 ## Repeat the comparison
 
@@ -162,7 +162,9 @@ In the [CSV](flight-measurements.csv), `972c395` is the original three-mode bina
 
 ## Can we skip compression locally?
 
-The [Rex measurements](rex-profile.md#send-pixels-through-local-shared-memory) found the biggest opportunity in the server. Passing the same RGB pixels through a local shared object cut combined saver and server CPU from 102% to 57% of a core on an unattached server. It also missed nine more updates. Keep this path opt-in. Track time between completed batches alongside CPU and check both sides of the terminal connection. The name of a shared object costs very little to send, even when its contents are large.
+The [first Rex measurements](rex-profile.md#send-pixels-through-local-shared-memory) found the biggest opportunity in the server. Passing the same RGB pixels through a local shared object cut combined saver and server CPU from 102% to 57% of a core on an unattached server. It also missed nine more updates. A bounded wait helped the writer catch late paints.
+
+With the [Mac app showing the fly-through](rex-profile.md#same-pane-both-orders), shared RGB saved 17% across Hubble, Rex server and viewer in a comparison with matched warm-ups and reversed order. Both transfers averaged about 60 changes per second. Each had four gaps longer than two target periods across two runs. Choose shared RGB locally for the lower cost. Keep recording window changes alongside sender timings, since the producer can finish on time while the window updates unevenly. Measure network traffic at the link. The name of a shared object costs very little to send, even when its contents are large.
 
 ## What changes on a fly-through?
 
