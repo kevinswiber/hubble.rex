@@ -101,6 +101,78 @@ pub(super) struct Lamp {
     pub(super) strength: f32,
 }
 
+/// The radial slope only needs a few rows on either side of the pixel.
+/// Keep their original y coordinates for the interpolation weights.
+struct Dust {
+    rows: Vec<Vec<f32>>,
+    step: f32,
+    lamp: Lamp,
+}
+
+impl Dust {
+    fn new(size: u32, lamp: Lamp) -> Self {
+        let step = (size as f32 / 340.).max(1.5);
+        let edge = step.ceil() as usize + 1;
+        Self {
+            rows: vec![vec![0.; size as usize]; 2 * edge + 1],
+            step,
+            lamp,
+        }
+    }
+
+    fn next_row(&mut self) -> &mut [f32] {
+        self.rows.rotate_left(1);
+        let row = self.rows.last_mut().unwrap();
+        // Pixels outside the disk are skipped by the sampler.
+        row.fill(0.);
+        row
+    }
+
+    /// Once the last neighbor is available, light the middle row. A
+    /// slope facing the nucleus catches warm light. The far side darkens.
+    fn shade(&self, light: &mut Light, last: usize) {
+        let edge = self.rows.len() / 2;
+        if last < 2 * edge {
+            return;
+        }
+        let j = last - edge;
+        let side = light.size as usize;
+        let half = light.size as f32 * 0.5;
+        let lamp = &self.lamp;
+        let step = self.step;
+        let reach = 0.12 + 2. * lamp.bulge;
+        let at = |x: f32, y: f32| {
+            let (ix, iy) = (x as usize, y as usize - (j - edge));
+            let (fx, fy) = (x.fract(), y.fract());
+            let row = |r: &[f32]| r[ix] + (r[ix + 1] - r[ix]) * fx;
+            let top = row(&self.rows[iy]);
+            top + (row(&self.rows[iy + 1]) - top) * fy
+        };
+        let v = (j as f32 + 0.5) / half - 1.;
+        for i in edge..side - edge {
+            let u = (i as f32 + 0.5) / half - 1.;
+            let r = (u * u + v * v).sqrt();
+            if r <= 0.004 || r >= 0.97 {
+                continue;
+            }
+            let (dx, dy) = (u / r * step, v / r * step);
+            let slope = at(i as f32 + dx, j as f32 + dy) - at(i as f32 - dx, j as f32 - dy);
+            let near = lamp.strength * lamp.bright * smooth(0.5 * lamp.bulge, 2. * lamp.bulge, r)
+                / (1. + (r / reach).powi(2));
+            let pixel = &mut light.pixels[j * side + i];
+            if slope > 0. {
+                let lit = 0.36 * near * slope / (1. + slope) * (-0.8 * self.rows[edge][i]).exp();
+                for (channel, tint) in pixel.iter_mut().zip(lamp.tint) {
+                    *channel += lit * tint;
+                }
+            } else {
+                let shade = 1. / (1. - 1.5 * near * slope / (1. - slope));
+                *pixel = pixel.map(|v| v * shade);
+            }
+        }
+    }
+}
+
 /// Densities are sampled at the same pixel centers as the light. The mean
 /// includes the empty sky so a narrow arm can host many more knots.
 pub(super) struct Density {
@@ -285,49 +357,6 @@ impl Light {
         });
     }
 
-    /// Sample the radial slope across each dust lane. A slope facing the
-    /// nucleus catches warm light. The far side falls into shadow.
-    fn relief(&mut self, thick: &[f32], lamp: &Lamp) {
-        let side = self.size as usize;
-        let half = self.size as f32 * 0.5;
-        let step = (self.size as f32 / 340.).max(1.5);
-        let reach = 0.12 + 2. * lamp.bulge;
-        let edge = step.ceil() as usize + 1;
-        let at = |x: f32, y: f32| {
-            let index = y as usize * side + x as usize;
-            let (fx, fy) = (x.fract(), y.fract());
-            let row = |i: usize| thick[i] + (thick[i + 1] - thick[i]) * fx;
-            let top = row(index);
-            top + (row(index + side) - top) * fy
-        };
-        for j in edge..side - edge {
-            let v = (j as f32 + 0.5) / half - 1.;
-            for i in edge..side - edge {
-                let u = (i as f32 + 0.5) / half - 1.;
-                let r = (u * u + v * v).sqrt();
-                if r <= 0.004 || r >= 0.97 {
-                    continue;
-                }
-                let (dx, dy) = (u / r * step, v / r * step);
-                let slope = at(i as f32 + dx, j as f32 + dy) - at(i as f32 - dx, j as f32 - dy);
-                let near =
-                    lamp.strength * lamp.bright * smooth(0.5 * lamp.bulge, 2. * lamp.bulge, r)
-                        / (1. + (r / reach).powi(2));
-                let index = j * side + i;
-                let pixel = &mut self.pixels[index];
-                if slope > 0. {
-                    let lit = 0.36 * near * slope / (1. + slope) * (-0.8 * thick[index]).exp();
-                    for (channel, tint) in pixel.iter_mut().zip(lamp.tint) {
-                        *channel += lit * tint;
-                    }
-                } else {
-                    let shade = 1. / (1. - 1.5 * near * slope / (1. - slope));
-                    *pixel = pixel.map(|v| v * shade);
-                }
-            }
-        }
-    }
-
     fn halve(&self) -> Self {
         let size = self.size / 2;
         let stride = self.size as usize;
@@ -435,11 +464,14 @@ pub(super) fn picture(
     let mut light = Light::new(size);
     let mut first = Density::new(size);
     let mut second = Density::new(size);
-    let lamp = lamp.filter(|lamp| lamp.strength > 0.);
-    let mut thick = lamp.as_ref().map(|_| vec![0.; light.pixels.len()]);
+    let mut dust = lamp
+        .filter(|lamp| lamp.strength > 0.)
+        .map(|lamp| Dust::new(size, lamp));
     let step = 2. / size as f32;
     let (mut stars, mut births) = (0_f64, 0_f64);
-    for (j, row) in light.pixels.chunks_exact_mut(size as usize).enumerate() {
+    for j in 0..size as usize {
+        let mut thick = dust.as_mut().map(Dust::next_row);
+        let row = &mut light.pixels[j * size as usize..][..size as usize];
         let v = (j as f32 + 0.5) * step - 1.;
         for (i, pixel) in row.iter_mut().enumerate() {
             let u = (i as f32 + 0.5) * step - 1.;
@@ -454,13 +486,13 @@ pub(super) fn picture(
             second.map[index] = sample.births;
             stars += f64::from(sample.stars);
             births += f64::from(sample.births);
-            if let Some(dust) = &mut thick {
-                dust[index] = sample.dust;
+            if let Some(row) = &mut thick {
+                row[i] = sample.dust;
             }
         }
-    }
-    if let (Some(thick), Some(lamp)) = (thick, lamp) {
-        light.relief(&thick, &lamp);
+        if let Some(dust) = &dust {
+            dust.shade(&mut light, j);
+        }
     }
     let count = light.pixels.len() as f64;
     first.mean = (stars / count) as f32;
@@ -546,19 +578,27 @@ mod tests {
     fn dust_lane_is_lit_on_the_inside_and_shaded_on_the_outside() {
         let mut light = Light::new(64);
         light.pixels.fill([0.3; 3]);
-        let mut dust = vec![0.; 64 * 64];
-        for row in dust.as_chunks_mut::<64>().0 {
-            row[41..45].fill(1.);
-        }
-        light.relief(
-            &dust,
-            &Lamp {
+        let mut dust = Dust::new(
+            64,
+            Lamp {
                 bulge: 0.06,
                 bright: 1.,
                 tint: [1., 0.8, 0.6],
                 strength: 1.,
             },
         );
+        for j in 0..64 {
+            let row = dust.next_row();
+            row[41..45].fill(1.);
+            if (41..45).contains(&j) {
+                row.fill(1.);
+            }
+            dust.shade(&mut light, j);
+        }
+        // Both axes must see the same lane, even across row recycling.
+        for i in [40, 45, 50] {
+            assert_eq!(light.pixels[32 * 64 + i], light.pixels[i * 64 + 32]);
+        }
         let [r, g, b] = light.pixels[32 * 64 + 40];
         assert!(r > g && g > b && b > 0.3);
         assert!(light.pixels[32 * 64 + 45].into_iter().all(|v| v < 0.3));
