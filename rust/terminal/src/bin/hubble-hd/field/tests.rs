@@ -93,13 +93,23 @@ fn profile_field() {
         camera::{grid, samples},
         trace::thread_cpu,
     };
-    use std::time::Duration;
+    use std::{env, fs::File, io::Write, path::PathBuf, time::Duration};
     let size = samples(grid([2916, 1705], 1.), 0.375);
-    let mut field = Field::new(3, FieldOptions::default());
+    let detail = env::var("HUBBLE_PROFILE_DETAIL").unwrap_or_else(|_| "2".into());
+    let detail = detail.parse().expect("choose detail 0, 1 or 2");
+    assert!(detail <= 2);
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let mut field = Field::new(
+        3,
+        FieldOptions {
+            detail,
+            ..FieldOptions::default()
+        },
+    );
     let clock = || thread_cpu(true);
     let ns = |d: Duration| d.as_nanos();
     println!(
-        "\ncamera_s,plan_ns,portrait_ns,portraits,sky_ns,galaxies_ns,passage_ns,stars_ns,rgb_crc32"
+        "\ncamera_s,plan_ns,portrait_ns,portraits,sky_ns,galaxies_ns,passage_ns,stars_ns,rgb_crc32,detail"
     );
     for i in 0..180 {
         let at = f64::from(i) * 0.25;
@@ -122,7 +132,7 @@ fn profile_field() {
         let [sky, groups, pass] = ends;
         let crc = libdeflater::crc32(view.pixels.as_flattened());
         println!(
-            "{at:.2},{},{},{jobs},{},{},{},{},{crc:08x}",
+            "{at:.2},{},{},{jobs},{},{},{},{},{crc:08x},{detail}",
             ns(planned - start),
             ns(ready - planned),
             ns(sky - paint),
@@ -130,5 +140,15 @@ fn profile_field() {
             ns(pass - groups),
             ns(end - pass)
         );
+        // Optional lossless stills from the same poses. Leave any
+        // pre-existing output alone and keep file I/O outside timing.
+        if let Some(dir) = &frames
+            && matches!(i, 24 | 43 | 94 | 136 | 168)
+        {
+            let mut file =
+                File::create_new(dir.join(format!("field-{at:.2}-{detail}.ppm"))).unwrap();
+            writeln!(file, "P6\n{} {}\n255", size[0], size[1]).unwrap();
+            file.write_all(view.pixels.as_flattened()).unwrap();
+        }
     }
 }
