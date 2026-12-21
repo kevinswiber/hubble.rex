@@ -109,12 +109,14 @@ struct Axis {
 impl Axis {
     #[inline]
     fn at(x: f32, size: u32) -> Self {
-        let x = x.clamp(0., (size - 1) as f32);
-        let lo = x as usize;
+        // A power of two preserves the binary fraction. Convert once for
+        // both the pixel and its weight. The unsigned cast clips at zero.
+        let fixed = ((x * 256.) as u64).min(u64::from(size - 1) << 8);
+        let lo = (fixed >> 8) as usize;
         Self {
             lo,
             hi: (lo + 1).min(size as usize - 1),
-            weight: ((x - lo as f32) * 256.) as u32,
+            weight: (fixed & 255) as u32,
         }
     }
 }
@@ -176,6 +178,26 @@ impl<const N: usize> Raster<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_coordinates_keep_every_weight_and_clamp_at_both_edges() {
+        for size in [1, 2, 3, 96, 1536] {
+            for pixel in [-1., 0., 1., 18., size as f32 - 2., size as f32 - 1.] {
+                for sub in 0..=256 {
+                    let boundary = pixel + sub as f32 / 256.;
+                    for x in [boundary.next_down(), boundary, boundary.next_up()] {
+                        let axis = Axis::at(x, size);
+                        let clamped = x.clamp(0., (size - 1) as f32);
+                        let lo = clamped as usize;
+                        assert_eq!(axis.lo, lo);
+                        assert_eq!(axis.hi, (lo + 1).min(size as usize - 1));
+                        assert_eq!(axis.weight, (clamped.fract() * 256.) as u32);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn distant_checks_average_without_a_level_jump() {
         let mut image = Raster::new([64, 64]);
