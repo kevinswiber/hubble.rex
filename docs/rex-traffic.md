@@ -163,7 +163,7 @@ We checked the [saved window timings](rex-window-recovery.csv) for seconds 1–2
 
 The [53 long gaps](rex-stream-matches.csv) covered 38 distinct sequences. For 50 gaps we found a match in another trial. For 35, at least one matching gap took less than 25 ms. In the CSV, blank trial times mean no unique match. Sequence 38 is the example above. Lowering the change threshold from 20 samples to one preserved every match.
 
-The counts are only a clue. Different images can give the same counts, and the observer can miss a change. In 28 of the 53 gaps we had no intermediate sample. The other 25 included at least one completely unchanged sampled region. To distinguish a late pose from a skipped one, [track the pose number](pose-tracking.md) through the viewer in a separate run.
+The counts are only a clue. Different images can give the same counts, and the observer can miss a change. In 28 of the 53 gaps we had no intermediate sample. The other 25 included at least one completely unchanged sampled region. A [later flight with numbered poses](pose-tracking.md#what-reached-the-mac-window) saw 66 intervals above 25 ms and no missing numbers. None exceeded 33⅓ ms, so the longer pauses in these earlier runs remain unexplained.
 
 ## How to reproduce the local comparison
 

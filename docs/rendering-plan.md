@@ -98,17 +98,21 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 [Compact star maps and a cheaper texture coordinate conversion](rendering-decisions.md#smaller-maps-with-the-same-stars) matched the checksums of all 180 reference poses in both orders. Mean offline peak memory fell 7.2%. In the [45-second terminal pair](rust-field.md#same-flight-with-smaller-maps) the peak fell from 90 to 86 MiB, CPU hardly changed and the second flight had more long gaps. Keep the memory change and the same camera, rate and visual defaults.
 
+## 11. Identify which poses reach the window · measured on one Mac
+
+The [opt-in corner mark](pose-tracking.md) numbers scheduled Filtered camera poses from zero, including any slots the sender missed. The reader passed offline checks with repeated, skipped, damaged and unreadable marks. Newly placed images also matched the sender trace under shared RGB, PNG8 and a delayed reader with a resize. Keep the mark out of traffic comparisons and normal flights because it changes the pixels and may affect compression.
+
+The [Mac window observation](pose-tracking.md#what-reached-the-mac-window) matched 1,455 consecutive poses with no unreadable numbers between them. All 66 intervals above 25 ms ended with the next camera step. The longest spanned 28.039 ms at the window and 16.670 ms at the sender. We saw no pauses over two periods in this run. The [earlier trials](rex-traffic.md#what-follows-a-pause) sometimes did.
+
+**Decision.** Keep the camera timing and rate controller. A held window image can be followed by the next pose even when the writer is on time. Obtain independent viewer timestamps before attributing variability to Rex or the observer. Remote phone stalls remain a separate question.
+
 ## Next comparison
 
 **Separate a late wake from late painting.** The longest new gap skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. The [gap report](rex-profile.md#split-a-sender-gap) now separates these phases for each interval. In the next comparison, collect traces in both orders on the same power source. Keep the same timing instrumentation in both builds. Check whole deadlines missed, deliberate skips, shared-image waits, painter CPU and write time around each gap. A single run in each build can't tell whether the new code changed the frequency of long holds.
 
 **Measure the field in a visible Mac pane.** Compare detail 2, 0, 0, 2 in one pane with equal warm-ups and 45 seconds of the same seed, size, speed, transfer and rate. Confirm an unobstructed foreground viewer without a second viewer or idle saver. Record saver, Rex server and app CPU separately, saver peak memory, fresh updates and long/short window intervals. Discard an interrupted run as a timing comparison and record why. Keep remote traffic and app timing separate. The [offline detail sweep](rust-field.md#how-much-memory-can-detail-save) predicts less memory and preparation work. Check whether those savings survive in Rex and whether the change to small stars is acceptable.
 
-**Identify which poses reach the window if holds remain.** In [13 saved Filtered trials](rex-traffic.md#what-follows-a-pause), a short interval often followed a pause, even in trials without active window checks. Keep Filtered at 0.375 and 60 Hz. Before changing the rate controller, distinguish a late update from a missing one.
-
-The [opt-in corner mark](pose-tracking.md) numbers scheduled Filtered camera poses from zero, including any slots the sender missed. The 384 × 240 reader passed offline checks with repeated, skipped, damaged and unreadable marks. Newly placed images also matched the sender trace under shared RGB, PNG8 and a delayed reader with a resize. Keep the mark out of traffic comparisons and normal flights because it changes the pixels and may affect compression.
-
-For a dedicated Mac timing run, use a temporary pane and keep visibility polling outside the measured interval. Stop sampling if the viewer switches away. Compare the recorded pose numbers and intervals at each stage. Consecutive numbers after a long hold point to uneven delivery or observation. A number missing at the sender points upstream. A number missing only at the observer still needs independent presentation timestamps to separate a dropped update from a missed sample. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
+**Measure a remote hold on the affected device.** Use a short marked run at 30 Hz, 0.25 scale and PNG8, with an observer on the phone and the matching sender trace. Keep phone presentation timestamps or capture times for each readable mark. Check for unreadable positions and compare the interval after each hold as well. The painter can have a pose ready before a late wake and jump one update later. A pose missing only at the observer still needs independent presentation timing to separate a dropped update from a missed sample. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 
 ## Follow-up comparisons
 
