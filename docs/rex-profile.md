@@ -8,6 +8,8 @@ These [measurements](rex-measurements.csv) are local diagnostics on an M4 Max, m
 
 The app selected a temporary one-pane session on a 120 Hz display. The pane reported 108 × 31 cells of 27 × 55 pixels, or 2916 × 1705. The server and app also had other sessions attached. During a three-second idle sample the server used 2.2% and the app 5.9%. The table shows total process use without subtracting idle. Each row uses the same pane.
 
+We ran Filtered 60 for 1.6 seconds as a warm-up in that pane, then launched a fresh Hubble process for each measurement. The Rex server, app and pane survived all three runs. That matters for caches, memory and [run order](#does-running-first-matter).
+
 | Setting | Saver CPU | Server CPU | App CPU | Updates/s sent | Image MB/s |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Filtered 60 · 0.375 · PNG | 42.6% | 64.1% | 38.6% | 59.8 | 25.72 |
@@ -43,6 +45,28 @@ A private server with an empty configuration, no attached viewers and a directly
 | 2916 × 1705 | Filtered 60 · 0.375 · PNG | 42.2% | 59.3% | 59.8 | 25.73 |
 
 The last two runs cost about 82% and 101% of a core across the saver and server. A smaller upload can cost more to consume. This comparison does not identify the server routine responsible or measure the app's zlib cost. We kept the visual reference and launcher unchanged.
+
+## Does running first matter?
+
+The first two seconds of Filtered 60 in the app were relatively cheap. The distant galaxy needed just 13.2 MB/s of image commands. During seconds 2–24 the rate rose to 27.1 MB/s. Dropping startup leaves the CPU gap intact.
+
+| Mac pane, seconds 2–24 | Saver CPU | Server CPU | App CPU | Updates/s sent |
+| --- | ---: | ---: | ---: | ---: |
+| 1. Filtered 60 | 43.7% | 65.3% | 38.9% | 60.0 |
+| 2. Dense 60 | 22.0% | 14.7% | 30.0% | 59.7 |
+| 3. Filtered 30 | 30.1% | 41.5% | 31.8% | 30.0 |
+
+This check removes the first two seconds from each flight. It leaves the app's cache state, scheduling and order effects unresolved. The window comparison above uses the same late interval for all three. A stronger app comparison would start observation before the warm-up and repeat in reverse order, with the same pane, focus and display settings. Compare like sections of the flight since the work varies with camera distance.
+
+We also reversed the original 2560 × 1440 sequence on a fresh private Rex server, without an app. Each sequence reused its own pane for all three processes. The `reverse` rows in the [CSV](rex-measurements.csv) use the same binary, arguments, pane geometry and timing as the first three `isolated` rows.
+
+| Full flight | Position | Saver CPU | Server CPU | Updates/s sent |
+| --- | --- | ---: | ---: | ---: |
+| Filtered 60 | first → last | 41.6 → 40.4% | 59.1 → 59.2% | 59.79 → 59.79 |
+| Dense 60 | middle both times | 25.4 → 26.2% | 12.6 → 12.6% | 59.58 → 59.59 |
+| Filtered 30 | last → first | 30.8 → 30.9% | 42.7 → 42.6% | 29.91 → 29.88 |
+
+The largest shift for Filtered 60 was 1.2 percentage points in saver CPU. The much larger server difference between Filtered and Dense persisted. With one trial in each order we can check for a large startup penalty on the host, but small effects could be ordinary run-to-run variation. Dense stayed in the middle, so its own first-run behavior remains untested.
 
 ## Collect another trace
 
