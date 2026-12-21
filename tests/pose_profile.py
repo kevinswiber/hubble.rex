@@ -52,6 +52,11 @@ def compare(rows, samples, fps=60, speed=1):
             a, b = index[before], index[pose]
             skipped = pose - before - (b - a)
             unseen = b - a - 1
+            # A window interval can cover several ordinary sender intervals.
+            # Tie the longest one to its closing tick in the original trace.
+            longest, tick = max(
+                ((updates[i]["elapsed_us"] - updates[i-1]["elapsed_us"], updates[i]["ticks"])
+                 for i in range(a + 1, b + 1)), key=lambda pair: pair[0])
             if unreadable:
                 kind = "unknown"
             elif skipped and unseen:
@@ -64,6 +69,7 @@ def compare(rows, samples, fps=60, speed=1):
                 kind = "consecutive"
             steps.append(dict(before=before, after=pose, kind=kind, repeats=repeats,
                               unreadable=unreadable, skipped=skipped, unseen=unseen,
+                              max_tick=tick, max_send_ms=longest / 1000,
                               sample_ms=(when - start) / 1000,
                               sender_ms=(updates[b]["elapsed_us"] - updates[a]["elapsed_us"]) / 1000))
         previous = pose, when
@@ -90,11 +96,12 @@ def main():
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.error(str(error))
     print(" ".join(f"{k}={v}" for k, v in totals.items()))
-    print("before after  sender_ms  sample_ms  next_ms  repeats  unreadable  skipped  unseen  result")
+    print("before after  sender_ms  max_send_ms  max_tick  sample_ms  next_ms  repeats  unreadable  skipped  unseen  result")
     for i, step in enumerate(steps):
         if args.all or step["kind"] != "consecutive" or max(step["sender_ms"], step["sample_ms"]) > 1500/args.fps:
             following = f'{steps[i+1]["sample_ms"]:.3f}' if i+1 < len(steps) else "-"
-            print(("{before:6} {after:5} {sender_ms:10.3f} {sample_ms:10.3f} {next:>8} "
+            print(("{before:6} {after:5} {sender_ms:10.3f} {max_send_ms:12.3f} {max_tick:9} "
+                   "{sample_ms:10.3f} {next:>8} "
                    "{repeats:8} {unreadable:11} {skipped:8} {unseen:7}  {kind}").format(next=following, **step))
 
 

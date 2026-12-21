@@ -83,6 +83,9 @@ Use files from the **same run**. Numbers restart with every flight. Supply the a
 
 - `sent` counts newly placed composites. `observed` counts distinct readable poses. `before` and `after` in the summary count sent poses outside the observed range. Exclude those edges from any missing-pose calculation.
 - Each row names its two camera numbers. `sender_ms` spans their completed placements. `sample_ms` spans their first readable window observations. `next_ms` measures the following window step. A multi-pose interval can span several ordinary sender writes.
+- `max_send_ms` is the longest interval between **new composites** inside that span. `max_tick` identifies its closing tick in the trace, taking the earliest in a tie. For instance, three regular 16 ms sends can span 48 ms at the window. Check `max_send_ms` before concluding that Hubble paused. A resize can place an old image again, so a gap between new images can span several batches in the [sender report](rex-profile.md#split-a-sender-gap).
 - `repeats` counts extra reads of the earlier number. `unreadable` counts intervening unknown samples. `skipped` counts camera slots absent from the sender and `unseen` counts sent poses without a readable sample between the endpoints.
+
+**Check the following row too.** The unpaced [painter works one image ahead](../rust/terminal/src/bin/hubble-hd/present.rs). In a simulated example, pose 1 is ready when the writer wakes two deadlines late. Hubble sends 1 after a 56 ms hold, then advances to 4 just 10 ms later. The long interval has consecutive poses. The short one contains the jump. Use `--all` to see both neighbors.
 
 These intervals cannot measure absolute latency. A Mac window sample cannot establish what the physical panel showed or what a second viewer saw. [Automatic throttling across viewers](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) still needs feedback from Rex.

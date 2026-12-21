@@ -9,7 +9,7 @@ from pose_profile import compare, read_samples
 
 
 def trace(*slots):
-    return [dict(skies=i+1, batches=i+1, elapsed_us=20000 + 16000*i, pose_us=round(n*1e6/60))
+    return [dict(ticks=i+1, skies=i+1, batches=i+1, elapsed_us=20000 + 16000*i, pose_us=round(n*1e6/60))
             for i, n in enumerate(slots)]
 
 
@@ -28,6 +28,16 @@ class PoseProfile(unittest.TestCase):
         self.assertEqual([s["unseen"] for s in steps], [0, 0, 1, 1, 1])
         self.assertEqual((steps[0]["repeats"], steps[0]["sample_ms"], steps[0]["sender_ms"]), (1, 41, 16))
         self.assertEqual((steps[3]["unreadable"], steps[3]["sender_ms"]), (1, 32))
+        self.assertEqual((steps[2]["sender_ms"], steps[2]["max_send_ms"], steps[2]["max_tick"]), (32, 16, 4))
+
+    def test_a_queued_pose_can_advance_one_step_before_the_camera_catches_up(self):
+        rows = trace(0, 1, 4, 5)
+        for row, us in zip(rows, [20000, 76000, 86000, 103000]):
+            row["elapsed_us"] = us
+        _, steps = compare(rows, [(500, 0), (58000, 1), (87000, 5)])
+        self.assertEqual((steps[0]["kind"], steps[0]["max_send_ms"]), ("consecutive", 56))
+        self.assertEqual((steps[1]["skipped"], steps[1]["unseen"]), (2, 1))
+        self.assertEqual((steps[1]["sender_ms"], steps[1]["max_send_ms"], steps[1]["max_tick"]), (27, 17, 4))
 
     def test_incomplete_or_inconsistent_samples_cannot_explain_a_pause(self):
         for samples in ([], [(1, None)], [(1, 0), (2, 0)], [(2, 0), (1, 1)],
@@ -37,9 +47,9 @@ class PoseProfile(unittest.TestCase):
 
     def test_resize_only_batch_does_not_count_as_a_new_pose(self):
         start, end = trace(0, 1)
-        rows = [start, dict(start, batches=2, elapsed_us=27000), dict(end, batches=3)]
+        rows = [start, dict(start, ticks=2, batches=2, elapsed_us=27000), dict(end, ticks=3, batches=3)]
         totals, steps = compare(rows, [(500, 0), (700, 0), (900, 1)])
-        self.assertEqual((totals["sent"], steps[0]["sender_ms"]), (2, 16))
+        self.assertEqual((totals["sent"], steps[0]["sender_ms"], steps[0]["max_tick"]), (2, 16, 3))
         rows[2]["batches"] = 2
         with self.assertRaises(ValueError):
             compare(rows, [(500, 0), (900, 1)])
