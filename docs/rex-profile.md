@@ -211,6 +211,16 @@ python3 tests/flight_profile.py $trace --window 10 19
 
 The saver keeps the first 3,600 ticks in memory, then writes a CSV to standard error on exit. It rejects an interactive error stream and simultaneous `--stats`. The [reader](../tests/flight_profile.py) takes differences between the first and last samples in each interval. It uses the first tick as a baseline, ignores ticks without a new batch when computing gaps and reports the measured duration. A paste, key or click can end the run early. Check duration and dimensions before comparing runs.
 
+For an **unpaced Filtered** trace from `6eb0cf9` or later, supply the actual `fps` and `speed` to check the camera clock. The command below uses the trace collected above. Omit the window for a shorter run.
+
+```fish
+python3 tests/flight_profile.py $trace --check-poses 60 1 --window 1 24
+```
+
+The check requires the first pose at zero and each new one on a later scheduled tick. It allows whole skipped ticks. `pose_multi_tick_steps` counts transitions spanning two or more ticks, including intentional reductions with `adaptive=1`. Compare it with `pose_steps` and with `sender_gt25` and `sender_gt_two_periods`, which count gaps between **completed batches** longer than 25 ms and two requested periods. Both endpoints must be inside the interval. The sender can finish late even when the camera steps evenly. These counts cannot tell us what was visible.
+
+Match the renderer's clock resolution when checking a long run. At 60 Hz it schedules a period of 16,666,667 ns and rounds each scaled pose to microseconds. Multiplying the tick number by exactly 1/60 second can flag correct timestamps as early as tick 500. Older traces, other modes and a positive `mbps` budget can still be summarized without this check.
+
 For reproducibility, the CSV's `build` values identify the renderer sources. Use `1ad116d` for `profile`, `2a35e0c` for `shared`, `8fde446` for `wait`, `c87e2f9` for `pass` and `95d5d2d` for `ordered`. Every row has fixed cadence. The `ordered` build accepts [adaptive mode](rendering-decisions.md#when-should-the-rate-change), with cumulative `rate_changes` and `skipped_ticks` in the trace. The reader accepts earlier traces lacking these columns.
 
 - **Time.** `elapsed_us` starts at the animation clock after the probes. Each row ends after presentation or an interrupted transfer. All other time columns are cumulative. The `_cpu_us` fields use thread clocks for painting, encoding and sending image data. `process_cpu_us` covers the saver process. Elapsed times include waits and can overlap.

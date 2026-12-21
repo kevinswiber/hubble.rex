@@ -4,9 +4,9 @@
 #   tests/run.sh
 #
 # The module's tests run under every Lua that is installed: luajit, lua, and Rex's own, through
-# `rex config check`, which loads a file without a server. Then the saver itself runs in a pty
-# that plays the terminal, which needs luajit and python3. Whatever is missing is skipped with a
-# note.
+# `rex config check`, which loads a file without a server. Python checks the flight trace reader.
+# The saver itself runs in a pty that plays the terminal, which needs luajit and python3.
+# Whatever is missing is skipped with a note.
 
 set -u
 
@@ -35,13 +35,16 @@ if have rex; then
     failed=1
   fi
 fi
-if have luajit && have python3; then
-  python3 tests/terminal.py || failed=1
-  python3 tests/terminal.py --seconds 4 --check-motion --pane 100x25x8x18 --resize 200x50 \
-    seed=3 fps=20 scale=0.5 mbps=2 detail=0 || failed=1
-  python3 tests/terminal.py --seconds 6 --check-motion --frame-edits --pane 320x80x8x18 \
-    seed=3 fps=24 scale=0.5 mbps=8 detail=0 || failed=1
-  python3 tests/terminal.py --no-graphics || failed=1
+if have python3; then
+  python3 tests/test_flight_profile.py || failed=1
+  if have luajit; then
+    python3 tests/terminal.py || failed=1
+    python3 tests/terminal.py --seconds 4 --check-motion --pane 100x25x8x18 --resize 200x50 \
+      seed=3 fps=20 scale=0.5 mbps=2 detail=0 || failed=1
+    python3 tests/terminal.py --seconds 6 --check-motion --frame-edits --pane 320x80x8x18 \
+      seed=3 fps=24 scale=0.5 mbps=8 detail=0 || failed=1
+    python3 tests/terminal.py --no-graphics || failed=1
+  fi
 fi
 
 exit "$failed"

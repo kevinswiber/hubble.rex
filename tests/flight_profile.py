@@ -31,7 +31,27 @@ def poses(rows, start=0, end=math.inf):
     ]
 
 
-def summarize(rows, start=0, end=math.inf):
+def scheduled_ticks(samples, fps, speed, *, from_start=True):
+    """Check the unpaced Filtered clock. Missing whole ticks are allowed."""
+    if not (1 <= fps <= 60 and int(fps) == fps and 0.05 <= speed <= 4):
+        raise ValueError("expected integer fps in 1..60 and speed in 0.05..4")
+    if from_start and (not samples or samples[0] != 0):
+        raise ValueError("expected the first camera pose at zero")
+    # Clock rounds the period to nanoseconds once, then the trace rounds
+    # each scaled time to microseconds. At 60 Hz this matters by tick 500.
+    step = round(1e9 / fps) * speed / 1000
+    slots = []
+    for t in samples:
+        slot = round(t / step)
+        if abs(t - slot * step) > 0.501:
+            raise ValueError(f"camera pose {t} us is between scheduled ticks")
+        if slots and slot <= slots[-1]:
+            raise ValueError(f"camera pose {t} us did not advance to a new tick")
+        slots.append(slot)
+    return slots
+
+
+def summarize(rows, start=0, end=math.inf, *, check_poses=None):
     ticks = [r for r in rows if start * 1e6 <= r["elapsed_us"] < end * 1e6]
     if len(ticks) < 2:
         raise ValueError("need at least two ticks in the interval")
@@ -72,6 +92,15 @@ def summarize(rows, start=0, end=math.inf):
         result["pose_first_ms"] = steps[0] if steps else None
         result["pose_min_ms"] = min(steps, default=None)
         result["pose_max_ms"] = max(steps, default=None)
+        if check_poses is not None:
+            fps, speed = check_poses
+            slots = scheduled_ticks(samples, fps, speed, from_start=start == 0 and end == math.inf)
+            result["pose_steps"] = len(steps)
+            result["pose_multi_tick_steps"] = sum(b - a > 1 for a, b in zip(slots, slots[1:]))
+            result["sender_gt25"] = sum(g > 25 for g in gaps)
+            result["sender_gt_two_periods"] = sum(g * fps > 2000 for g in gaps)
+    elif check_poses is not None:
+        raise ValueError("need an unpaced Filtered trace with advancing pose_us")
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):
@@ -84,18 +113,31 @@ def main():
     parser.add_argument("trace", type=Path)
     parser.add_argument("--window", action="append", nargs=2, type=float, metavar=("START", "END"),
                         help="also summarize ticks between these seconds (repeatable)")
+    parser.add_argument("--check-poses", nargs=2, type=float, metavar=("FPS", "SPEED"),
+                        help="check unpaced Filtered camera times and count multi-tick steps and sender gaps")
     args = parser.parse_args()
+
+    def cell(name, value):
+        if value is None:
+            return ""
+        if args.check_poses:
+            if isinstance(value, int):
+                return str(value)
+            if name.endswith("_ms"):
+                return f"{value:.3f}"
+        return f"{value:.2f}"
+
     try:
         with args.trace.open(newline="") as f:
             rows = read_trace(f)
-        all_ticks = summarize(rows)
+        all_ticks = summarize(rows, check_poses=args.check_poses)
         print("interval," + ",".join(all_ticks))
         for start, end in [(0, math.inf)] + (args.window or []):
             if not 0 <= start < end:
                 parser.error("expected 0 <= START < END")
             label = "recorded" if math.isinf(end) and not start else f"{start:g}-{end:g}s"
-            values = all_ticks if label == "recorded" else summarize(rows, start, end)
-            print(label + "," + ",".join("" if v is None else f"{v:.2f}" for v in values.values()))
+            values = all_ticks if label == "recorded" else summarize(rows, start, end, check_poses=args.check_poses)
+            print(label + "," + ",".join(cell(k, v) for k, v in values.items()))
     except (OSError, csv.Error, KeyError, ValueError, TypeError) as error:
         parser.error(f"{args.trace}: {error}")
 
