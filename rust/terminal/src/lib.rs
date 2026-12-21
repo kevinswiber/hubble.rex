@@ -108,6 +108,24 @@ pub fn png_supported(_out: &mut impl Write) -> io::Result<bool> {
     Ok(false)
 }
 
+/// Ask about an 8-bit indexed PNG with a one-entry black palette. A
+/// truecolor PNG query can succeed even with a more limited decoder.
+#[cfg(unix)]
+pub fn indexed_png_supported(out: &mut impl Write) -> io::Result<bool> {
+    let query = concat!(
+        "\x1b_Gi=32,a=q,t=d,f=100;",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAAA1BMVEUAAACnej3a",
+        "AAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+        "\x1b\\"
+    );
+    ask(out, query.as_bytes(), &[b"\x1b_Gi=32;OK\x1b\\"])
+}
+
+#[cfg(not(unix))]
+pub fn indexed_png_supported(_out: &mut impl Write) -> io::Result<bool> {
+    Ok(false)
+}
+
 /// Check that a reader in this process's shared memory namespace accepts
 /// a raw RGB transfer and removes its name before replying. A missing local
 /// facility also means unsupported. Terminal I/O failures still propagate.

@@ -73,10 +73,18 @@ fn round_trips_single_and_multi_chunk_images() {
 }
 
 #[test]
-fn png_round_trip_preserves_color_and_alpha() {
+fn png_round_trip_preserves_color_alpha_and_palette_indices() {
     let mut encoder = Encoder::default();
     let mut state = 3u32;
-    for (width, height, channels) in [(1, 2, 3), (1, 1, 4), (106, 97, 3), (97, 89, 4)] {
+    let palette: Vec<_> = (0..=255).map(|k| [k, 255 - k, k / 2]).collect();
+    for (width, height, channels) in [
+        (1, 2, 3),
+        (1, 1, 4),
+        (1, 3, 1),
+        (106, 97, 3),
+        (95, 95, 1),
+        (97, 89, 4),
+    ] {
         let stride = width * channels;
         let pixels: Vec<u8> = (0..stride * height)
             .map(|_| {
@@ -85,9 +93,20 @@ fn png_round_trip_preserves_color_and_alpha() {
             })
             .collect();
         let mut out = Vec::new();
-        encoder
-            .upload_png(&mut out, 7, width as u32, height as u32, &pixels)
-            .unwrap();
+        let color = match channels {
+            1 => {
+                encoder
+                    .upload_indexed_png(&mut out, 7, width as u32, height as u32, &pixels, &palette)
+                    .unwrap();
+                3
+            }
+            _ => {
+                encoder
+                    .upload_png(&mut out, 7, width as u32, height as u32, &pixels)
+                    .unwrap();
+                if channels == 3 { 2 } else { 6 }
+            }
+        };
         let data = std::str::from_utf8(&out).unwrap();
         let mut png = Vec::new();
         let mut parts = data.split_terminator("\x1b\\").peekable();
@@ -121,10 +140,10 @@ fn png_round_trip_preserves_color_and_alpha() {
         let header = read(b"IHDR");
         assert_eq!(&header[..4], &(width as u32).to_be_bytes());
         assert_eq!(&header[4..8], &(height as u32).to_be_bytes());
-        assert_eq!(
-            &header[8..],
-            &[8, if channels == 3 { 2 } else { 6 }, 0, 0, 0]
-        );
+        assert_eq!(&header[8..], &[8, color, 0, 0, 0]);
+        if color == 3 {
+            assert_eq!(read(b"PLTE"), palette.as_flattened());
+        }
         let mut rows = vec![0; (stride + 1) * height];
         assert_eq!(
             Decompressor::new()
@@ -136,9 +155,13 @@ fn png_round_trip_preserves_color_and_alpha() {
             .chunks_exact_mut(stride + 1)
             .zip(pixels.chunks_exact(stride))
         {
-            assert_eq!(row[0], 1);
-            for i in channels + 1..row.len() {
-                row[i] = row[i].wrapping_add(row[i - channels]);
+            if color == 3 {
+                assert_eq!(row[0], 0);
+            } else {
+                assert_eq!(row[0], 1);
+                for i in channels + 1..row.len() {
+                    row[i] = row[i].wrapping_add(row[i - channels]);
+                }
             }
             assert_eq!(&row[1..], original);
         }
@@ -149,6 +172,31 @@ fn png_round_trip_preserves_color_and_alpha() {
     assert!(encoder.upload_png(&mut out, 0, 1, 1, &[0; 3]).is_err());
     assert!(encoder.upload_png(&mut out, 1, 1, 1, &[0; 5]).is_err());
     assert!(out.is_empty());
+}
+
+#[test]
+fn indexed_png_checks_dimensions_and_palette_before_writing() {
+    let mut encoder = Encoder::default();
+    let mut out = Vec::new();
+    for (id, w, h, index, colors) in [
+        (0, 1, 1, 0, 1),
+        (1, 0, 1, 0, 1),
+        (1, 1, 2, 0, 1),
+        (1, 1, 1, 0, 0),
+        (1, 1, 1, 1, 1),
+        (1, 1, 1, 255, 255),
+        (1, 1, 1, 0, 257),
+    ] {
+        assert!(
+            encoder
+                .upload_indexed_png(&mut out, id, w, h, &[index], &vec![[0; 3]; colors])
+                .is_err()
+        );
+        assert!(out.is_empty());
+    }
+    encoder
+        .upload_indexed_png(&mut out, 1, 1, 1, &[0], &[[1, 2, 3]])
+        .unwrap();
 }
 
 #[test]
