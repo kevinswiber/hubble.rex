@@ -23,6 +23,14 @@ def read_trace(source):
     return rows
 
 
+def poses(rows, start=0, end=math.inf):
+    """Simulation times of new composites in a wall-clock interval, in microseconds."""
+    return [
+        r["pose_us"] for i, r in enumerate(rows)
+        if start * 1e6 <= r["elapsed_us"] < end * 1e6 and r["skies"] > (rows[i-1]["skies"] if i else 0)
+    ]
+
+
 def summarize(rows, start=0, end=math.inf):
     ticks = [r for r in rows if start * 1e6 <= r["elapsed_us"] < end * 1e6]
     if len(ticks) < 2:
@@ -58,6 +66,12 @@ def summarize(rows, start=0, end=math.inf):
     if "rate_changes" in first:
         result["rate_changes"] = delta("rate_changes")
         result["skipped_ticks"] = delta("skipped_ticks")
+    if "pose_us" in first and rows[-1]["pose_us"] > 0:
+        samples = poses(rows, start, end)
+        steps = [(b - a) / 1000 for a, b in zip(samples, samples[1:])]
+        result["pose_first_ms"] = steps[0] if steps else None
+        result["pose_min_ms"] = min(steps, default=None)
+        result["pose_max_ms"] = max(steps, default=None)
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):

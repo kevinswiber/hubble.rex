@@ -45,6 +45,8 @@ pub struct Stats {
     pub paint_arrivals: u64,
     pub rate_changes: u64,
     pub skipped_ticks: u64,
+    /// Simulation time of the most recently placed Filtered composite.
+    pub pose_us: u64,
     pub paint: Duration,
     pub encode: Duration,
     pub write: Duration,
@@ -96,13 +98,13 @@ impl Trace {
         let mut out = io::BufWriter::new(out);
         writeln!(
             out,
-            "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks"
+            "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us"
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
             let [w, h] = screen.pixels;
             writeln!(
                 out,
-                "{},{w},{h},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{w},{h},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 elapsed.as_micros(),
                 s.ticks,
                 s.batches,
@@ -122,7 +124,8 @@ impl Trace {
                 s.paint_waits,
                 s.paint_arrivals,
                 s.rate_changes,
-                s.skipped_ticks
+                s.skipped_ticks,
+                s.pose_us
             )?;
         }
         out.flush()
@@ -148,6 +151,7 @@ mod tests {
                 bytes: 7 * i,
                 paint: Duration::from_micros(i * 3),
                 paint_cpu: Duration::from_micros(i),
+                pose_us: 100 * i,
                 ..Stats::default()
             };
             trace.record(Duration::from_millis(i * 16), screen, stats);
@@ -156,8 +160,8 @@ mod tests {
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
-        assert_eq!(rows.next().unwrap().split(',').count(), 22);
-        let row = rows.nth(1).unwrap().strip_suffix(",0,0,0,0,0").unwrap();
+        assert_eq!(rows.next().unwrap().split(',').count(), 23);
+        let row = rows.nth(1).unwrap().strip_suffix(",0,0,0,0,0,200").unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
         assert_eq!(data, "32000,640,384,2,1,0,0,0,14,0,6,0,0,2,0,0");
