@@ -69,9 +69,26 @@ pub fn veil(seed: u64, size: u32) -> Raster<4> {
 /// Grow a bright knot over its neighboring samples, including sub-pixel stars.
 pub fn glow(image: &mut Raster<3>, x: f32, y: f32, radius: f32, color: [f32; 3]) {
     let [w, h] = image.size;
-    let r = 2.5 * radius;
-    for j in ((y - r) as u32)..=((y + r) as u32).min(h - 1) {
-        for i in ((x - r) as u32)..=((x + r) as u32).min(w - 1) {
+    let peak = color[0].max(color[1]).max(color[2]);
+    if peak < 1. {
+        return;
+    }
+    // Each channel truncates to a byte before addition. Beyond this
+    // distance even peak * exp(-d) is below exp(-0.01), leaving a margin
+    // for rounding. Keep the original footprint for very bright sources.
+    let reach = radius * (peak.ln() + 0.01).sqrt();
+    let original = 2.5 * radius;
+    let bounds = |center: f32, size: u32| {
+        let (lo, hi) = if reach < original {
+            ((center - reach).ceil(), center + reach)
+        } else {
+            (center - original, center + original)
+        };
+        (lo as u32)..=(hi as u32).min(size - 1)
+    };
+    let columns = bounds(x, w);
+    for j in bounds(y, h) {
+        for i in columns.clone() {
             let d = ((i as f32 - x).powi(2) + (j as f32 - y).powi(2)) / (radius * radius);
             let weight = (-d).exp();
             let p = &mut image.pixels[(j * w + i) as usize];
@@ -160,4 +177,45 @@ pub fn spiral(seed: u64, size: u32) -> Raster<3> {
         );
     }
     galaxy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tighter_glow_bounds_match_the_full_footprint() {
+        let mut rng = Random(77);
+        let mut image = Raster::new([41, 37]);
+        for peak in [0.999, 1., 1.001, 2., 13., 47., 255., 512., 518., 1024.] {
+            for radius in [0.21, 0.53, 1.1, 2.7, 7.0] {
+                for sample in 0..32 {
+                    let [x, y] = match sample {
+                        0 => [16., 18.],
+                        1 => [0.5, -0.5],
+                        2 => [40., 36.],
+                        _ => [rng.unit() * 61. - 10., rng.unit() * 57. - 10.],
+                    };
+                    let mut color = [peak, 0.31 * peak, 0.66 * peak];
+                    color.rotate_left(sample % 3);
+                    image.pixels.fill([0; 3]);
+                    glow(&mut image, x, y, radius, color);
+
+                    // Reference the original asymmetric integer bounds, even
+                    // when the center is outside the pane or the peak exceeds 255.
+                    let mut reference = Raster::new(image.size);
+                    let r = 2.5 * radius;
+                    for j in ((y - r) as u32)..=((y + r) as u32).min(36) {
+                        for i in ((x - r) as u32)..=((x + r) as u32).min(40) {
+                            let d = (i as f32 - x).powi(2) + (j as f32 - y).powi(2);
+                            let weight = (-d / (radius * radius)).exp();
+                            reference.pixels[(j * 41 + i) as usize] =
+                                color.map(|k| (weight * k) as u8);
+                        }
+                    }
+                    assert!(image.pixels == reference.pixels, "{peak} {radius} {x} {y}");
+                }
+            }
+        }
+    }
 }

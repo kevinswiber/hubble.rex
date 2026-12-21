@@ -285,6 +285,23 @@ python3 tests/terminal.py --rust --pane 128x36x8x16 --stats --seconds 1.55 --che
 
 **End a timed run inside the saver.** A wrapper that signals the child would depend on the selected transfer's signal handlers. The [optional timer](rust-flight.md#fly-through-a-group-of-galaxies) uses the same cleanup path as a key. In a simulated terminal, expiry released an outstanding shared object, and a timed PNG run reported the test resize. A click could still dismiss a longer run. The timer uses the renderer's clock after probes. An actual viewer can lag it.
 
+## Which star samples can we skip?
+
+In the [two shared RGB trials](rex-traffic.md), Hubble spent about 3.6 ms of worker CPU painting each frame and less than 0.1 ms preparing the shared transfer. We looked at star painting because the new sky redraws every frame.
+
+Each [glow](../rust/terminal/src/bin/hubble-hd/galaxy.rs) adds a Gaussian spot to the view. It truncates each channel to a byte **before** adding it to the background. If the brightest channel peaks at `p`, no channel can contribute beyond `radius × sqrt(ln(p))`. Skip the whole spot if `p < 1`. We add 0.01 inside the square root to leave about a 1% margin below the first byte threshold. Keep the old bounds when they are tighter. The calculation inside the smaller rectangle is unchanged. This argument depends on where the rounding happens. It would lose light in a renderer that accumulated fractional contributions.
+
+| Filtered scene | Samples | Original CPU per image | Bounded glow | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Stars | 759 × 444 | 0.574 ms | 0.441 ms | 23.2% |
+| Pass | 759 × 444 | 2.406 ms | 2.264 ms | 5.9% |
+| Stars | 1012 × 592 | 0.652 ms | 0.487 ms | 25.3% |
+| Pass | 1012 × 592 | 3.819 ms | 3.598 ms | 5.8% |
+
+**Keep the tighter bounds.** Every one of the 539,193,600 RGB bytes in the [384 image pairs](filtered-glow.csv) matched. Both render orders favored the change. Time fell in 87 of 96 pass samples at 0.375 and 93 at 0.5. The unit test compares another 1,600 spots with the original footprint, including clipped halos and bright peaks. During seconds 14–18 at 0.375 the pass improved just 1.4%. The disk and foreground still dominate there.
+
+**Method.** Compare the renderer at `a54eb7b` with the bounded version in the same release process on the test Mac. Construct each scene once, warm at 7 s and render seed 3 at `0.125 + 0.25 × i` seconds for `i = 0…95`. Use a 2916 × 1705 pane and scales 0.375 and 0.5. Alternate which version runs first in an ABBA sequence. Time [`Scene::filtered`](../rust/terminal/src/bin/hubble-hd/scene.rs) with the thread CPU clock, then compare both rasters outside that interval. The table shows arithmetic means. The CSV also records elapsed time. This excludes scene setup, encoding, terminal writes and Rex. The rate and power savings in a running viewer remain unmeasured.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
