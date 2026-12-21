@@ -68,6 +68,23 @@ We also reversed the original 2560 × 1440 sequence on a fresh private Rex serve
 
 The largest shift for Filtered 60 was 1.2 percentage points in saver CPU. The much larger server difference between Filtered and Dense persisted. With one trial in each order we can check for a large startup penalty on the host, but small effects could be ordinary run-to-run variation. Dense stayed in the middle, so its own first-run behavior remains untested.
 
+## Send pixels through local shared memory
+
+The encoder comparison suggested removing compression and inline transfer together. The [Kitty local transfer](https://sw.kovidgoyal.net/kitty/graphics-protocol/#local-client) lets the terminal read a named shared object. A small command tells it where the pixels are. Rex replied positively to a one-pixel query, accepted RGB and RGBA images over 1 MB, unlinked the names and acknowledged the crop placements. These checks used an isolated server.
+
+At 2916 × 1705, Filtered at 0.375 paints 759 × 444 pixels. The [fixed-pose test](../rust/terminal/src/bin/hubble-hd/cost.rs) decodes the PNG and opens the advertised object at 0, 3.6, 11.5, 17 and 23.95 seconds. All 1,010,988 RGB bytes matched at every pose. We then ran the two paths in one pane on a fresh private server, shared memory first. Both targeted 60 Hz. The [CSV](rex-measurements.csv) labels this build `shared`.
+
+| Transfer | Saver CPU | Server CPU | Combined CPU | Fresh poses/s | p95 gap | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shared RGB | 43.9% | 13.1% | 57.0% | 59.42 | 17.6 ms | 34.6 ms |
+| Inline PNG | 41.6% | 60.8% | 102.4% | 59.79 | 17.2 ms | 19.3 ms |
+
+The server saved almost half a core. The saver itself used a little more CPU. Preparing commands and writing the images together fell from 24.4% to 1.9%, but the same painting code rose from 16.7% to 41.4%. CPU time depends on scheduling and processor speed. We did not measure core selection, frequency or energy use.
+
+Both paths sustained 60 fresh poses/s during seconds 10–19. Across the whole flight the shared version sent 1,445 poses and PNG sent 1,454. Nine ticks after startup had no replacement in the shared run. The next paint took 14.9–29.6 ms of elapsed time but only 3.4–9.5 ms of thread CPU. A quick check once per tick can turn a short wait into a full-frame hold. This matters even when the average looks good.
+
+**Count the right bytes.** Inline PNG sent 25.73 MB/s of image commands. Shared memory sent 127,160 command bytes over the entire flight, plus 60.08 MB/s of raw local pixels. These rates describe the saver-to-server handoff. Rex can send a different representation onward. The shared trials had no viewer, so client cost, visible motion and network savings remain open.
+
 ## Collect another trace
 
 Build the [standalone flight](rust-flight.md#try-it) and run it in a Kitty graphics terminal on macOS or Linux. Use a fresh filename. Wait for a full approach and press a key. Run the reader from the repo root.
@@ -82,7 +99,7 @@ The saver keeps the first 3,600 ticks in memory, then writes a CSV to standard e
 
 - **Time.** `elapsed_us` starts at the animation clock after the probes. Each row ends after presentation or an interrupted transfer. All other time columns are cumulative. The `_cpu_us` fields use thread clocks for painting, encoding and sending image data. `process_cpu_us` covers the saver process. Elapsed times include waits and can overlap.
 - **Attribution.** Painting and encoding are counted when the transfer starts. A delayed image can move one job across a time boundary. A discarded job may never reach these counters. Writing includes transfer flushes and input checks, excluding crop placement. Process CPU also includes initialization, scheduling, placements and any other work outside the three stages.
-- **Delivery.** `batches` counts completed updates. `skies` and `spirals` count newly placed samples of each layer. `upload_bytes` counts image commands including framing, even for partial transfers. This differs from the earlier [whole PTY byte rate](rendering-decisions.md#read-the-measurements). The reader reports decimal MB/s.
+- **Delivery.** `batches` counts completed updates. `skies` and `spirals` count newly placed samples of each layer. `upload_bytes` counts image commands including framing, even for partial transfers. This differs from the earlier [whole PTY byte rate](rendering-decisions.md#read-the-measurements). Newer traces record `shared_bytes` separately. Shared image preparation includes choosing a name, and writing includes publishing the raster. The reader reports decimal MB/s.
 - **Other processes.** On this Mac we took cumulative CPU and resident memory samples about every 100 ms via `proc_pid_rusage`, checking process identities throughout. We converted CPU with the Mach timebase and checked against a process clock. For the published CSV, `server_pct` and `app_pct` are sampled rates. Their RSS columns are sampled maxima, and `peak_mib` uses the saver's exit usage. A server can retain memory between trials. Blank cells mean unmeasured. `wake_ms` includes the controller's key command, trace output and exit detection.
 
 To validate the counters against an independent reader, use a short pseudo-terminal check. It compares trace totals with received transfers and placements. The slow case also exercises dismissal during an upload.

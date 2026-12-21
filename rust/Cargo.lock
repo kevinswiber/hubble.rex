@@ -182,6 +182,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "libdeflater",
+ "rustix",
 ]
 
 [[package]]
@@ -201,9 +202,12 @@ dependencies = [
 name = "saver-terminal"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "crossterm",
+ "libdeflater",
  "rex-saver",
  "rustix",
+ "signal-hook",
 ]
 
 [[package]]

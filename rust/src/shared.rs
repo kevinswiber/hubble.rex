@@ -1,0 +1,143 @@
+//! Local Kitty transfers. Prepare a command in a private buffer, publish the
+//! pixels just before sending it, then keep the lease until the reader unlinks
+//! the name. Probe this path before use. It requires a shared POSIX namespace.
+use crate::{Image, channels, invalid};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use std::io::{self, Read, Write};
+
+pub const AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
+/// No kernel object exists while an image is queued or being discarded.
+#[must_use]
+pub struct Prepared {
+    name: String,
+    pixels: Vec<u8>,
+}
+
+/// Dropping a lease cleans up a refused, interrupted or abandoned transfer.
+#[must_use]
+pub struct Lease(Option<String>);
+
+impl Prepared {
+    /// Buffer an upload of tightly packed RGB or RGBA, without placing it.
+    pub fn upload(
+        command: &mut Vec<u8>,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+    ) -> io::Result<(Image, Self)> {
+        let frame = Self::command(command, id, width, height, pixels, false)?;
+        Ok((Image { id, width, height }, frame))
+    }
+
+    /// Buffer a one-pixel query. Require both a positive response and release.
+    pub fn query(command: &mut Vec<u8>, id: u32) -> io::Result<Self> {
+        Self::command(command, id, 1, 1, vec![0; 3], true)
+    }
+
+    fn command(
+        out: &mut Vec<u8>,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+        query: bool,
+    ) -> io::Result<Self> {
+        if !AVAILABLE {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let bits = 8 * channels(id, width, height, pixels.len())?;
+        let size = u32::try_from(pixels.len()).map_err(|_| invalid())?;
+        // 96 random bits in 29 characters including the slash, within Darwin's limit.
+        let mut nonce = [0; 16];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut nonce[4..])?;
+        let name = format!("/kgp-{:024x}", u128::from_be_bytes(nonce));
+        let (action, quiet) = if query { ('q', 0) } else { ('t', 2) };
+        write!(
+            out,
+            "\x1b_Ga={action},i={id},t=s,S={size},f={bits},s={width},v={height},q={quiet};{}\x1b\\",
+            STANDARD.encode(&name)
+        )?;
+        Ok(Self { name, pixels })
+    }
+
+    pub fn pixel_bytes(&self) -> usize {
+        self.pixels.len()
+    }
+
+    /// Only send the buffered command after this succeeds.
+    pub fn publish(self) -> io::Result<Lease> {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            use rustix::shm::{self, Mode, OFlags};
+            let fd = shm::open(
+                self.name.as_str(),
+                OFlags::CREATE | OFlags::EXCL | OFlags::RDWR,
+                Mode::RUSR | Mode::WUSR,
+            )?;
+            let lease = Lease(Some(self.name));
+            // On Linux use ordinary writes so a full /dev/shm returns an error.
+            #[cfg(target_os = "linux")]
+            std::fs::File::from(fd).write_all(&self.pixels)?;
+            #[cfg(target_os = "macos")]
+            {
+                use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
+                use std::ptr;
+                let len = self.pixels.len();
+                rustix::fs::ftruncate(&fd, len as u64)?;
+                // SAFETY: The new private object is sized to the nonempty slice.
+                // No name has been sent. The fresh writable mapping cannot
+                // overlap the Vec. No pointer escapes the copy and unmap.
+                unsafe {
+                    let dst = mmap(
+                        ptr::null_mut(),
+                        len,
+                        ProtFlags::WRITE | ProtFlags::READ,
+                        MapFlags::SHARED,
+                        &fd,
+                        0,
+                    )?;
+                    ptr::copy_nonoverlapping(self.pixels.as_ptr(), dst.cast(), len);
+                    munmap(dst, len)?;
+                }
+            }
+            Ok(lease)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+impl Lease {
+    /// An unlink allows another send. It says nothing about presentation.
+    pub fn released(&mut self) -> io::Result<bool> {
+        let Some(name) = &self.0 else { return Ok(true) };
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            use rustix::shm::{self, Mode, OFlags};
+            match shm::open(name.as_str(), OFlags::RDONLY, Mode::empty()) {
+                Ok(_) => Ok(false),
+                Err(rustix::io::Errno::NOENT) => {
+                    self.0 = None;
+                    Ok(true)
+                }
+                Err(err) => Err(err.into()),
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            let _ = name;
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(name) = &self.0 {
+            let _ = rustix::shm::unlink(name.as_str());
+        }
+    }
+}

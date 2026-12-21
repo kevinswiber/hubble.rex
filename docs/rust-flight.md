@@ -45,6 +45,18 @@ Lua passes arguments once. The executable owns the terminal, input, animation an
 
 On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
 
+### Local shared memory experiment
+
+If Hubble and the terminal server share a POSIX memory namespace, try this alternative to PNG. It uses the same Filtered samples. The [server measurements](rex-profile.md#send-pixels-through-local-shared-memory) show why this is worth testing and why the choice stays explicit.
+
+```fish
+rust/target/release/hubble-hd mode=filtered format=shm fps=60 scale=0.375 --stats
+```
+
+`format=shm` requires macOS or Linux, `mode=filtered`, `trust=0` and `mbps=0`. It sends uncompressed pixels through a local memory object, with only the name and metadata in the upload command. It requires a successful probe and removal of the query object. Try `format=png` or `format=zlib` if unavailable. For a slow connection, use a paced inline format. The local command rate cannot predict the server's network traffic.
+
+Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
+
 ## Which motion changes?
 
 At 2560 × 1440 and half scale, all modes paint 1032 × 580 sky samples.
@@ -100,6 +112,20 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 ## Check the output
 
 For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
+
+For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module.
+
+```fish
+set trial python3 tests/terminal.py --rust --pane 128x36x8x16
+$trial --seconds 2 --check-trace --check-motion mode=filtered format=shm scale=0.375
+$trial --seconds 2 --shm-reader delay --resize 96x27 --check-motion mode=filtered format=shm
+for behavior in reject false-ok stall
+    $trial --seconds 2 --shm-reader $behavior mode=filtered format=shm
+end
+for behavior in wake hangup
+    $trial --seconds 0.93 --click --shm-reader $behavior mode=filtered format=shm
+end
+```
 
 After building, run these checks from the repository root on macOS or Linux. The [test terminal](../tests/terminal.py) retains the stream in memory and validates the images, crops, edits and cleanup.
 

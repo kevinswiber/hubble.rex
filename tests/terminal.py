@@ -24,6 +24,7 @@ import os
 import pty
 import re
 import select
+import signal
 import struct
 import sys
 import tempfile
@@ -58,6 +59,8 @@ parser.add_argument("--rust", action="store_true", help="run the standalone Rust
 parser.add_argument("--click", action="store_true", help="dismiss with a mouse click instead of q")
 parser.add_argument("--no-graphics", action="store_true", help="play a terminal that can't show images")
 parser.add_argument("--no-png", action="store_true", help="accept raw RGB but reject a Rust format=png query")
+parser.add_argument("--shm-reader", choices=("reject", "false-ok", "delay", "stall", "wake", "hangup"),
+                    help="simulate a local reader failing a query, delaying a frame or holding it until timeout or wake")
 parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WIDTHxCELL_HEIGHT, in cells and pixels")
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
@@ -78,6 +81,16 @@ if options.read_mbps is not None and not 1 <= options.read_mbps:
     parser.error("--read-mbps must be at least 1")
 trusted = float(settings.get("trust", 0)) > 0
 png = options.rust and settings.get("format") == "png"
+shared = options.rust and settings.get("format") == "shm" and not options.no_graphics
+if options.shm_reader and not shared:
+    parser.error("--shm-reader requires --rust format=shm and normal graphics probes")
+if shared:
+    from shm_reader import Reader
+    if options.timing_only or options.resize_in_flight or trusted or options.frame_edits:
+        parser.error("format=shm requires normal payload checks without row edits or split uploads")
+    if options.shm_reader in ("reject", "false-ok", "stall") and options.check_trace:
+        parser.error("failed runs have no trace")
+    reader = Reader(options.shm_reader)
 if options.no_png and (not png or trusted or options.no_graphics or options.timing_only):
     parser.error("--no-png requires --rust format=png and normal graphics probes")
 if options.check_trace and (not options.rust or options.no_graphics or options.no_png or options.timing_only
@@ -146,6 +159,8 @@ while time.monotonic() - started < options.seconds + 6:
                 frame_bytes += [received] * completed
         query = not trusted and not frames and b"\x1b[c" in bytes(output[-2:]) + data
         output += data
+        if shared:
+            reader.receive(output, GRAPHICS)
         if resize and (b"\x1b_Ga=t,t=d" in output if options.resize_in_flight else frames):
             fcntl.ioctl(terminal, termios.TIOCSWINSZ, resize)
             resize = None
@@ -164,6 +179,8 @@ while time.monotonic() - started < options.seconds + 6:
                 reply = b"\x1b_Gi=1;OK\x1b\\"
             elif b"\x1b_Gi=32,a=q,t=d,f=100;" in probe and not options.no_png:
                 reply = b"\x1b_Gi=32;OK\x1b\\"
+            elif shared and reader.query and options.shm_reader != "reject":
+                reply = b"\x1b_Gi=33;OK\x1b\\"
             elif b"\x1b_Ga=f,i=1," in probe and options.frame_edits:
                 reply = b"\x1b_Gi=1,r=1;OK\x1b\\"
             os.write(terminal, reply + b"\x1b[?62;22c")
@@ -173,7 +190,10 @@ while time.monotonic() - started < options.seconds + 6:
             del output[:-1024]
     if key_at is None and time.monotonic() - (measuring if options.timing_only else started) > options.seconds:
         key_at = time.monotonic()
-        os.write(terminal, b"\x1b[<0;1;1M" if options.click else b"q")
+        if options.shm_reader == "hangup":
+            os.kill(child, signal.SIGHUP)
+        else:
+            os.write(terminal, b"\x1b[<0;1;1M" if options.click else b"q")
 if closed_at is None:
     os.kill(child, 15)
 _, status, usage = os.wait4(child, 0)
@@ -181,7 +201,17 @@ status, ended = os.waitstatus_to_exitcode(status), time.monotonic()
 output = bytes(output)
 problems = []
 
-if options.no_png:
+if shared:
+    reader.check_exit()
+shm_error = options.shm_reader in ("reject", "false-ok", "stall")
+if shm_error:
+    stall = options.shm_reader == "stall"
+    reason = b"did not release shared image" if stall else b"no Kitty shared memory confirmation"
+    if status != 1 or reason not in output or LEFT_ALTERNATE_SCREEN not in output:
+        problems.append("failed to exit and restore the screen after a shared memory error")
+    if len(frames) != int(stall) or (stall and b"a=d,d=I,i=2," not in output):
+        problems.append("unexpected placement or missing image deletion on a stalled transfer")
+elif options.no_png:
     if status != 1 or b"no Kitty PNG reply" not in output or LEFT_ALTERNATE_SCREEN not in output:
         problems.append("failed to exit and restore the screen on a rejected PNG query")
     if any(b"a=q" not in cmd[1] for cmd in GRAPHICS.finditer(output)):
@@ -231,7 +261,11 @@ elif not options.timing_only:
         """An upload's last part has come: the image is as large as it says, and is kept."""
         global edits
         pixels = base64.b64decode(b"".join(chunks), validate=True)
-        if keys["f"] == "100":
+        if shared:
+            if keys["t"] != "s" or pixels.decode("ascii") not in reader.frames:
+                problems.append("expected a validated shared object")
+            width, height = int(keys["s"]), int(keys["v"])
+        elif keys["f"] == "100":
             if "o" in keys or keys["a"] != "t" or not png:
                 problems.append(f"unexpected PNG transfer: {keys}")
             width, height = png_size(pixels)
@@ -361,7 +395,8 @@ elif not options.timing_only:
             result = summarize(rows)
             counts = rows[-1]
             expected_counts = dict(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
-                                   batches=len(frames), skies=skies, spirals=spirals)
+                                   batches=len(frames), skies=skies, spirals=spirals,
+                                   shared_bytes=reader.bytes if shared else 0)
             for key, expected_count in expected_counts.items():
                 if counts[key] != expected_count:
                     problems.append(f"trace {key}={counts[key]}, measured {expected_count}")
@@ -379,6 +414,8 @@ elif not options.timing_only:
         if images or sent or placements:
             problems.append("the Rust command left images behind")
         if options.check_motion:
+            if shared and len(set(reader.frames.values())) < 2:
+                problems.append("identical shared frames")
             if layers.get(max(expected), [0])[0] < 2 or (not composite and not moved):
                 problems.append("expected replacement images and motion")
     else:
@@ -392,7 +429,7 @@ elif not options.timing_only:
     if options.resize and not resized:
         problems.append("no placement at the new size")
 
-if not options.no_graphics and not options.no_png:
+if not options.no_graphics and not options.no_png and not shm_error:
     if options.timing_only:
         counters = re.search(rb" batches=(\d+) uploads=\d+ upload_bytes=\d+ edits=(\d+) ", output[-512:])
         if not counters or int(counters[1]) != len(frames):

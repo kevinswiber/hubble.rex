@@ -2,11 +2,11 @@
 //! supplies a camera time and receives one complete, still unplaced image.
 use crate::{
     camera::{Size, grid, samples},
-    config::{Config, Mode},
+    config::{Config, Format, Mode},
     scene::{self, Scene},
     trace::thread_cpu,
 };
-use kitty_graphics::{Encoder, Image};
+use kitty_graphics::{Encoder, Image, shared};
 use std::{
     collections::VecDeque,
     io,
@@ -41,6 +41,7 @@ pub struct Upload {
     pub size: Size,
     pub image: Image,
     pub bytes: Vec<u8>,
+    pub shared: Option<shared::Prepared>,
     // Exclusive ends of independent transfers, including the base image.
     pub ends: VecDeque<usize>,
     pub sent: usize,
@@ -88,10 +89,19 @@ impl Painter {
         };
         bytes.clear();
         let mut ends = VecDeque::new();
-        let mut encode = |pixels: &[u8]| -> io::Result<_> {
+        let mut shared = None;
+        let mut encode = |pixels: Vec<u8>| -> io::Result<_> {
             let paint = start.elapsed();
             let cpu = thread_cpu(self.config.trace);
-            let mut image = if self.config.png {
+            if self.config.format == Format::Shm {
+                let (image, frame) =
+                    shared::Prepared::upload(&mut bytes, id, size[0], size[1], pixels)?;
+                shared = Some(frame);
+                ends.push_back(bytes.len());
+                return Ok((image, paint, cpu));
+            }
+            let pixels = pixels.as_slice();
+            let mut image = if self.config.format == Format::Png {
                 self.encoder
                     .upload_png(&mut bytes, id, size[0], size[1], pixels)?
             } else {
@@ -154,7 +164,7 @@ impl Painter {
                 } else {
                     sky.expand(size)
                 };
-                encode(sky.pixels.as_flattened())?
+                encode(sky.pixels.into_flattened())?
             }
             Layer::Spiral | Layer::Overlay => {
                 let galaxy = self.scene.foreground(source, at);
@@ -163,15 +173,16 @@ impl Painter {
                 } else {
                     galaxy.expand(size)
                 };
-                encode(galaxy.pixels.as_flattened())?
+                encode(galaxy.pixels.into_flattened())?
             }
-            Layer::Composite => encode(self.scene.filtered(source, at).pixels.as_flattened())?,
+            Layer::Composite => encode(self.scene.filtered(source, at).pixels.into_flattened())?,
         };
         Ok(Upload {
             request,
             size,
             image,
             bytes,
+            shared,
             ends,
             sent: 0,
             paint,

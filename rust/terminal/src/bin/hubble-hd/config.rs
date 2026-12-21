@@ -5,7 +5,8 @@ One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
     dense (default) or retained  Move a crop over a double or regular sky grid
     filtered                    Sample the whole view at fractional positions
     hybrid                      Dense sky, up to 20 spiral poses per simulation second
-  format=zlib|png               Complete images only (default zlib, row edits always zlib)
+  format=zlib|png|shm           Default zlib, row edits always zlib
+    shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
   scene=flight|stars            Include the spiral or isolate the star field
   fps=60                        Target ticks per second (1..60)
   scale=0.5                     Painting resolution (0.25..1)
@@ -24,10 +25,17 @@ pub enum Mode {
     Hybrid,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Zlib,
+    Png,
+    Shm,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
     pub mode: Mode,
-    pub png: bool,
+    pub format: Format,
     pub stars_only: bool,
     pub fps: u32,
     pub scale: f64,
@@ -43,7 +51,7 @@ impl Config {
     pub fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Self, String> {
         let mut c = Self {
             mode: Mode::Dense,
-            png: false,
+            format: Format::Zlib,
             stars_only: false,
             fps: 60,
             scale: 0.5,
@@ -77,7 +85,9 @@ impl Config {
                 ("mode", "dense") => c.mode = Mode::Dense,
                 ("mode", "filtered") => c.mode = Mode::Filtered,
                 ("mode", "hybrid") => c.mode = Mode::Hybrid,
-                ("format", "zlib" | "png") => c.png = value == "png",
+                ("format", "zlib") => c.format = Format::Zlib,
+                ("format", "png") => c.format = Format::Png,
+                ("format", "shm") => c.format = Format::Shm,
                 ("scene", "stars" | "flight") => c.stars_only = value == "stars",
                 ("trust", "0" | "1") => c.trust = value == "1",
                 ("fps", _) => {
@@ -96,6 +106,16 @@ impl Config {
                 }
                 _ => return Err(invalid()),
             }
+        }
+        if c.format == Format::Shm
+            && (!kitty_graphics::shared::AVAILABLE
+                || c.mode != Mode::Filtered
+                || c.trust
+                || c.mbps > 0.)
+        {
+            return Err(
+                "format=shm requires macOS or Linux, mode=filtered, trust=0 and mbps=0".into(),
+            );
         }
         if c.trace && c.stats {
             return Err("choose either --trace or --stats".into());
@@ -116,7 +136,7 @@ mod tests {
         let c = Config::parse(std::iter::empty()).unwrap();
         assert_eq!((c.mode, c.scale, c.fps, c.seed), (Mode::Dense, 0.5, 60, 3));
         assert!(!c.stars_only && !c.trust && !c.stats && !c.trace);
-        assert!(!c.png);
+        assert_eq!(c.format, Format::Zlib);
         assert_eq!(c.mbps, 0.);
         let c = Config::parse(["mode=retained", "mbps=0.5", "scene=stars"].into_iter()).unwrap();
         assert_eq!((c.mode, c.mbps, c.stars_only), (Mode::Retained, 1., true));
@@ -124,6 +144,13 @@ mod tests {
 
     #[test]
     fn rejects_unusable_settings() {
+        for arg in ["trust=1", "mbps=10", "mode=dense", "mode=hybrid"] {
+            assert!(Config::parse(["format=shm", "mode=filtered", arg].into_iter()).is_err());
+        }
+        assert_eq!(
+            Config::parse(["format=shm", "mode=filtered"].into_iter()).is_ok(),
+            kitty_graphics::shared::AVAILABLE
+        );
         assert!(Config::parse(["--stats", "--trace"].into_iter()).is_err());
         for arg in [
             "mode=bad",

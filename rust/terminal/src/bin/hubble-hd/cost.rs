@@ -4,6 +4,94 @@ use crate::scene::Scene;
 use kitty_graphics::Encoder;
 use std::{hint::black_box, time::Instant};
 
+/// Exercise both complete encodings at identical camera times. Open the
+/// advertised name as a receiver would, including the unlink before release.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn shared_images_match_decoded_png() {
+    use crate::{
+        config::Config,
+        paint::{Layer, Painter, Request},
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use rustix::{mm, shm};
+    let mut painters = ["format=png", "format=shm"].map(|format| {
+        let config = Config::parse(["mode=filtered", "scale=0.375", format].into_iter()).unwrap();
+        Painter::new(config, None)
+    });
+    for at in [0., 3.6, 11.5, 17., 23.95] {
+        let job = Request {
+            at,
+            id: 2,
+            viewport: [2916, 1705],
+            layer: Layer::Composite,
+            initial: false,
+        };
+        let [png, mut raw] = painters
+            .each_mut()
+            .map(|p| p.prepare(job, Vec::new()).unwrap());
+        assert_eq!(png.size, raw.size);
+        let [width, height] = raw.size.map(|v| v as usize);
+        let stride = width * 3;
+        let payload = |command: &str| STANDARD.decode(command.split_once(';').unwrap().1).unwrap();
+        let data: Vec<u8> = std::str::from_utf8(&png.bytes)
+            .unwrap()
+            .split_terminator("\x1b\\")
+            .flat_map(payload)
+            .collect();
+        // This encoder produces a single IDAT just after the 13-byte IHDR.
+        assert_eq!(&data[37..41], b"IDAT");
+        let end = 41 + u32::from_be_bytes(data[33..37].try_into().unwrap()) as usize;
+        let mut rows = vec![0; height * (stride + 1)];
+        assert_eq!(
+            libdeflater::Decompressor::new()
+                .zlib_decompress(&data[41..end], &mut rows)
+                .unwrap(),
+            rows.len()
+        );
+        let name = String::from_utf8(payload(
+            std::str::from_utf8(&raw.bytes)
+                .unwrap()
+                .strip_suffix("\x1b\\")
+                .unwrap(),
+        ))
+        .unwrap();
+        let mut lease = raw.shared.take().unwrap().publish().unwrap();
+        assert!(!lease.released().unwrap());
+        let fd = shm::open(&name, shm::OFlags::RDONLY, shm::Mode::empty()).unwrap();
+        shm::unlink(&name).unwrap();
+        assert!(lease.released().unwrap());
+        let len = height * stride;
+        assert!(rustix::fs::fstat(&fd).unwrap().st_size >= len as i64);
+        // SAFETY: The test owns the unlinked, fully initialized object. No
+        // writer remains, and the slice is copied before unmapping.
+        let pixels = unsafe {
+            let src = mm::mmap(
+                std::ptr::null_mut(),
+                len,
+                mm::ProtFlags::READ,
+                mm::MapFlags::SHARED,
+                &fd,
+                0,
+            )
+            .unwrap();
+            let bytes = std::slice::from_raw_parts(src.cast::<u8>(), len).to_vec();
+            mm::munmap(src, len).unwrap();
+            bytes
+        };
+        for (row, expected) in rows
+            .chunks_exact_mut(stride + 1)
+            .zip(pixels.chunks_exact(stride))
+        {
+            assert_eq!(row[0], 1);
+            for i in 4..=stride {
+                row[i] = row[i].wrapping_add(row[i - 3]);
+            }
+            assert_eq!(&row[1..], expected);
+        }
+    }
+}
+
 #[test]
 #[ignore = "manual release-mode diagnostic, no timing assertions"]
 fn compare_frame_costs() {

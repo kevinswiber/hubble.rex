@@ -50,6 +50,8 @@ def summarize(rows, start=0, end=math.inf):
         p95_ms=gaps[math.ceil(.95 * len(gaps)) - 1] if gaps else None,
         worst_ms=gaps[-1] if gaps else None,
     )
+    if "shared_bytes" in first:
+        result["shared_MB_s"] = delta("shared_bytes") / elapsed
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):

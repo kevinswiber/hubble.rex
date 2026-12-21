@@ -9,6 +9,8 @@ use std::io::{self, Write};
 #[cfg(feature = "luajit")]
 mod luajit;
 mod png;
+#[cfg(feature = "shared")]
+pub mod shared;
 
 /// Reuse across images to keep the compression workspace warm.
 pub struct Encoder {

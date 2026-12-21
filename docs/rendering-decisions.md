@@ -160,6 +160,10 @@ In the [CSV](flight-measurements.csv), `972c395` is the original three-mode bina
 - **Traffic and cost.** `MB_s` uses all bytes read divided by elapsed seconds and one million. `cpu_pct_one_core` uses the saver's user and system CPU time. `rss_mib` is peak resident memory in units of 1,048,576 bytes. The [saver counters](rust-flight.md#check-the-output) separate uploads, edits, new poses and work times. Paint, encode and write times can overlap.
 - **Intervals.** Suffixes such as `_10_19` select completions from second 10 up to but excluding second 19. Divide the change in batch count or cumulative bytes between the first and last such completions by their time difference. This excludes startup and avoids counting the first image against a partial interval. With fewer than two distinct completion times the reader reports insufficient data.
 
+## Can we skip compression locally?
+
+The [Rex measurements](rex-profile.md#send-pixels-through-local-shared-memory) found the biggest opportunity in the server. Passing the same RGB pixels through a local shared object cut combined saver and server CPU from 102% to 57% of a core on an unattached server. It also missed nine more updates. Keep this path opt-in. Track time between completed batches alongside CPU and check both sides of the terminal connection. The name of a shared object costs very little to send, even when its contents are large.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

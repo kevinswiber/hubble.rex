@@ -1,17 +1,17 @@
 use crate::{
     camera::{DEEP_SECONDS, NEAR_SECONDS, Size, crop, span},
-    config::{Config, Mode},
+    config::{Config, Format, Mode},
     paint::{Layer, Painter, Request, Upload},
     scene::sky_time,
     trace::{Stats, Trace, thread_cpu},
 };
-use kitty_graphics::Image;
+use kitty_graphics::{Image, shared::Lease};
 use saver_terminal::{Clock, Screen};
 use std::{
     io::{self, Write},
     sync::mpsc::{self, TryRecvError},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 struct Visible {
@@ -191,8 +191,29 @@ fn send(
 }
 
 pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Result<Stats> {
-    if config.png && !config.trust && !saver_terminal::png_supported(out)? {
+    // This standalone program owns its signals for its lifetime. A pane close
+    // must drop an outstanding lease, even while the terminal holds a query.
+    #[cfg(unix)]
+    let closing = {
+        use signal_hook::{
+            consts::{SIGHUP, SIGINT, SIGTERM},
+            flag,
+        };
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if config.format == Format::Shm {
+            for signal in [SIGHUP, SIGINT, SIGTERM] {
+                flag::register(signal, stop.clone())?;
+            }
+        }
+        stop
+    };
+    if config.format == Format::Png && !config.trust && !saver_terminal::png_supported(out)? {
         return Err(io::Error::other("no Kitty PNG reply (try format=zlib)"));
+    }
+    if config.format == Format::Shm && !saver_terminal::shared_supported(out)? {
+        return Err(io::Error::other(
+            "no Kitty shared memory confirmation (try format=png or format=zlib)",
+        ));
     }
     let band_limit = if config.mbps > 0.
         && config.mode != Mode::Filtered
@@ -221,6 +242,9 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
     let mut clock = Clock::new(config.fps)?;
     let mut busy = false;
     let mut pending: Option<Upload> = None;
+    let mut waiting: Option<(Lease, Duration)> = None;
+    let mut missed_releases = 0;
+    let mut failure = None;
     let failed = || io::Error::other("painter stopped");
     let submit = |request, spare: &mut Vec<u8>| {
         jobs.send((request, std::mem::take(spare)))
@@ -229,9 +253,36 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
     // One worker job at most. While a replacement arrives in bands, hold
     // just that replacement and keep projecting the two visible layers.
     while let Some((elapsed, screen)) = clock.tick()? {
+        #[cfg(unix)]
+        if closing.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
         let now = elapsed.as_secs_f64();
         let tick = 1. / f64::from(config.fps);
         stats.ticks += 1;
+        // At most one published object. Poll once per tick so wake and resize
+        // remain live even if the reader stops taking shared images.
+        if let Some((lease, deadline)) = &mut waiting {
+            match lease.released() {
+                Ok(true) => waiting = None,
+                Ok(false) if elapsed < *deadline => {
+                    missed_releases += 1;
+                    if config.trace {
+                        trace.record(elapsed, screen, stats);
+                    }
+                    continue;
+                }
+                result => {
+                    failure = Some(result.err().unwrap_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "terminal did not release shared image",
+                        )
+                    }));
+                    break;
+                }
+            }
+        }
         if busy {
             match ready.try_recv() {
                 Ok(result) => {
@@ -243,11 +294,15 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
             }
         }
         if let Some(stale) = pending.take_if(|v| {
-            v.request.viewport != screen.pixels
+            // A reader just over one tick late can use the queued pose.
+            // After a longer delay repaint from elapsed time.
+            missed_releases > 1
+                || v.request.viewport != screen.pixels
                 || display.visible[v.request.layer.slot()]
                     .as_ref()
                     .is_some_and(|old| old.request.id == v.request.id)
         }) {
+            missed_releases = 0;
             if stale.sent > 0 {
                 stale.image.delete(out)?;
                 out.flush()?
@@ -256,7 +311,7 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
         }
         let mut upload = None;
         if now >= display.next_upload
-            && let Some(item) = pending.take()
+            && let Some(mut item) = pending.take()
         {
             if item.sent == 0 {
                 stats.paint += item.paint;
@@ -282,6 +337,20 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
             let before = stats.bytes;
             let cpu = thread_cpu(config.trace);
             let start = Instant::now();
+            if let Some(frame) = item.shared.take() {
+                missed_releases = 0;
+                let size = frame.pixel_bytes();
+                match frame.publish() {
+                    Ok(lease) => {
+                        stats.shared_bytes += size as u64;
+                        waiting = Some((lease, clock.current().0 + Duration::from_millis(750)));
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
             let delivery = send(out, item, &mut clock, &mut stats)?;
             let cost = start.elapsed();
             stats.write_cpu += thread_cpu(config.trace).saturating_sub(cpu);
@@ -335,6 +404,7 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
             busy = true;
         }
     }
+    drop(waiting);
     if let Some(item) = pending
         && item.sent > 0
     {
@@ -346,7 +416,7 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
     }
     out.flush()?;
     worker.join().map_err(|_| failed())?;
-    Ok(stats)
+    failure.map_or(Ok(stats), Err)
 }
 
 #[cfg(test)]
