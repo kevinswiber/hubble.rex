@@ -39,6 +39,27 @@ On 21 December 2026 we ran four trials in one foreground Mac pane at 108 × 31 c
 - **[Trial data](rex-viewer-measurements.csv)** use cumulative CPU samples from all three processes taken together about every 100 ms. Divide the change in CPU time between the first and last samples by the elapsed time between them. We checked process identity throughout and compared saver CPU with its exit usage. Idle CPU before the warm-ups was 2.6% server and 5.4% app over three seconds. We report full process use without subtracting idle. Saver peak RSS comes from exit usage. Rex RSS uses sampled maxima. `wake_ms` runs from issuing the key command through exit detection. All eight launches exited normally.
 - **Intervals** are relative to process launch and exclude the upper endpoint. CPU covers about 24.3 seconds, with additional columns for seconds 2–24 and 10–19. The scenes differ at the same elapsed time. Window counts and gaps use seconds 1–24 to exclude startup and dismissal, following [the same definitions as the transfer comparison](#reading-the-ordered-trials). Lowering the change threshold from 20 samples to one added one event in trial 1 and none elsewhere. The 11–13 column counts gaps over 33⅓ ms by their start time.
 
+## Fewer pixels at 60 Hz
+
+**Scale 0.333 saved 7.4% across the three processes.** We changed only the sampling resolution on the [Rust group fly-through](rust-flight.md#fly-through-a-group-of-galaxies). The smaller grid cut local RGB bytes by 21.2%. All four trials delivered 1,455 completed composites each. The CPU saving came mostly from Rex.
+
+| Trial | Scale | Hubble CPU | Server CPU | App CPU | Total CPU | Changes/s | Window p95 | Longest gap | Gaps >25 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.375 | 24.1% | 47.0% | 36.0% | 107.1% | 60.00 | 25.19 ms | 42.41 ms | 84 |
+| 2 | 0.333 | 22.8% | 42.7% | 33.4% | 98.9% | 60.00 | 25.14 ms | 33.55 ms | 83 |
+| 3 | 0.333 | 23.4% | 43.6% | 34.7% | 101.6% | 59.91 | 24.77 ms | 34.86 ms | 56 |
+| 4 | 0.375 | 24.7% | 47.0% | 37.6% | 109.3% | 59.96 | 24.69 ms | 32.10 ms | 57 |
+
+The mean fell from 108.2% to 100.2% of a core. Savings were 8.3 percentage points in the first pair and 7.7 in the second. During seconds 10–19 the mean fell from 125.5% to 116.9%. The full-run saving falls short of the earlier 9.4-point gap with LuaJIT. That earlier comparison ran separately and used a different scene.
+
+Window gaps over 25 ms were nearly tied at 141 for 0.375 and 139 for 0.333. The share within half a display refresh of 16.67 ms averaged 72% and 65% respectively. The two smaller runs varied from 58% to 72%. We have evidence of lower CPU at 0.333, with no clear improvement in motion. Keep 0.375 for detail and try 0.333 when CPU matters.
+
+### Reading the scale comparison
+
+The `cached` rows of [the measurements](filtered-measurements.csv) use renderer `db695c7` at 759 × 444 and 674 × 394. We used the [viewer procedure](#reproducing-the-viewer-comparison) in a fresh Mac pane of the same size on 21 December 2026. We replaced `--stats` with `--trace` in both cases. Idle CPU was 2.5% server and 5.2% app. We used common process samples and kept the trace CPU as a cross-check. Local shared memory averaged 60.45 and 47.63 MB/s. The app view and server stayed open between runs.
+
+The [timing definitions](#reading-the-ordered-trials) apply to both clocks. Over seconds 1–24 the sender had five gaps above 25 ms at 0.375 and three at 0.333. None exceeded two periods. The window had five and three gaps above two periods respectively. The two clocks describe different stages. Lowering the observer's change threshold to one left the counts unchanged.
+
 ## Same pane, both orders
 
 We ran the [group fly-through](rust-flight.md#fly-through-a-group-of-galaxies) with Filtered, scale 0.375, 60 Hz and adaptation off. The four runs shared one foreground Mac pane at 2916 × 1705 on a 120 Hz display. We started the [window observer](#did-the-view-change) before the first warm-up. Each trial had its own two-second warm-up in the same format, then a fresh Hubble process. The server, app and pane stayed open. We checked focus, size and occlusion at the trial boundaries.

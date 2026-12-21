@@ -7,6 +7,8 @@ mod galaxy;
 mod paint;
 mod pass;
 mod present;
+#[cfg(test)]
+mod quality;
 mod raster;
 mod scene;
 mod trace;

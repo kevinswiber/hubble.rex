@@ -105,6 +105,18 @@ With Filtered painting and encoding a complete view on each update, the saver us
 
 At the same 0.375 scale, capping Filtered at 30 Hz roughly halved traffic but only brought the saver from 54% to 43% of a core in this trial. This makes the cap worth testing for a constrained link. Whether it saves enough energy to justify the change in motion on battery is still open.
 
+## How much detail survives at 0.333?
+
+At seven fixed camera times in the group fly-through, the smaller image kept the main spiral, companions and dust lanes. Faint stars and fine structure changed. At 15 seconds, the largest difference of the seven, 1.19% of RGB channel values differed by more than eight on a 0–255 scale. The root mean square difference was 2.14 per channel. Most of the view is dark. These figures flag gross changes and can miss differences in individual stars.
+
+The [diagnostic](../rust/terminal/src/bin/hubble-hd/quality.rs) compares corresponding pixel centers after bilinear enlargement to 2916 × 1705. It models a common view without assuming the terminal uses that filter. These results used the cached sky at `db695c7`. The [Mac comparison](rex-profile.md#fewer-pixels-at-60-hz) then held scale fixed for a full flight at a time. It saved 7.4% CPU at the smaller size. A resolution change during motion could make individual stars shift.
+
+The second check isolates the sky. For the first six replacements 3.58 seconds apart, measure the root mean square change in the native RGB values over a 60 Hz step centered on the replacement. Compare with the immediately preceding and following steps. At 0.375 the mean rose from 0.74 to 2.48, or 3.36 times the ordinary change. At 0.333 it rose from 0.71 to 2.80, or 3.92 times. Two poses just 0.2 microseconds apart still differed by 2.65 and 2.99 respectively. That establishes a discontinuity in the raster independently of the terminal's clock.
+
+```fish
+cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd quality:: -- --ignored --nocapture --test-threads=1
+```
+
 ## Which would we choose?
 
 - **Local viewing.** Try Filtered, 60 ticks/s and scale 0.375. Prefer [shared RGB](rust-flight.md#local-shared-memory-experiment) on the measured Mac. Use PNG as the visual reference. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
