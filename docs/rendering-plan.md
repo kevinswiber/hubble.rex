@@ -74,6 +74,7 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 3. The [Lua launcher](rust-field.md#in-rex) can run a specified Rust binary directly. A [real plugin launch](rust-field.md#check-the-launcher-separately) on a private server passed the resize, dismissal and focus checks without a graphical client.
 4. At the [same sender rate](rust-field.md#what-the-port-costs) the full field used 10.68 percentage points more of one core and 104 MiB more peak memory than the pass in the test terminal. [Reusing distant galaxy traits](rendering-decisions.md#reuse-the-description-of-the-sky) saved about 5% of layer CPU at the same camera times with matching pixels.
 5. [Holding fewer textures in advance and lighting dust a row at a time](rendering-decisions.md#how-long-do-we-need-the-textures) reduced peak memory at detail 2 from 109.69 to 94.00 MiB in the offline test. All 540 frame checksums matched across the three detail levels. Check the effect on peak memory with a viewer next.
+6. The first [iPhone field run](rex-profile.md#an-iphone-viewing-the-full-field) reported 59.97 sender updates/s, two resizes and one 83.717 ms gap. The [new counters](rust-flight.md#read-the-exit-summary) separate new images from placements and record the longest sender interval. Check those counters on the next real run before adjusting the rate controller.
 
 **Decision.** Use the full field for performance decisions. Keep detail 2 for quality and try 0 to reduce memory. Keep the texture level fixed while the camera moves.
 

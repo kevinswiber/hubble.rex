@@ -46,6 +46,12 @@ python3 tests/rex_traffic.py
 
 Run the commands one at a time. The first only checks the counters. Look for one direct Tailscale app and little idle traffic. The next three use `scene=pass mode=filtered scale=0.375 fps=60 seconds=24.3 --stats`, with PNG between two automatic trials. Hubble runs directly on the terminal and stops on its own. A key can still end it early. Allow up to two more seconds for the last traffic samples.
 
+To measure the [full field viewed on a phone](rex-profile.md#an-iphone-viewing-the-full-field), use a fixed seed and hold the pane at one size. Keep these results separate from the shorter pass above.
+
+```fish
+python3 tests/rex_traffic.py scene=field seed=3 seconds=45
+```
+
 - **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates, ends early or observes a resize. A short or resized flight can look cheaper simply because it did less work.
 - **Read the intervals.** `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for this command. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
 - **Scope.** These are OS totals for the server's entire `rex-net-tailscale` process. They include protocol traffic and other users of the helper. They exclude an SSH tunnel or system Tailscale path that bypasses this helper. An app connection alone cannot establish that it is displaying this pane.

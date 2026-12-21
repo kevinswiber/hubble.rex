@@ -6,6 +6,54 @@ Those Mac app comparisons used the earlier Filtered renderer. The [updated fligh
 
 The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit unless otherwise noted. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
 
+## An iPhone viewing the full field
+
+On 21 December 2026 a manual [Rust field](rust-field.md) run viewed from an iPhone reported **59.97 updates/s** and **48.05% of one CPU core** for Hubble. The initial pane was 1219 × 2385 pixels and changed size twice. The only sender gap over 25 ms lasted **83.717 ms**, about five periods at 60 Hz. Keep this as a real usage observation. It has no matched local control, viewer timestamps or network counters.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 --stats
+```
+
+<details>
+<summary>Original sender report, wrapped for readability</summary>
+
+```text
+ticks=7449 batches=7443 uploads=7441 upload_bytes=654593 edits=0 skies=7441 spirals=7441 shared_bytes=7431176868
+paint_waits=2 paint_arrivals=2 rate_changes=0 skipped_ticks=0
+paint_ms=54113.7 encode_ms=362.4 write_ms=864.9 max_write_ms=0.4
+elapsed_ms=124146.0 saver_cpu_pct=48.05 first_batch_tick=3 first_batch_ms=36.3
+sender_hz=59.97 sender_max_ms=83.717 sender_gt25=1
+pane_px=1219x2385 resizes=2 limit_reached=0 seed=3 format=shm
+```
+
+</details>
+
+- **Count the images.** The first batch finished at 36.3 ms on tick 3. Of 7,449 ticks, two preceded the first batch and four more sent nothing. Of 7,443 completed batches, 7,441 placed a new composite and two repositioned the existing image. In Filtered mode only a change in cell dimensions can trigger that extra placement. New composites averaged 59.94/s over the entire 124.146 s including startup and cleanup.
+- **Account for the clock.** The first tick is due immediately. At 60 Hz, even a run with no setup would need 124.150 s to reach slot 7,450. Only 7,449 slots fit and the program visited all of them. The four empty ticks fit the length of the pause. This report cannot locate them or either resize within the run. `skipped_ticks=0` refers to the optional rate controller.
+- **Separate the work.** Mean elapsed paint time was 7.27 ms per composite. Both brief waits for the painter returned an image. The longest upload write took 0.4 ms. That excludes the wait for the previous shared image to be released and the final placement flush. The 7.43 GB of shared RGB went from Hubble to the local terminal reader. The [server-to-viewer connection](rex-traffic.md#measure-a-remote-flight) needs a separate measurement.
+
+**Decision.** Keep Filtered at 0.375 and 60 Hz. One long sender interval in two minutes gives little reason to halve the rate. On a repeat, check whether the longest interval spans a resize, includes shared image waits or passed over scheduled ticks. Check actual display timing independently.
+
+### How to tell the pauses apart
+
+The [updated summary](rust-flight.md#read-the-exit-summary) distinguishes completed batches from fresh images. We checked three cases in a simulated terminal with the release build from `e6df858`. The first two started at the original pixel size with synthetic cell dimensions. The numbers illustrate the counters and will vary with scheduling.
+
+| What changed | Longest batch interval | Longest fresh interval | What the sender observed |
+| --- | ---: | ---: | --- |
+| Resize after the first frame | 18.378 ms | 31.629 ms | 73 batches placed 72 new images. The only long fresh interval spanned the resize. |
+| Hold the second shared image for 90 ms | 131.825 ms | 131.825 ms | Seven empty ticks, six of them waiting for release. No resize or expired slots. |
+| Read inline PNG at about 6 Mbit/s | 163.746 ms | 163.746 ms | A 163.7 ms maximum write. The clock reported eight expired slots in the longest interval and no shared image waits. |
+
+```fish
+set trial python3 tests/terminal.py --rust --stats --check-motion
+set flight scene=field seed=3
+$trial --seconds 1.6 --pane 53x53x23x45 --resize 47x47 $flight
+$trial --seconds 1.45 --pane 53x53x23x45 --shm-reader delay $flight
+$trial --seconds 1.7 --pane 128x36x8x16 --read-mbps 6 $flight format=png
+```
+
+These checks show distinct patterns. They cannot identify the cause of the earlier iPhone pause. A shared memory wait tells us only that the local reader had yet to release the image at a tick. It gives no information about when a remote app displayed it.
+
 ## A remote iPad and a local viewer
 
 **Keep Filtered at 0.375 and 60 Hz for this setup.** On 21 December 2026 the viewer reported good motion in a manual trial with Rex for iOS on a remote iPad followed by a local run. Both selected shared RGB. Hubble saw no sustained write pressure that would justify slowing down solely because the viewer was remote.

@@ -88,7 +88,7 @@ On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Ma
 | Saver CPU as a share of one core | 39.80% | 50.48% |
 | Peak resident memory | 15 MiB | 119 MiB |
 
-The [run records](field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage.
+The [run records](field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage. A separate [two-minute iPhone observation](rex-profile.md#an-iphone-viewing-the-full-field) illustrates how resizing can add updates without adding images.
 
 These two timed runs preceded the [memory changes](rendering-decisions.md#how-long-do-we-need-the-textures). The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. Its new 45-second peak in a terminal remains unmeasured.
 
