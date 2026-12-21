@@ -86,15 +86,18 @@ final class Observer: NSObject, SCStreamOutput {
 }
 
 @main struct Watch {
-    @MainActor static func target(_ id: UInt32, _ name: String) async throws -> SCWindow? {
+    @MainActor static func target(_ id: UInt32, _ name: String?) async throws -> SCWindow? {
         let list = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         let windows = list.windows.filter {
             $0.windowLayer == 0 && $0.owningApplication?.bundleIdentifier == "com.superlogical.rex"
                 && $0.title?.isEmpty == false
         }
-        guard windows.count == 1, let w = windows.first, w.windowID == id, w.title?.contains(name) == true,
-              let pid = w.owningApplication?.processID,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+        guard windows.count == 1, let w = windows.first, w.windowID == id else { return nil }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let name {
+            guard w.title?.contains(name) == true, let pid = w.owningApplication?.processID,
+                  front == pid else { return nil }
+        }
         return w
     }
 
@@ -110,14 +113,23 @@ final class Observer: NSObject, SCStreamOutput {
             }
             return
         }
-        guard args.count == 4, let id = UInt32(args[1]),
-              args[2].hasPrefix("Hubble profile "), args[2].count > 15,
-              let seconds = Double(args[3]), (1...60).contains(seconds),
-              CGPreflightScreenCaptureAccess() else {
-            FileHandle.standardError.write(Data("Expected --decode or WINDOW_ID 'Hubble profile NAME' SECONDS with existing screen access\n".utf8))
+        let check = args.count == 3 && args[2] == "--check-window"
+        guard (check || args.count == 4), let id = UInt32(args[1]), CGPreflightScreenCaptureAccess() else {
+            FileHandle.standardError.write(Data("Expected --decode, WINDOW_ID --check-window or WINDOW_ID 'Hubble profile NAME' SECONDS with existing screen access\n".utf8))
             exit(2)
         }
-        guard let w = try await target(id, args[2]), let pid = w.owningApplication?.processID else { exit(3) }
+        // A command-line app may not have initialized the WindowServer
+        // connection yet. SCContentFilter queries the display immediately.
+        guard !NSScreen.screens.isEmpty, !CGDisplayBounds(CGMainDisplayID()).isEmpty,
+              let w = try await target(id, check ? nil : args[2]),
+              let pid = w.owningApplication?.processID else { exit(3) }
+        let filter = SCContentFilter(desktopIndependentWindow: w)
+        if check {
+            print("Rex window filter ready")
+            return
+        }
+        guard args[2].hasPrefix("Hubble profile "), args[2].count > 15,
+              let seconds = Double(args[3]), (1...60).contains(seconds) else { exit(2) }
         let cfg = SCStreamConfiguration()
         cfg.width = width
         cfg.height = height
@@ -127,7 +139,7 @@ final class Observer: NSObject, SCStreamOutput {
         cfg.capturesAudio = false
         cfg.queueDepth = 4
         cfg.ignoreShadowsSingleWindow = true
-        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: w), configuration: cfg, delegate: nil)
+        let stream = SCStream(filter: filter, configuration: cfg, delegate: nil)
         let observer = Observer()
         let queue = DispatchQueue(label: "hubble.poses")
         // A window stream can continue behind another app. Use a passive

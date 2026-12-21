@@ -36,7 +36,7 @@ Two white bars frame 16 number bits and an eight-bit check value. The second dat
 
 ## Observe a dedicated Mac window
 
-Use a single foreground Rex window, one visible test pane and an existing screen recording permission. The reader won't request permission. Give the temporary session a unique label beginning with `Hubble profile `, such as `Hubble profile pose-test`. Verify that the label appears in the window title. Close private content in that window before testing. Keep other viewers, idle savers and recurring [window checks](rex-traffic.md#what-follows-a-pause) out of the measurement.
+Use a single foreground Rex window, one visible test pane and an existing screen recording permission. The reader won't request permission. Give the temporary session a unique label beginning with `Hubble profile `, such as `Hubble profile pose-test`. Verify that the label appears in the window title. Keep private content, other viewers, idle savers and recurring [window checks](rex-traffic.md#what-follows-a-pause) out of the test window.
 
 The reader expects the numeric macOS window ID, the test label and a duration in seconds. The ID differs from the Rex tab ID. Run this in the test pane with `lab` from the offline check.
 
@@ -52,7 +52,10 @@ function run(args) {
     if (wins.length !== 1) throw Error("Expected one matching Rex window")
     return String(wins[0].kCGWindowNumber)
 }' "$label")
+and "$lab/pose_watch" "$win" --check-window
 ```
+
+Wait for `Rex window filter ready`. This check constructs the filter without starting a capture. On macOS 27.2.1 two early attempts aborted inside `SCContentFilter` with `CGS_REQUIRE_INIT` before the flight started. Reading the screen list and main display bounds first fixed it. Testing the decoder or supplying an invalid window ID never reached that call.
 
 Start the observer first. Launch the flight when it reports `ready` and leave a short tail so the marked images outlast the observation. This example uses fresh output paths. Use a new `lab` for another run.
 
