@@ -1,6 +1,5 @@
--- Tells screensaver.rex about the two savers in this checkout: where the one drawn in characters
--- is, and how to start the one drawn in pixels, which needs LuaJIT. Written for Rex's own Lua,
--- which is Lua 5.1.
+-- Tells screensaver.rex where the character saver is and how to start the pixel saver with
+-- LuaJIT or the Rust executable. Written for Rex's own Lua, which is Lua 5.1.
 --
 --   local hubble = require("hubble")
 --   require("screensaver").setup({ saver = hubble.name(), savers = hubble.savers() })
@@ -10,7 +9,8 @@ local M = {}
 local WINDOWS = package.config:sub(1, 1) == "\\"
 
 ---@class HubbleOptions
----@field luajit? string|false The LuaJIT that runs hubble-hd: its path, or a name that the shell can find. Left out, it is looked for. `false` does without hubble-hd.
+---@field luajit? string|false The LuaJIT that runs hubble-hd: its path, or a name that the shell can find. Left out, it is looked for. `false` disables LuaJIT.
+---@field rust? string Absolute path to the Rust hubble-hd executable. Takes precedence over `luajit`.
 ---@field settings? table<string, number|string|string[]> Settings of hubble-hd's by name, such as `{ speed = 2 }`.
 
 ---The options in use.
@@ -46,8 +46,7 @@ do
   M.dir = dir ~= "" and dir or "."
 end
 
--- The saver drawn in pixels, which is a program for LuaJIT, and the one drawn in characters, which
--- screensaver.rex runs itself.
+-- The LuaJIT program and the character saver that screensaver.rex runs itself.
 M.script = M.dir .. "/hubble-hd.lua"
 M.saver = M.dir .. "/savers/hubble.lua"
 
@@ -88,10 +87,10 @@ local function places()
 end
 
 ---The LuaJIT to run hubble-hd with: the `luajit` option, or the first one found.
----@return string? luajit Nil if there is none, or the option is `false`.
+---@return string? luajit Nil if there is none, the option is `false`, or Rust is selected.
 function M.luajit()
   local set = M.options.luajit
-  if set == false then
+  if M.options.rust or set == false then
     return nil
   end
   if set then
@@ -104,6 +103,82 @@ function M.luajit()
     end
   end
   return nil
+end
+
+-- A Rust installation need not include the LuaJIT script. Keep the shared settings and kinds
+-- in step with it in tests/module_spec.lua. Leave defaults and clamping to the executable.
+local RUST = { settings = { only = "text", format = "text" }, kinds = {} }
+local RUST_NUMBERS = [[
+  adaptive companions crowd detail enter fps gas group hold mbps novae pass_far pass_near
+  relief scale seed space speed stars swing through trust turn turn_at wander
+]]
+local RUST_KINDS = [[
+  barred cluster dwarf edge giant golden grand irregular lenticular pair pale pinwheel ring
+  ringed sombrero spiral stripped woolly
+]]
+for name in RUST_NUMBERS:gmatch("%S+") do
+  RUST.settings[name] = "number"
+end
+for name in RUST_KINDS:gmatch("%S+") do
+  RUST.kinds[name] = true
+end
+
+-- Opening a directory can succeed on Unix. Check for a first byte, without running the program.
+local function rust_binary(path)
+  if type(path) ~= "string" or path:find("%z") then
+    return false
+  end
+  if WINDOWS then
+    local full = path:gsub("\\", "/")
+    if not (full:match("^%a:/.") or full:match("^//[^/]+/[^/]+/.")) then
+      return false
+    end
+  elseif path:sub(1, 1) ~= "/" then
+    return false
+  end
+  local file = io.open(path, "rb")
+  if not file then
+    return false
+  end
+  local first = file:read(1)
+  file:close()
+  return first ~= nil and #first == 1
+end
+
+local RUST_RANGES = { speed = { 0.05, 4 }, mbps = { 0, 1e6 }, scale = { 0.25, 1 } }
+
+-- Rust parses the seed as u64. A decimal string can carry all its digits even in Lua 5.1.
+local function rust_seed(value)
+  local digits
+  if type(value) == "number" and value >= 0 and value % 1 == 0 then
+    digits = tostring(value):match("^%d+$") or ("%.0f"):format(value)
+  elseif type(value) == "string" and value:match("^%d+$") then
+    digits = value:gsub("^0+(%d)", "%1")
+  end
+  if not digits or #digits > 20 or (#digits == 20 and digits > "18446744073709551615") then
+    error("hubble: seed must be an integer from 0 to 18446744073709551615", 0)
+  end
+  return value == 0 and "0" or digits
+end
+
+local function rust_number(name, n)
+  if name == "trust" or name == "adaptive" then
+    if n ~= 0 and n ~= 1 then
+      error(("hubble: %s must be 0 or 1"):format(name), 0)
+    end
+    return n == 0 and "0" or "1"
+  end
+  if name == "fps" then
+    if n < 1 or n > 60 or n % 1 ~= 0 then
+      error("hubble: fps must be an integer from 1 to 60", 0)
+    end
+    return ("%.0f"):format(n)
+  end
+  local range = RUST_RANGES[name]
+  if range and (n < range[1] or n > range[2]) then
+    error(("hubble: %s must be between %s and %s"):format(name, range[1], range[2]), 0)
+  end
+  return tostring(n)
 end
 
 ---What hubble-hd.lua can be told, read from the script, which is where both are kept: its
@@ -151,7 +226,7 @@ end
 
 ---One of hubble-hd's settings as the script takes it, or an error that says what is wrong. A
 ---saver's pane closes when its program fails, so a mistake has to be caught here to be seen.
----@param can table What `known` returns.
+---@param can table The LuaJIT script's settings and kinds, or RUST.
 ---@param name any
 ---@param value any
 ---@return string
@@ -160,12 +235,21 @@ local function setting(can, name, value)
   if not kind then
     error(("hubble: %s is not a setting. The settings are %s."):format(tostring(name), listed(can.settings)), 0)
   end
+  if can == RUST and name == "seed" then
+    return rust_seed(value)
+  end
   if kind == "number" then
     local n = tonumber(value)
     if not n or n ~= n or math.abs(n) == math.huge then
       error(("hubble: the %s setting takes a number, not %s"):format(name, tostring(value)), 0)
     end
-    return tostring(n)
+    return can == RUST and rust_number(name, n) or tostring(n)
+  end
+  if name == "format" then
+    if value ~= "auto" and value ~= "shm" and value ~= "png" and value ~= "zlib" then
+      error("hubble: format must be auto, shm, png or zlib", 0)
+    end
+    return value
   end
   if name == "encoder" then
     if value == "" then
@@ -209,37 +293,49 @@ function M.setup(opts)
   end
   local options = { settings = {} }
   for name, value in pairs(opts) do
-    if name == "luajit" then
+    if name == "rust" then
+      if not rust_binary(value) then
+        error("hubble: `rust` needs the absolute path of a readable hubble-hd executable", 0)
+      end
+      options.rust = value
+    elseif name == "luajit" then
       if value ~= false and (type(value) ~= "string" or value == "") then
-        error("hubble: `luajit` is the path of a LuaJIT, or false to do without hubble-hd", 0)
+        error("hubble: `luajit` is the path of a LuaJIT, or false to disable LuaJIT", 0)
       end
       options.luajit = value
     elseif name == "settings" then
       if type(value) ~= "table" then
         error("hubble: `settings` is a table of hubble-hd's settings, such as { speed = 2 }", 0)
       end
-      local can = known()
+      local can = opts.rust and RUST or known()
       for key, each in pairs(value) do
         options.settings[key] = setting(can, key, each)
       end
     else
-      error(("hubble: %s is not an option. The options are luajit and settings."):format(tostring(name)), 0)
+      error(("hubble: %s is not an option. The options are luajit, rust and settings."):format(tostring(name)), 0)
     end
+  end
+  local settings = options.settings
+  if options.rust and WINDOWS and settings.trust ~= "1" then
+    error("hubble: Rust cannot probe for graphics on Windows. Set trust=1 in a compatible terminal.", 0)
+  end
+  if settings.format == "shm" and (settings.trust == "1" or tonumber(settings.mbps or 0) ~= 0) then
+    error("hubble: format=shm requires trust=0 and mbps=0", 0)
   end
   M.options = options
   return M
 end
 
 ---The savers, as screensaver.rex's `savers` option takes them: `hubble`, and `hubble-hd` where
----there is a LuaJIT to run it.
+---there is a Rust executable or LuaJIT to run it.
 ---@param into? table A `savers` table to add them to, which is returned.
 ---@return table savers
 function M.savers(into)
   local savers = into or {}
   savers.hubble = { title = "Hubble", path = M.saver }
-  local luajit = M.luajit()
-  if luajit then
-    local command, names = { luajit, M.script }, {}
+  local program = M.options.rust or M.luajit()
+  if program then
+    local command, names = { program, M.options.rust and "scene=field" or M.script }, {}
     for name in pairs(M.options.settings) do
       names[#names + 1] = name
     end
@@ -253,10 +349,10 @@ function M.savers(into)
 end
 
 ---The better saver that this machine can run, for screensaver.rex's `saver` option: `hubble-hd`
----where there is a LuaJIT, and `hubble` where there isn't.
+---where Rust is selected or LuaJIT is available, and `hubble` elsewhere.
 ---@return "hubble-hd"|"hubble"
 function M.name()
-  return M.luajit() and "hubble-hd" or "hubble"
+  return (M.options.rust or M.luajit()) and "hubble-hd" or "hubble"
 end
 
 return M

@@ -76,6 +76,145 @@ test("does without hubble-hd when told to", function()
   eq(hubble.name(), "hubble")
 end)
 
+-- Load a fresh copy for each platform with just one file available. Any lookup of the
+-- LuaJIT script, the PATH or an FFI library fails the test.
+local binary = "/My Tools/hubble-hd"
+local function rust_module(path, windows)
+  local function unexpected(name)
+    error("unexpected lookup: " .. tostring(name))
+  end
+  local function open(file, mode)
+    if file == path then
+      return io.open(hubble.saver, mode)
+    elseif file == path .. ".missing" then
+      return nil
+    end
+    return unexpected(file)
+  end
+  local env = setmetatable({
+    package = { config = windows and "\\" or "/" },
+    io = { open = open },
+    os = { getenv = unexpected },
+    require = unexpected,
+  }, { __index = _G })
+  local chunk = assert(loadfile(root .. "/lua/hubble/init.lua", "t", env))
+  if setfenv then
+    setfenv(chunk, env)
+  end
+  return chunk()
+end
+
+test("Rust starts the field without a LuaJIT or its script", function()
+  local rust = rust_module(binary)
+  rust.setup({ rust = binary, luajit = false })
+  local mine = { bonsai = { command = { "cbonsai" } } }
+  eq(rust.savers(mine), mine)
+  eq(mine.bonsai.command[1], "cbonsai")
+  eq(mine.hubble.path, rust.saver)
+  eq(mine["hubble-hd"].title, "Hubble HD")
+  eq(mine["hubble-hd"].path, nil)
+  eq(#mine["hubble-hd"].command, 2)
+  eq(mine["hubble-hd"].command[1], binary)
+  eq(mine["hubble-hd"].command[2], "scene=field")
+  eq(rust.name(), "hubble-hd")
+  rust.setup({
+    rust = binary,
+    luajit = "ignored",
+    settings = {
+      only = { "grand", "pair" },
+      adaptive = 1.0,
+      format = "auto",
+      seed = "18446744073709551615",
+      trust = "0",
+      fps = 24.0,
+      scale = 0.375,
+    },
+  })
+  eq(
+    table.concat(rust.savers()["hubble-hd"].command, " ", 2),
+    "scene=field adaptive=1 format=auto fps=24 only=grand,pair scale=0.375 seed=18446744073709551615 trust=0"
+  )
+  eq(rust.luajit(), nil)
+  rust.setup({ luajit = "luajit" })
+  eq(table.concat(rust.savers()["hubble-hd"].command, " "), "luajit " .. rust.script)
+end)
+
+test("Rust requires a readable absolute path", function()
+  for _, path in ipairs({
+    binary,
+    [[C:\My Tools\hubble-hd.exe]],
+    "C:/Tools/hubble-hd.exe",
+    [[\\host\share\hubble-hd.exe]],
+  }) do
+    local windows = path ~= binary
+    local rust = rust_module(path, windows)
+    if windows then
+      raises(function()
+        rust.setup({ rust = path })
+      end, "cannot probe for graphics on Windows")
+    end
+    rust.setup({ rust = path, settings = windows and { trust = 1 } or nil })
+    eq(rust.savers()["hubble-hd"].command[1], path)
+    local bad = { false, true, "", "hubble-hd", "./hubble-hd", [[C:hubble-hd]], path .. "\0", path .. ".missing" }
+    bad[#bad + 1] = windows and "/tools/hubble-hd" or [[C:\Tools\hubble-hd.exe]]
+    for _, other in ipairs(bad) do
+      raises(function()
+        rust.setup({ rust = other })
+      end, "`rust` needs the absolute path")
+    end
+  end
+end)
+
+test("Rust checks its own settings before opening a pane", function()
+  local rust = rust_module(binary)
+  local function check(settings)
+    rust.setup({ rust = binary, settings = settings })
+  end
+  for _, format in ipairs({ "auto", "shm", "png", "zlib" }) do
+    check({ format = format, trust = 0, mbps = 0 })
+  end
+  check({ speed = 0.05, fps = 1, scale = 0.25, mbps = 1e6, seed = 0, adaptive = 0, trust = 1 })
+  check({ speed = 4, fps = 60, scale = 1, mbps = 0, seed = 3.0, only = "spiral, edge" })
+  eq(rust.options.settings.only, "spiral,edge")
+  eq(rust.options.settings.seed, "3")
+  for name, values in pairs({
+    fps = { 0, 60.1, 61, 12.5 },
+    seed = { -1, 1.5, 1 + 1e-15, math.huge, "18446744073709551616", "abc" },
+    speed = { 0.049, 4.01 },
+    scale = { 0.24, 1.01 },
+    mbps = { -0.1, 1e6 + 1 },
+    trust = { 2, -1 },
+    adaptive = { 0.1, 2 },
+    format = { "jpeg", false },
+  }) do
+    for _, value in ipairs(values) do
+      raises(function()
+        check({ [name] = value })
+      end, name .. " must be")
+    end
+  end
+  for name, value in pairs({ encoder = "", scene = "stars", mode = "dense", seconds = 1 }) do
+    raises(function()
+      check({ [name] = value })
+    end, name .. " is not a setting")
+  end
+  for _, settings in ipairs({ { format = "shm", trust = 1 }, { format = "shm", mbps = 0.5 } }) do
+    raises(function()
+      check(settings)
+    end, "format=shm requires trust=0 and mbps=0")
+  end
+  raises(function()
+    check({ only = "quasar" })
+  end, "there is no kind of galaxy called quasar")
+  raises(function()
+    check({ gas = math.huge })
+  end, "the gas setting takes a number")
+  eq(rust.options.settings.seed, "3")
+  raises(function()
+    hubble.setup({ luajit = "luajit", settings = { format = "auto" } })
+  end, "format is not a setting")
+end)
+
 test("adds to the savers it is given", function()
   hubble.setup({ luajit = "luajit" })
   local mine = { bonsai = { command = { "cbonsai" } } }
@@ -170,6 +309,12 @@ if jit then
     eq(#command, 2 + #settings)
     local library = assert(loadfile(hubble.script))("library", unpack(command, 3))
     eq(type(library.Field), "table")
+    -- Rust accepts every galaxy and every shared setting except LuaJIT's encoder library.
+    wanted.encoder = nil
+    local rust = rust_module(binary)
+    rust.setup({ rust = binary, settings = wanted })
+    eq(#rust.savers()["hubble-hd"].command, 2 + #settings - 1)
+    eq(rust.options.settings.only, table.concat(kinds, ","))
   end)
 end
 
