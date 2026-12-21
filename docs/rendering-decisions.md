@@ -293,21 +293,45 @@ python3 tests/terminal.py --rust --pane 128x36x8x16 --stats --seconds 1.55 --che
 
 **We can detect changes in attached apps. We can't tell which screen is falling behind.** A MacBook, iPad and iPhone can share one session. If the Mac owns the pane, Rex can use its dimensions while the phone is struggling or even looking at another window. Hubble paints once into a single terminal. A lower rate, a smaller image or a coarser palette changes the flight for all three.
 
-We checked the public API and local method schemas on Rex `1.1.0-snapshot.3518`, API revision 57, on 21 December 2026. This is a contract check. We didn't measure three screens at once.
+We checked the public API and local method schemas on Rex `1.1.0-snapshot.3518`, API revision 57, on 21 December 2026. We also tried competing size requests on a private server with CLI clients. We didn't measure three screens at once.
 
 | Question | What a Rex adapter can learn | Limit |
 | --- | --- | --- |
 | Which apps are attached? | [`client.list`](https://www.superlogical.com/rex/docs/reference/api#clientlist) with an explicit `session_id` and `kinds = { "app" }` returns app connections. [Session events](https://www.superlogical.com/rex/docs/reference/events#session-events) include `client_connected`, `client_disconnected` and `client_connection_changed` on loss or recovery. | An attachment doesn't prove the app is watching the block. A lost client can stay listed for 60 seconds. Both phones and tablets can report `ios`. A name, label or transport can't predict available bandwidth. |
 | Whose size won? | [Block ownership](https://www.superlogical.com/rex/docs/reference/api#sessionownblock) settles competing requests. `block_owner_changed` reports handoffs. [`terminal.size_changed`](https://www.superlogical.com/rex/docs/reference/events#terminal-events) gives the applied grid, cell dimensions and the client whose size was used. | A resize can come from the same viewer. An additional viewer may cause no resize at all. The saver sees one terminal size. |
+| What did the other clients request? | The installed `com.superlogical.terminal.size` method returns `desired` entries with client ID, columns, rows and request time, newest first. Join these to the app list by ID. | Only the applied grid includes cell pixel dimensions. Requested grids can be stale. They say nothing about display cadence or how quickly a device can decode a frame. |
 | Who is keeping up? | [`data.connect`](https://www.superlogical.com/rex/docs/reference/api#dataconnect) issues a ticket to open a block stream. Hubble times its own work, writes and shared-image waits. | None of those observations give per-viewer visibility, queue delay, dropped or presented frames, battery state or spare capacity. Even a successful stream request doesn't confirm a displayed frame. |
 
-The [screensaver manager](https://github.com/kevinswiber/screensaver.rex/blob/333dc456b2934e1b7d1c92de7ca3756861c901a9/lua/screensaver/pane.lua#L171-L203) already uses `client.list` to select sessions at idle time. It skips lost connections and deduplicates sessions. A future [Lua listener](https://www.superlogical.com/rex/docs/automate/lua-events) could subscribe within the target session, take an initial snapshot and refresh it after attachment changes and reconnects. Reconcile by connection ID and discard stale observations. Keep this in the Rex adapter and avoid querying the server every frame. The [block experiment](rendering.md#keeping-the-renderer-portable) showed that a live rate setting can reach a process.
+The [screensaver manager](https://github.com/kevinswiber/screensaver.rex/blob/333dc456b2934e1b7d1c92de7ca3756861c901a9/lua/screensaver/pane.lua#L171-L203) already uses `client.list` to select sessions at idle time. It skips lost connections and deduplicates sessions. A [Lua listener](https://www.superlogical.com/rex/docs/automate/lua-events) can refresh that information while the saver runs. Keep this in the Rex adapter and avoid querying the server every frame. The [block experiment](rendering.md#keeping-the-renderer-portable) showed that a live rate setting can reach a process.
 
 **What to do now.** Choose the [phone profile](rust-field.md#keep-both-choices-in-rex) for a shared flight when the phone needs it. Leave the Mac setting alone when someone merely attaches. `adaptive=1` can respond to sustained trouble producing frames. An [iPhone run](rex-profile.md#an-iphone-viewing-the-full-field) already showed how little a healthy sender clock can say about playback. Separate panes running separate savers can use different settings today.
 
 **What would change the decision.** Ask for a per-block signal from each visible viewer, such as a recent sustainable rate at the current image size or a sequence of presentation times and queue ages. A stable 30 Hz display and an ever-growing backlog at 30 Hz need different treatment. If the goal is to keep every visible screen current, cap the shared rate at the lowest sustained viewer budget, the user's cap or the host limit, whichever is lower. Drop only after sustained pressure, recover more slowly, age out stale hints and ignore background viewers. Missing feedback means unknown. Keep the camera on elapsed time. Independent rates or colors from one saver would need Rex to adapt delivery separately for each viewer while preserving the terminal's image and placement state.
 
 **Test before enabling it.** Keep the Mac as owner, join from a phone and a tablet, slow just one link and compare each screen's presented frame numbers with the sender. Background the slow viewer, reconnect it, then switch owners without changing link speed. Check that membership and size changes alone never cause a downgrade and that old limits expire. A sum of Tailscale traffic across clients can't answer this question.
+
+### Inspect one shared pane
+
+Run the [read-only diagnostic](../tests/rex_viewers.lua) from another terminal on the server host. Substitute the target session and block IDs. The first invocation takes one snapshot. The second watches for changes for a minute. Neither starts a saver, takes ownership or requests a resize.
+
+```fish
+set session_id 'SESSION_ID'
+set block_id 'BLOCK_ID'
+rex --autostart=false do -s "$session_id" -b "$block_id" tests/rex_viewers.lua
+rex --autostart=false do -s "$session_id" -b "$block_id" tests/rex_viewers.lua watch=1 --for 60s
+```
+
+Example with [simulated app records](../tests/viewers_spec.lua) for two iOS devices and a Mac.
+
+```text
+applied=144x42 owner=app requests=3 apps=3 lost=0 *macos=144x42 ios=48x36 ios=96x40
+```
+
+`*` marks the owner. `?` means no matching request. `requests` counts all clients with a stored size. `apps` counts attached apps excluding `lost`. `owner=other` means the owner didn't match a current app. A client can change between the two API calls. The script omits IDs and labels, combines events for 200 ms and prints only changes to the summary. It can miss brief changes and identical-looking replacements. Run a new snapshot for the latest requests. Keep this observer out of timing trials.
+
+**What the private server actually did.** Three CLI clients attached to one terminal, requested ownership in turn with `mode=request` and asked for 144 × 42, 96 × 40 and 48 × 36. The terminal kept the first size while reporting all three requests. When the owner left, the most recent waiting client got its 48 × 36. After all three left, the terminal still had that size and the request list was empty.
+
+In a second test, the owner requested 128 × 43. A non-owner asked for 64 × 30, then 52 × 38. A fresh query showed 52 × 38 while the applied size remained 128 × 43. There were only two `terminal.size_changed` events in the whole sequence, one for the initial owner and one when the new owner took over at 52 × 38. The listener saw the handoff. Both CLI clients were correctly excluded from `apps`. This is why an event-driven list needs an occasional fresh query when exact sizes matter.
 
 ## Which star samples can we skip?
 

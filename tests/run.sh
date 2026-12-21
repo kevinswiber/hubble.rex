@@ -3,7 +3,7 @@
 #
 #   tests/run.sh
 #
-# The module's tests run under every Lua that is installed: luajit, lua, and Rex's own, through
+# The module and viewer tests run under every installed Lua, including Rex's own through
 # `rex config check`, which loads a file without a server. Python checks trace and traffic counters.
 # The saver itself runs in a pty that plays the terminal, which needs luajit and python3.
 # Whatever is missing is skipped with a note.
@@ -23,17 +23,23 @@ have() {
 if have luajit; then
   luajit tests/module_spec.lua || failed=1
   luajit tests/render_spec.lua || failed=1
+  luajit tests/viewers_spec.lua || failed=1
 fi
-have lua && { lua tests/module_spec.lua || failed=1; }
+if have lua; then
+  lua tests/module_spec.lua || failed=1
+  lua tests/viewers_spec.lua || failed=1
+fi
 if have rex; then
   # `rex config check` prints a report of the config after the file's own output. Show it only
   # when the file failed.
-  if output=$(rex --autostart=false config check tests/module_spec.lua 2>&1); then
-    printf '%s\n' "$output" | grep '^PASS '
-  else
-    printf '%s\n' "$output" >&2
-    failed=1
-  fi
+  for spec in tests/module_spec.lua tests/viewers_spec.lua; do
+    if output=$(rex --autostart=false config check "$spec" 2>&1); then
+      printf '%s\n' "$output" | grep '^PASS ' || failed=1
+    else
+      printf '%s\n' "$output" >&2
+      failed=1
+    fi
+  done
 fi
 if have python3; then
   python3 tests/test_flight_profile.py || failed=1

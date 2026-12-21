@@ -92,7 +92,7 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 ## 9. Share a flight across devices · waiting for viewer feedback
 
-[One pane has one stream](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). The current Rex API can signal changes in session membership, connection state and ownership. We found no per-viewer playback measurements. Keep the setting explicit and the producer controller optional. Revisit if Rex exposes recent pressure or presentation times for each visible viewer. Test a slow non-owner, backgrounding, reconnects and owner changes before allowing one device to lower everyone's rate.
+[One pane has one stream](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). The [viewer diagnostic](rendering-decisions.md#inspect-one-shared-pane) can show attachments, ownership and each app's last requested grid. A non-owner can resize silently. We found no per-viewer playback measurements. Keep the setting explicit and the producer controller optional. Revisit if Rex exposes recent pressure or presentation times for each visible viewer. Test a slow non-owner, backgrounding, reconnects and owner changes before allowing one device to lower everyone's rate.
 
 ## 10. Reduce memory at the reference settings · measured locally
 

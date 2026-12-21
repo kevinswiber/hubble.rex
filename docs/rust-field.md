@@ -82,7 +82,7 @@ Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 --stats
 ```
 
-For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time.
+For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.
 
 ### Keep both choices in Rex
 
