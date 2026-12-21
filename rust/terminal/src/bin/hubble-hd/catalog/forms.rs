@@ -122,7 +122,7 @@ fn cluster(size: u32, rng: &mut Random) -> Raster<3> {
             sample(scaled([1., 0.9, 0.72], 0.8 * density), density, 0.)
         },
         |light, stars, _| {
-            stars.sprinkle(rng, (42000. * scale * scale) as u32, 1., |rng, x, y, _| {
+            stars.sprinkle(rng, (42000. * scale * scale) as u32, 1., |rng, x, y| {
                 let bright = 0.06 + 1.1 * rng.unit().powi(6);
                 let wide = if size > 300 {
                     0.6 + 0.5 * bright
@@ -170,7 +170,7 @@ fn dwarf(f: &Field, rng: &mut Random) -> Raster<3> {
         },
         |light, stars, births| {
             let (blue, red) = if young { (0.45, 0.58) } else { (0.06, 0.26) };
-            stars.sprinkle(rng, f.count(60000.), 1.5, |rng, x, y, _| {
+            stars.sprinkle(rng, f.count(60000.), 1.5, |rng, x, y| {
                 let bright = 0.07 + 0.9 * rng.unit().powi(6);
                 let kind = rng.unit();
                 let color = if kind < blue {
@@ -184,7 +184,7 @@ fn dwarf(f: &Field, rng: &mut Random) -> Raster<3> {
             });
             if young {
                 let count = integer(rng, 2, 6);
-                births.sprinkle(rng, count, births.mean * 5., |rng, x, y, _| {
+                births.sprinkle(rng, count, births.mean * 5., |rng, x, y| {
                     let wide = (1.5 + 5. * rng.unit()) * f.scale;
                     let bright = 0.4 + 0.4 * rng.unit();
                     light.nebula(rng, x, y, wide, bright, glow);
@@ -257,7 +257,7 @@ fn irregular(f: &Field, rng: &mut Random) -> Raster<3> {
         },
         |light, stars, births| {
             let count = integer(rng, 5, 12);
-            births.sprinkle(rng, count, births.mean * 5., |rng, x, y, _| {
+            births.sprinkle(rng, count, births.mean * 5., |rng, x, y| {
                 let radius = (6. + 26. * rng.unit().powi(2)) * f.scale;
                 let bright = 0.2 + 0.25 * rng.unit();
                 if radius > 3. {
@@ -277,12 +277,12 @@ fn irregular(f: &Field, rng: &mut Random) -> Raster<3> {
                     );
                 }
             });
-            births.sprinkle(rng, f.count(90.), births.mean * 4., |rng, x, y, _| {
+            births.sprinkle(rng, f.count(90.), births.mean * 4., |rng, x, y| {
                 let wide = (0.8 + 4. * rng.unit().powi(3)) * f.scale;
                 let bright = 0.3 + 0.6 * rng.unit();
                 light.nebula(rng, x, y, wide, bright, glow);
             });
-            stars.sprinkle(rng, f.count(600.), stars.mean * 4., |rng, x, y, _| {
+            stars.sprinkle(rng, f.count(600.), stars.mean * 4., |rng, x, y| {
                 let bright = 0.1 + 0.7 * rng.unit().powi(3);
                 let color = mix(cool[0], cool[1], rng.unit());
                 light.dab(
@@ -293,7 +293,7 @@ fn irregular(f: &Field, rng: &mut Random) -> Raster<3> {
                 );
             });
             if f.size > 300 {
-                stars.sprinkle(rng, f.count(170000.), stars.mean * 3., |rng, x, y, _| {
+                stars.sprinkle(rng, f.count(170000.), stars.mean * 3., |rng, x, y| {
                     let bright = 0.07 + 0.9 * rng.unit().powi(6);
                     let kind = rng.unit();
                     let color = if kind < 0.14 {

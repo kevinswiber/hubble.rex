@@ -173,7 +173,7 @@ pub(super) fn sombrero(f: &Field, rng: &mut Random) -> Raster<3> {
             sample(rgb, lit * (0.3 + 0.7 * through[1]), ball.powf(0.6))
         },
         |light, stars, balls| {
-            stars.sprinkle(rng, f.count(5000.), stars.mean * 5., |rng, x, y, _| {
+            stars.sprinkle(rng, f.count(5000.), stars.mean * 5., |rng, x, y| {
                 let bright = 0.05 + 0.5 * rng.unit().powi(5);
                 light.dab(x, y, 0.6, scaled([0.75, 0.88, 1.15], bright));
             });

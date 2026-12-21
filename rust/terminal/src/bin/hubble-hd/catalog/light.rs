@@ -175,19 +175,40 @@ impl Dust {
 
 /// Densities are sampled at the same pixel centers as the light. The mean
 /// includes the empty sky so a narrow arm can host many more knots.
-pub(super) struct Density {
+pub(super) struct Density<'a> {
     size: u32,
-    map: Vec<f32>,
+    map: Vec<u16>,
+    exact: &'a dyn Fn(usize, usize) -> f32,
     pub(super) mean: f32,
 }
 
-impl Density {
-    fn new(size: u32) -> Self {
+impl<'a> Density<'a> {
+    fn new(size: u32, exact: &'a dyn Fn(usize, usize) -> f32) -> Self {
         Self {
             size,
-            map: vec![0.; (size * size) as usize],
+            map: vec![0; (size * size) as usize],
+            exact,
             mean: 0.,
         }
+    }
+
+    // Nonnegative floats sort by their bits. Keep only the upper half
+    // for comparisons against the nonnegative random threshold. When
+    // the prefixes tie, sample the original pixel again at full precision.
+    // Rounding a close decision would move every star drawn after it.
+    fn prefix(value: f32) -> u16 {
+        if value > 0. {
+            (value.to_bits() >> 16) as u16
+        } else {
+            0
+        }
+    }
+
+    #[inline]
+    fn accepts(&self, x: usize, y: usize, threshold: f32) -> bool {
+        let here = self.map[y * self.size as usize + x];
+        let trial = Self::prefix(threshold);
+        here > trial || (here == trial && (self.exact)(x, y) > threshold)
     }
 
     pub(super) fn sprinkle(
@@ -195,7 +216,7 @@ impl Density {
         rng: &mut Random,
         mut count: u32,
         most: f32,
-        mut place: impl FnMut(&mut Random, f32, f32, f32),
+        mut place: impl FnMut(&mut Random, f32, f32),
     ) {
         if self.mean <= 0. {
             return;
@@ -204,9 +225,8 @@ impl Density {
         // Stop looking on the sparse outskirts after a bounded number of trials.
         for _ in 0..count * 60 {
             let (x, y) = (rng.unit() * side, rng.unit() * side);
-            let here = self.map[(y as u32 * self.size + x as u32) as usize];
-            if here > rng.unit() * most {
-                place(rng, x, y, here);
+            if self.accepts(x as usize, y as usize, rng.unit() * most) {
+                place(rng, x, y);
                 count -= 1;
                 if count == 0 {
                     break;
@@ -307,7 +327,7 @@ impl Light {
         counts: [f32; 3],
     ) {
         let [clouds, clusters, singles] = counts.map(|n| (n * scale * scale) as u32);
-        births.sprinkle(rng, clouds, births.mean * 4., |rng, x, y, _| {
+        births.sprinkle(rng, clouds, births.mean * 4., |rng, x, y| {
             let most = 0.8 + 6. * rng.unit().powi(4);
             for i in 0..1 + (rng.unit() * 6.) as u32 {
                 let wide = if i == 0 {
@@ -325,14 +345,14 @@ impl Light {
                 self.nebula(rng, x + away * c, y + away * s, wide * scale, bright, glow);
             }
         });
-        stars.sprinkle(rng, clusters, stars.mean * 4., |rng, x, y, _| {
+        stars.sprinkle(rng, clusters, stars.mean * 4., |rng, x, y| {
             let wide = (0.7 + 1.5 * rng.unit().powi(2)) * scale;
             let bright = 0.1 + 0.8 * rng.unit().powi(3);
             let color = mix(cool[0], cool[1], rng.unit());
             self.dab(x, y, wide, color.map(|v| v * bright));
         });
         if self.size > 300 {
-            stars.sprinkle(rng, singles, stars.mean * 3., |rng, x, y, _| {
+            stars.sprinkle(rng, singles, stars.mean * 3., |rng, x, y| {
                 let bright = 0.04 + 0.55 * rng.unit().powi(7);
                 let color = if rng.unit() < 0.1 {
                     [1.2, 0.75, 0.45]
@@ -346,7 +366,7 @@ impl Light {
 
     pub(super) fn swarm(&mut self, rng: &mut Random, scale: f32, balls: &Density, count: f32) {
         let n = (count * scale * scale) as u32;
-        balls.sprinkle(rng, n, balls.mean * 6., |rng, x, y, _| {
+        balls.sprinkle(rng, n, balls.mean * 6., |rng, x, y| {
             let bright = 0.1 + 0.45 * rng.unit().powi(3);
             self.dab(
                 x,
@@ -456,34 +476,39 @@ impl Light {
 
 pub(super) fn picture(
     size: u32,
-    mut paint: impl FnMut(f32, f32, f32) -> Sample,
+    paint: impl Fn(f32, f32, f32) -> Sample,
     scatter: impl FnOnce(&mut Light, &Density, &Density),
     glow: f32,
     lamp: Option<Lamp>,
 ) -> Raster<3> {
     let mut light = Light::new(size);
-    let mut first = Density::new(size);
-    let mut second = Density::new(size);
     let mut dust = lamp
         .filter(|lamp| lamp.strength > 0.)
         .map(|lamp| Dust::new(size, lamp));
     let step = 2. / size as f32;
+    // The paint function is deterministic and does not advance the RNG.
+    let sample_at = |i: usize, j: usize| {
+        let u = (i as f32 + 0.5) * step - 1.;
+        let v = (j as f32 + 0.5) * step - 1.;
+        let r = (u * u + v * v).sqrt();
+        (r < 1.).then(|| paint(u, v, r))
+    };
+    let stars_at = |x, y| sample_at(x, y).unwrap_or_default().stars;
+    let births_at = |x, y| sample_at(x, y).unwrap_or_default().births;
+    let mut first = Density::new(size, &stars_at);
+    let mut second = Density::new(size, &births_at);
     let (mut stars, mut births) = (0_f64, 0_f64);
     for j in 0..size as usize {
         let mut thick = dust.as_mut().map(Dust::next_row);
         let row = &mut light.pixels[j * size as usize..][..size as usize];
-        let v = (j as f32 + 0.5) * step - 1.;
         for (i, pixel) in row.iter_mut().enumerate() {
-            let u = (i as f32 + 0.5) * step - 1.;
-            let r = (u * u + v * v).sqrt();
-            if r >= 1. {
+            let Some(sample) = sample_at(i, j) else {
                 continue;
-            }
-            let sample = paint(u, v, r);
+            };
             let index = j * size as usize + i;
             *pixel = sample.rgb;
-            first.map[index] = sample.stars;
-            second.map[index] = sample.births;
+            first.map[index] = Density::prefix(sample.stars);
+            second.map[index] = Density::prefix(sample.births);
             stars += f64::from(sample.stars);
             births += f64::from(sample.births);
             if let Some(row) = &mut thick {
@@ -547,6 +572,50 @@ pub(crate) fn nova(size: u32) -> Raster<3> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_densities_resolve_close_calls_before_advancing_the_rng() {
+        let middle = f32::from_bits(0x3e80_4321);
+        let values = [
+            0.,
+            -0.,
+            f32::from_bits(1),
+            middle.next_down(),
+            middle,
+            middle.next_up(),
+            0.125,
+            1.,
+            4.,
+        ];
+        let at = |x: usize, y: usize| values[3 * y + x];
+        let mut map = Density::new(3, &at);
+        map.mean = values.iter().sum::<f32>() / 9.;
+        for (index, value) in values.into_iter().enumerate() {
+            map.map[index] = Density::prefix(value);
+            for threshold in values {
+                assert_eq!(
+                    map.accepts(index % 3, index / 3, threshold),
+                    value > threshold
+                );
+            }
+        }
+        // A single changed placement also changes later random draws.
+        let mut actual = Random(19);
+        let mut points = Vec::new();
+        map.sprinkle(&mut actual, 1000, 1., |rng, x, y| {
+            points.push((x, y, rng.unit()))
+        });
+        let mut reference = Random(19);
+        let mut expected = Vec::new();
+        while expected.len() < 1000 {
+            let (x, y) = (reference.unit() * 3., reference.unit() * 3.);
+            if at(x as usize, y as usize) > reference.unit() {
+                expected.push((x, y, reference.unit()));
+            }
+        }
+        assert_eq!(points, expected);
+        assert_eq!(actual.0, reference.0);
+    }
 
     #[test]
     fn lattice_wraps_across_negative_coordinates() {
