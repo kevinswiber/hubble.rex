@@ -1,6 +1,6 @@
 # rex-saver
 
-A small Rust library for sending retained images to a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). The example is a standalone saver for Rex. The same encoder can run behind [Hubble HD](../README.md).
+A small Rust library for sending retained images to a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). Despite the package name, it needs neither Rex nor LuaJIT. The encoder writes to any `std::io::Write`, including a byte buffer. [Dusk](examples/dusk.rs) adds an interactive terminal and works as a standalone command. [Hubble HD](../README.md) can use the same encoder through an optional LuaJIT bridge.
 
 ## Try Dusk
 
@@ -25,15 +25,15 @@ Dusk uses Crossterm for the alternate screen, raw input, resize and mouse events
 
 ## Use it from another Rust saver
 
-This crate is local and unpublished. If the two checkouts are siblings, use this path dependency.
+This crate is local and unpublished. If the two checkouts are siblings, the consuming project can [choose its own import name](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#renaming-dependencies-in-cargotoml) in `Cargo.toml`. The example uses `kitty_graphics`. Keeping the package name preserves the library filenames used by existing LuaJIT installations.
 
 ```toml
 [dependencies]
-rex-saver = { path = "../hubble.rex/rust" }
+kitty-graphics = { package = "rex-saver", path = "../hubble.rex/rust" }
 ```
 
 ```rust
-use rex_saver::Encoder;
+use kitty_graphics::Encoder;
 use std::io::{self, Write};
 
 fn draw(out: &mut impl Write, rgb: &[u8]) -> io::Result<()> {

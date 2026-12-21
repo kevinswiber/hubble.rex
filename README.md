@@ -240,8 +240,8 @@ stylua --check . && luacheck .
 | `savers/hubble.lua` | The saver in characters, for screensaver.rex |
 | `lua/hubble/init.lua` | The module that tells screensaver.rex about both |
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
-| `rust/` | Optional Kitty graphics library, LuaJIT bridge and standalone Dusk example |
-| `docs/rendering.md` | [Performance comparisons and notes on Rex and Zellij](docs/rendering.md) |
+| `rust/` | [Reusable Kitty graphics encoder, optional LuaJIT bridge and standalone Dusk example](rust/README.md) |
+| `docs/rendering.md` | [Performance comparisons](docs/rendering.md) and [ideas for adapting to load and battery power](docs/rendering.md#can-a-saver-adjust-while-it-runs) |
 | `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |
 
 ## License

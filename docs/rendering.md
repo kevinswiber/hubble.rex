@@ -112,6 +112,28 @@ A small crop command can turn into a big transfer farther along. Zellij at `ffc5
 
 The existing [command interface](https://github.com/kevinswiber/screensaver.rex#any-terminal-program) is enough for Rust. On a temporary local Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45` and its watcher off, Hubble with the Rust library and Dusk each opened a floating pane, entered the alternate screen, exited on a key and returned focus. This checked manual launch and dismissal. No app was attached. Remote idle selection [prefers Lua savers](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts) because a command needs to exist where it runs.
 
+### Keeping the renderer portable
+
+The [Rust encoder](../rust/README.md#use-it-from-another-rust-saver) needs only a writer. Displaying its output requires a terminal that understands Kitty graphics. A separate Cargo project used it to write an upload, placement and deletion to a byte buffer. Dusk also ran in a plain pseudo-terminal with no Rex environment. That checked the output and key handling. It didn't test how another terminal displays the images.
+
+For a standalone Rust Hubble, keep the command interface. Lua would pass settings at launch. Rust would own the clock, scene and terminal. A future Rex block could send changes to the same running saver. Keep Rex's lifecycle and messages outside the encoder.
+
+The [Rex 1.1 preview](https://www.superlogical.com/rex/changelog?platform=server) offers a terminal UI for block plugins. On the same Rex snapshot, a test block received a resize event and a Lua `rex.block.call` changed its requested rate from 60 to 24. Rex rejected zero against the block's schema. This tested a live setting only. The block didn't render frames.
+
+## Can a saver adjust while it runs?
+
+Hubble skips missed ticks today. It reads `fps`, `scale`, `detail` and `mbps` at launch. Automatic quality and power changes are proposals.
+
+| Signal on the rendering host | First adjustment to try |
+| --- | --- |
+| Painting or encoding repeatedly runs late | Paint fewer samples on the next sheet replacement. Keep the crop grid and camera clock steady to avoid bringing back [half-scale jitter](#how-half-scale-affects-motion). |
+| Writes repeatedly block | Send fresh images less often and pace their bytes. Keep moving the images already on screen. A slow write alone can't identify a slow network. |
+| The host switches to battery or enables an energy saver | Offer a lower frame cap and less frequent repaints to reduce wakeups and CPU work. Measure power use before claiming savings. |
+
+Keep adjustment optional. Measure painting, encoding and blocked writes separately, excluding deliberate waits. Step down after sustained pressure and recover more slowly, within the user's limits. Plugging back in should lift only the battery cap. A slow writer may still need pacing. A remote viewer's battery state and actual display rate would require feedback from that viewer.
+
+On macOS, read the source at startup and again on an [IOKit notification](https://developer.apple.com/documentation/iokit/1523868-iopsnotificationcreaterunloopsou). A local probe read the current source with `IOPSGetProvidingPowerSourceType`. Switching power sources was untested. [Low Power Mode](https://developer.apple.com/documentation/xcode/responding-to-power-notifications) is a separate signal. Windows exposes [AC and battery saver status](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status). Linux hosts with UPower expose [`OnBattery`](https://upower.freedesktop.org/docs/UPower.html). If a signal is unavailable, leave the user's settings alone.
+
 ## Repeat the measurements
 
 For crop counts, run `luajit tests/render_spec.lua --stats`. To include the earlier version on this branch, pass the path to its script.
