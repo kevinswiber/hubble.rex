@@ -8,7 +8,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -33,6 +33,7 @@ class Helper:
     started: str
     apps: frozenset
     endpoint: str = ""
+    log_path: str = field(default="", compare=False)
 
 
 def helper():
@@ -51,14 +52,33 @@ def helper():
     apps = frozenset(c["client_id"] for c in clients.get("clients") or []
                      if c.get("connection_state") == "connected" and (c.get("info") or {}).get("kind") == "app"
                      and (c.get("principal") or {}).get("transport") == "tailscale")
-    return Helper(status["instance_id"], pid, started, apps, status.get("endpoint") or "")
+    return Helper(status["instance_id"], pid, started, apps, status.get("endpoint") or "", status.get("log_path") or "")
 
 
-def server_log(endpoint, limit):
-    # Local only. Never write a log or include identifiers in a report.
-    if not endpoint.startswith("unix://"):
+def log_tail(log, limit):
+    with log.open("rb") as stream:
+        length = stream.seek(0, os.SEEK_END)
+        offset = max(0, length - limit * 1024)
+        stream.seek(offset)
+        tail = stream.read(length - offset)
+    if offset:
+        tail = tail.partition(b"\n")[2]  # skip a possibly partial line
+    return tail.decode(errors="replace").splitlines()[-limit:]
+
+
+def server_log(target, limit):
+    # The detached log command can fail inside a Rex pane even when the
+    # local server identifies its own log. Never persist records or print
+    # identifiers. Only use the known local server for the fallback.
+    log = Path(target.log_path)
+    try:
+        if log.is_absolute() and log.suffix == ".log" and not log.is_symlink() and log.is_file():
+            return log_tail(log, limit)
+    except OSError:
+        pass
+    if not target.endpoint.startswith("unix://"):
         raise ValueError("missing local server address")
-    return read(*REX, "-S", endpoint, "server", "logs", "--lines", str(limit)).splitlines()
+    return read(*REX, "-S", target.endpoint, "server", "logs", "--lines", str(limit)).splitlines()
 
 
 def request(line, method):
@@ -103,7 +123,7 @@ def stream_counts(start, lines):
 
 def stream_start(target):
     try:
-        lines = server_log(target.endpoint, 64)
+        lines = server_log(target, 64)
         return lines[marker(lines)]
     except (OSError, subprocess.SubprocessError, ValueError):
         # The helper counters are independent of the detached server log.
@@ -111,13 +131,17 @@ def stream_start(target):
 
 
 def stream_report(target, start):
-    if start is not None:
+    if start is None:
+        reason = "start record unavailable"
+    else:
         try:
-            total, most = stream_counts(start, server_log(target.endpoint, 4096))
+            total, most = stream_counts(start, server_log(target, 4096))
             return f"Tailscale data_connects={total} max_per_node_block={most}", total == 0
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
-    return "Tailscale data_connects=unknown (Rex log unavailable or incomplete)", False
+        except (OSError, subprocess.SubprocessError):
+            reason = "end log unavailable"
+        except ValueError:
+            reason = "incomplete or unrecognized log window"
+    return f"Tailscale data_connects=unknown ({reason})", False
 
 
 def counters(text, pid):

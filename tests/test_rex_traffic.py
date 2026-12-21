@@ -3,6 +3,7 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -35,7 +36,9 @@ class Traffic(unittest.TestCase):
         target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket")
         first = "INFO  control request complete listener=unix request_id=1 netapi_method=client.list rpc_status=200"
         error = subprocess.CalledProcessError(1, ["rex", "server", "logs", "--lines", "64"])
-        for logs in ([error], [first, error], [first, "rotated"]):
+        for logs, reason in (([error], "start record unavailable"),
+                             ([first, error], "end log unavailable"),
+                             ([first, "rotated"], "incomplete or unrecognized log window")):
             output = io.StringIO()
             with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", ["meter", "--observe", "--check"]), \
                     patch.object(sys, "stdout", output), patch.object(meter, "samples") as samples, \
@@ -43,9 +46,38 @@ class Traffic(unittest.TestCase):
                 samples.return_value.__enter__.return_value.side_effect = [(1, 0, 1), (2, 0, 5)]
                 meter.main()
                 self.assertEqual(read.call_args_list[0].args[-6:], ("-S", target.endpoint, "server", "logs", "--lines", "64"))
-            self.assertIn("data_connects=unknown", output.getvalue())
+            self.assertIn(f"data_connects=unknown ({reason})", output.getvalue())
             self.assertIn("bytes_out=4", output.getvalue())
             self.assertNotIn("private", output.getvalue())
+
+    def test_local_status_log_survives_unavailable_log_command_but_rejects_rotation(self):
+        header = "INFO  control request complete rpc_status=200 request_id="
+        client = " listener=unix netapi_method=client.list\n"
+        with tempfile.TemporaryDirectory() as directory, patch.object(meter, "read") as read:
+            path = meter.Path(directory) / "server.log"
+            target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", str(path))
+            path.write_text("x" * 80_000 + "\n" + header + "1" + client)
+            start = meter.stream_start(target)
+            with path.open("a") as stream:
+                stream.write(header + "2 listener=tailscale netapi_method=data.connect node=phone block_id=a\n")
+                stream.write(header + "3" + client)
+            self.assertEqual(meter.stream_report(target, start), ("Tailscale data_connects=1 max_per_node_block=1", False))
+            path.write_text(header + "4" + client)
+            self.assertIn("unknown", meter.stream_report(target, start)[0])
+            read.assert_not_called()
+
+    def test_unreadable_log_falls_back_only_to_the_local_server(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(meter, "read", return_value="local\n") as read:
+            path = meter.Path(directory) / "status.log"
+            path.touch()
+            local = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", str(path))
+            with patch.object(meter, "log_tail", side_effect=PermissionError("private")):
+                self.assertEqual(meter.server_log(local, 64), ["local"])
+            read.assert_called_once_with(*meter.REX, "-S", local.endpoint, "server", "logs", "--lines", "64")
+            remote = meter.Helper("server", 42, "now", frozenset(), "tcp://remote", "relative.log")
+            with self.assertRaises(ValueError):
+                meter.server_log(remote, 64)
+            self.assertEqual(read.call_count, 1)
 
     def test_observe_retains_resized_flight_as_anonymous_diagnostic_only(self):
         target = meter.Helper("server", 42, "now", frozenset({"private-client"}))
