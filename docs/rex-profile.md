@@ -493,7 +493,7 @@ Match the renderer's clock resolution when checking a long run. At 60 Hz it sche
 
 For reproducibility, the CSV's `build` values identify the renderer sources. Use `1ad116d` for `profile`, `2a35e0c` for `shared`, `8fde446` for `wait`, `c87e2f9` for `pass` and `95d5d2d` for `ordered`. Every row has fixed cadence. The `ordered` build accepts [adaptive mode](rendering-decisions.md#when-should-the-rate-change), with cumulative `rate_changes` and `skipped_ticks` in the trace. The reader accepts earlier traces lacking these columns.
 
-- **Time.** `elapsed_us` starts at the animation clock after the probes. Each row ends after presentation or an interrupted transfer. All other time columns are cumulative. The `_cpu_us` fields use thread clocks for painting, encoding and sending image data. `process_cpu_us` covers the saver process. Elapsed times include waits and can overlap.
+- **Time.** `elapsed_us` starts at the animation clock after the probes. On a completed batch it samples the clock just after the placement flush. The [additional timing fields](#split-a-sender-gap) use the same clock. The `_cpu_us` fields use thread clocks for painting, encoding and sending image data. `process_cpu_us` covers the saver process. Stage counters are cumulative. Elapsed times include waits and can overlap.
 - **Camera.** `pose_us` records the simulation time of the latest Filtered composite. It stays constant until the next image is placed and is zero for other modes. The reader reports the first, smallest and largest steps in simulation milliseconds for new composites within the selected interval. Empty step fields mean fewer than two such images. Older traces lack this column. Compare these steps with the elapsed intervals between completed batches and, separately, with changes at the window.
 - **Attribution.** Painting and encoding are counted when the transfer starts. A delayed image can move one job across a time boundary. A discarded job may never reach these counters. Writing includes transfer flushes and input checks, excluding crop placement. Process CPU also includes initialization, scheduling, placements and any other work outside the three stages.
 - **Delivery.** `batches` counts completed updates. `skies` and `spirals` count newly placed samples of each layer. `upload_bytes` counts image commands including framing, even for partial transfers. This differs from the earlier [whole PTY byte rate](rendering-decisions.md#read-the-measurements). Newer traces record `shared_bytes` separately. Shared image preparation includes choosing a name, and writing includes publishing the raster. The reader reports decimal MB/s.
@@ -504,4 +504,32 @@ To validate the counters against an independent reader, use a short pseudo-termi
 ```fish
 python3 tests/terminal.py --rust --check-trace --check-motion --seconds 2 --pane 128x36x8x16 mode=filtered scale=0.375 format=png
 python3 tests/terminal.py --rust --check-trace --seconds 2 --pane 320x80x8x18 --read-mbps 16 mode=filtered scale=0.375 format=png
+```
+
+### Split a sender gap
+
+Use a build at `31dcaf2` or later. On the phone profile, a normal 30 Hz interval already takes 33⅓ ms. List gaps longer than 50 ms there. Use 25 ms for a fixed 60 Hz run. The columns describe the sender, so a viewer can still pause when there are no rows.
+
+```fish
+set trace (mktemp)
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=60 --trace 2>$trace
+python3 tests/flight_profile.py $trace --gaps-above 50
+```
+
+`--gaps-above` selects consecutive completed batches strictly over the threshold in milliseconds. With `--window START END`, both completions must fall within the same selected window in seconds, including the start and excluding the end. `next_ms` can extend beyond that window. It is blank at the end of the trace. The ordinary summary still works on older CSVs.
+
+| Read in this order | Interpretation |
+| --- | --- |
+| `tick`, `end_ms`, `gap_ms` | The tick that completed the second batch, time since the animation clock started and interval between the two completions. |
+| `to_wake_ms` + `work_ms` | These add up to `gap_ms`. The first includes normal pacing, any intervening ticks and time before the closing tick started. The second runs from that wake through the batch flush. |
+| `expired_ticks`, `wake_offset_ms` | Whole deadlines the clock passed over between sends, then the closing wake's offset from its most recent nominal deadline. A tiny offset can follow several missed deadlines. |
+| `empty_ticks`, `skipped_ticks`, `shm_waits` | Ticks that ran without a batch. The latter two count intentional adaptive skips and waits for release of a shared image within those ticks. |
+| `write_ms`, `paint_cpu_ms` | Image transfer on the closing tick is part of `work_ms`. Worker CPU credited across the interval can overlap earlier work. Never add it to the elapsed split. |
+
+The raw CSV appends `scheduled_us`, `wake_us`, `expired_ticks` and `shm_waits`. The first two are timestamps. The counters are cumulative. A late wake can follow input handling, resizing, previous work or scheduling delay. The split alone cannot pick a cause.
+
+**Check with a known hold.** In the simulated terminal below, the reader waited 90 ms before releasing the second image. The longest gap lasted 116.638 ms. Five ticks waited for release and zero deadlines expired. The closing tick took 0.078 ms. By contrast, the [45-second field trial](rust-field.md#same-flight-with-smaller-maps) recorded two expired deadlines and no shared-image waits in its longest gap. Both had short closing ticks.
+
+```fish
+python3 tests/terminal.py --rust --check-trace --check-motion --pane 128x36x8x16 --seconds 1.55 --shm-reader delay scene=field seed=3 mode=filtered format=auto scale=0.375 fps=60
 ```
