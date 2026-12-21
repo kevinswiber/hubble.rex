@@ -4,6 +4,7 @@
 import argparse
 import csv
 import math
+import sys
 from pathlib import Path
 
 
@@ -13,6 +14,11 @@ def read_trace(source):
         current = {key: int(value) for key, value in row.items()}
         if current["ticks"] != len(rows) + 1:
             raise ValueError("missing or duplicate tick")
+        if "wake_us" in current:
+            if not current["scheduled_us"] <= current["wake_us"] <= current["elapsed_us"]:
+                raise ValueError(f"inconsistent clock at tick {current['ticks']}")
+            if rows and current["wake_us"] < rows[-1]["elapsed_us"]:
+                raise ValueError(f"wake precedes previous completion at tick {current['ticks']}")
         if rows:
             for key in current:
                 if key not in ("width", "height") and current[key] < rows[-1][key]:
@@ -21,6 +27,43 @@ def read_trace(source):
     if len(rows) < 2:
         raise ValueError("need at least two ticks")
     return rows
+
+
+GAP_COLUMNS = ("tick", "end_ms", "gap_ms", "to_wake_ms", "work_ms", "write_ms", "next_ms",
+               "wake_offset_ms", "expired_ticks", "empty_ticks", "skipped_ticks", "shm_waits",
+               "paint_cpu_ms")
+
+
+def batch_gaps(rows, above_ms, windows=None):
+    """Split completion intervals at the wake of the tick that closed each gap."""
+    if not math.isfinite(above_ms) or above_ms < 0:
+        raise ValueError("expected a finite, nonnegative gap threshold in ms")
+    if not {"wake_us", "scheduled_us", "expired_ticks", "shm_waits"} <= rows[0].keys():
+        raise ValueError("need a new --trace with wake_us to split sender gaps")
+    updates = [i for i, row in enumerate(rows) if row["batches"] > (rows[i-1]["batches"] if i else 0)]
+    for j, (a, b) in enumerate(zip(updates, updates[1:])):
+        first, last = rows[a], rows[b]
+        start, end = first["elapsed_us"], last["elapsed_us"]
+        if (end - start) / 1000 <= above_ms:
+            continue
+        if windows and not any(lo * 1e6 <= start and end < hi * 1e6 for lo, hi in windows):
+            continue
+        following = rows[updates[j+2]]["elapsed_us"] if j+2 < len(updates) else None
+        # Writes refer only to the closing tick. Worker CPU can overlap
+        # other ticks, so report it separately from the elapsed-time split.
+        yield dict(
+            tick=last["ticks"], end_ms=end / 1000, gap_ms=(end - start) / 1000,
+            to_wake_ms=(last["wake_us"] - start) / 1000,
+            work_ms=(end - last["wake_us"]) / 1000,
+            write_ms=(last["write_us"] - rows[b-1]["write_us"]) / 1000,
+            next_ms=(following - end) / 1000 if following is not None else None,
+            wake_offset_ms=(last["wake_us"] - last["scheduled_us"]) / 1000,
+            expired_ticks=last["expired_ticks"] - first["expired_ticks"],
+            empty_ticks=b - a - 1,
+            skipped_ticks=last["skipped_ticks"] - first["skipped_ticks"],
+            shm_waits=last["shm_waits"] - first["shm_waits"],
+            paint_cpu_ms=(last["paint_cpu_us"] - first["paint_cpu_us"]) / 1000,
+        )
 
 
 def poses(rows, start=0, end=math.inf):
@@ -115,12 +158,14 @@ def main():
                         help="also summarize ticks between these seconds (repeatable)")
     parser.add_argument("--check-poses", nargs=2, type=float, metavar=("FPS", "SPEED"),
                         help="check unpaced Filtered camera times and count multi-tick steps and sender gaps")
+    parser.add_argument("--gaps-above", type=float, metavar="MS",
+                        help="list sender gaps strictly over MS instead of the summary")
     args = parser.parse_args()
 
     def cell(name, value):
         if value is None:
             return ""
-        if args.check_poses:
+        if args.check_poses or args.gaps_above is not None:
             if isinstance(value, int):
                 return str(value)
             if name.endswith("_ms"):
@@ -130,11 +175,18 @@ def main():
     try:
         with args.trace.open(newline="") as f:
             rows = read_trace(f)
+        if any(not 0 <= start < end for start, end in args.window or []):
+            parser.error("expected 0 <= START < END")
         all_ticks = summarize(rows, check_poses=args.check_poses)
+        if args.gaps_above is not None:
+            gaps = list(batch_gaps(rows, args.gaps_above, args.window))
+            writer = csv.DictWriter(sys.stdout, GAP_COLUMNS, lineterminator="\n")
+            writer.writeheader()
+            for gap in gaps:
+                writer.writerow({key: cell(key, value) for key, value in gap.items()})
+            return
         print("interval," + ",".join(all_ticks))
         for start, end in [(0, math.inf)] + (args.window or []):
-            if not 0 <= start < end:
-                parser.error("expected 0 <= START < END")
             label = "recorded" if math.isinf(end) and not start else f"{start:g}-{end:g}s"
             values = all_ticks if label == "recorded" else summarize(rows, start, end, check_poses=args.check_poses)
             print(label + "," + ",".join(cell(k, v) for k, v in values.items()))

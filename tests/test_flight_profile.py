@@ -1,8 +1,9 @@
 """Regression checks for camera time and completion time in Hubble traces."""
 
+from io import StringIO
 import unittest
 
-from flight_profile import scheduled_ticks, summarize
+from flight_profile import batch_gaps, read_trace, scheduled_ticks, summarize
 
 
 def trace():
@@ -45,6 +46,37 @@ class CameraTime(unittest.TestCase):
         self.assertEqual(summarize(rows)["worst_ms"], 40)
         with self.assertRaisesRegex(ValueError, "pose_us"):
             summarize(rows, check_poses=(60, 1))
+
+
+class BatchGaps(unittest.TestCase):
+    def test_late_wake_and_long_transfer_have_different_splits(self):
+        rows = read_trace(StringIO(
+            "ticks,scheduled_us,wake_us,elapsed_us,batches,expired_ticks,skipped_ticks,shm_waits,write_us,paint_cpu_us\n"
+            "1,0,210,700,0,0,0,0,0,0\n"
+            "2,10000,10250,12000,1,0,0,0,500,2000\n"
+            "3,40000,41000,42000,2,2,0,0,620,4000\n"
+            "4,50000,50500,72000,3,2,0,0,20620,6000\n"
+            "5,70000,73000,73000,3,3,0,1,20620,6000\n"
+            "6,80000,80950,80950,3,3,1,1,20620,6000\n"
+            "7,90000,91000,93000,4,3,1,1,21220,9500\n"
+        ))
+        late, write, held = batch_gaps(rows, 0)
+        self.assertEqual((late["gap_ms"], late["to_wake_ms"], late["work_ms"]), (30, 29, 1))
+        self.assertEqual((late["expired_ticks"], late["wake_offset_ms"], late["write_ms"]), (2, 1, .12))
+        self.assertEqual((write["gap_ms"], write["work_ms"], write["write_ms"]), (30, 21.5, 20))
+        self.assertEqual((write["expired_ticks"], write["next_ms"]), (0, 21))
+        self.assertEqual((held["empty_ticks"], held["shm_waits"], held["skipped_ticks"]), (2, 1, 1))
+        self.assertEqual((held["paint_cpu_ms"], held["next_ms"]), (3.5, None))
+        self.assertEqual(list(batch_gaps(rows, 21)), [late, write])
+        self.assertEqual(list(batch_gaps(rows, 0, [(.012, .072)])), [late])
+        self.assertEqual(list(batch_gaps(rows, 30)), [])
+
+    def test_missing_or_inconsistent_clocks_cannot_explain_a_gap(self):
+        with self.assertRaisesRegex(ValueError, "wake_us"):
+            list(batch_gaps(trace(), 25))
+        for second in ("2,11,10,12", "2,20,21,20", "2,0,1,15"):
+            with self.subTest(second=second), self.assertRaisesRegex(ValueError, "clock|wake"):
+                read_trace(StringIO("ticks,scheduled_us,wake_us,elapsed_us\n1,0,1,2\n" + second))
 
 
 if __name__ == "__main__":

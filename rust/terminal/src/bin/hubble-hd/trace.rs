@@ -47,6 +47,11 @@ pub struct Stats {
     pub skipped_ticks: u64,
     /// Simulation time of the most recently placed Filtered composite.
     pub pose_us: u64,
+    // Only --trace records the start and nominal deadline of each tick.
+    scheduled_us: u64,
+    wake_us: u64,
+    expired_ticks: u64,
+    pub shm_waits: u64,
     pub paint: Duration,
     pub encode: Duration,
     pub write: Duration,
@@ -54,6 +59,12 @@ pub struct Stats {
     pub paint_cpu: Duration,
     pub encode_cpu: Duration,
     pub write_cpu: Duration,
+}
+
+// The first slot is zero. Use the unrounded period to count deadlines
+// passed over by the clock, independently of intentional adaptive skips.
+fn expired_ticks(tick: u64, slot: Duration, period: Duration) -> u64 {
+    (slot.as_nanos() / period.as_nanos()) as u64 + 1 - tick
 }
 
 /// Counters sampled at the end of a synchronized terminal update.
@@ -156,9 +167,7 @@ impl Summary {
 
     pub fn tick(&mut self, tick: u64, slot: Duration, period: Duration) {
         self.tick_start = self.start.elapsed();
-        // The first slot is zero. Count deadlines the clock passed over,
-        // including before the first send, separately from adaptive skips.
-        self.expired = (slot.as_nanos() / period.as_nanos()) as u64 + 1 - tick;
+        self.expired = expired_ticks(tick, slot, period);
     }
 
     pub fn sent(&mut self, tick: u64, resizes: u64, replacement: bool, write: Duration) {
@@ -192,6 +201,12 @@ impl Summary {
 }
 
 impl Stats {
+    pub fn trace_tick(&mut self, wake: Duration, slot: Duration, period: Duration) {
+        self.wake_us = wake.as_micros() as u64;
+        self.scheduled_us = slot.as_micros() as u64;
+        self.expired_ticks = expired_ticks(self.ticks, slot, period);
+    }
+
     pub fn report(&self, format: crate::config::Format, summary: &Summary, seed: u64) {
         let elapsed = summary.start.elapsed();
         let cpu = cpu_time(false).saturating_sub(summary.cpu_start);
@@ -302,14 +317,26 @@ impl Trace {
         let mut out = io::BufWriter::new(out);
         writeln!(
             out,
-            "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us"
+            concat!(
+                "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,",
+                "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
+                "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
+                "scheduled_us,wake_us,expired_ticks,shm_waits"
+            )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
             let [w, h] = screen.pixels;
             writeln!(
                 out,
-                "{},{w},{h},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                concat!(
+                    "{},{},{},{},{},{},{},{},{},{},",
+                    "{},{},{},{},{},{},{},",
+                    "{},{},{},{},{},{},",
+                    "{},{},{},{}"
+                ),
                 elapsed.as_micros(),
+                w,
+                h,
                 s.ticks,
                 s.batches,
                 s.skies,
@@ -329,7 +356,11 @@ impl Trace {
                 s.paint_arrivals,
                 s.rate_changes,
                 s.skipped_ticks,
-                s.pose_us
+                s.pose_us,
+                s.scheduled_us,
+                s.wake_us,
+                s.expired_ticks,
+                s.shm_waits
             )?;
         }
         out.flush()
@@ -487,7 +518,7 @@ mod tests {
         };
         assert_eq!(thread_cpu(false), Duration::ZERO);
         for i in 1..=LIMIT as u64 + 1 {
-            let stats = Stats {
+            let mut stats = Stats {
                 ticks: i,
                 batches: i / 2,
                 bytes: 7 * i,
@@ -496,17 +527,26 @@ mod tests {
                 pose_us: 100 * i,
                 ..Stats::default()
             };
-            trace.record(Duration::from_millis(i * 16), screen, stats);
+            let period = Duration::from_millis(10);
+            let slot = period * i as u32;
+            stats.trace_tick(slot + Duration::from_micros(500), slot, period);
+            trace.record(slot + Duration::from_millis(2), screen, stats);
         }
         let mut buf = Vec::new();
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
-        assert_eq!(rows.next().unwrap().split(',').count(), 23);
-        let row = rows.nth(1).unwrap().strip_suffix(",0,0,0,0,0,200").unwrap();
+        let header = rows.next().unwrap();
+        assert_eq!(header.split(',').count(), 27);
+        assert!(header.ends_with("pose_us,scheduled_us,wake_us,expired_ticks,shm_waits"));
+        let row = rows
+            .nth(1)
+            .unwrap()
+            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0")
+            .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
-        assert_eq!(data, "32000,640,384,2,1,0,0,0,14,0,6,0,0,2,0,0");
+        assert_eq!(data, "22000,640,384,2,1,0,0,0,14,0,6,0,0,2,0,0");
         assert_eq!(rows.count(), LIMIT - 2);
     }
 }

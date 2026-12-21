@@ -369,6 +369,9 @@ pub fn run(
         if let Some(timing) = &mut summary {
             timing.tick(stats.ticks, slot, clock.period());
         }
+        if config.trace {
+            stats.trace_tick(elapsed, slot, clock.period());
+        }
         if viewport != screen.pixels {
             viewport = screen.pixels;
             if let Some(rate) = &mut cadence {
@@ -382,8 +385,9 @@ pub fn run(
                 Ok(true) => waiting = None,
                 Ok(false) if elapsed < *deadline => {
                     missed_releases += 1;
+                    stats.shm_waits += 1;
                     if let Some(timing) = &mut summary {
-                        timing.shm_waits += 1;
+                        timing.shm_waits = stats.shm_waits;
                     }
                     if let Some(rate) = &mut cadence {
                         stats.rate_changes += u64::from(rate.observe(elapsed, None));

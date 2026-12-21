@@ -524,7 +524,7 @@ elif not options.timing_only:
         expected_counts.update(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
                                skies=skies, spirals=spirals, shared_bytes=reader.bytes if shared else 0)
         if trace:
-            from flight_profile import poses, read_trace, scheduled_ticks, summarize
+            from flight_profile import batch_gaps, poses, read_trace, scheduled_ticks, summarize
 
             with trace:
                 trace.seek(0)
@@ -536,6 +536,17 @@ elif not options.timing_only:
                     problems.append(f"trace {key}={counts[key]}, measured {expected_count}")
             if any(result[s + "_cpu_pct"] <= 0 for s in ("process", "paint", "encode", "write")):
                 problems.append("missing CPU samples")
+            if "wake_us" in counts:
+                period_ns = round(1e9 / fps)
+                for row in rows:
+                    slot = row["ticks"] - 1 + row["expired_ticks"]
+                    if row["scheduled_us"] != slot * period_ns // 1000:
+                        problems.append(f"incorrect deadline at tick {row['ticks']}")
+                        break
+                longest = max(batch_gaps(rows, 0), key=lambda gap: gap["gap_ms"], default=None)
+                if longest:
+                    print("longest sender gap {gap_ms:.3f} ms, {to_wake_ms:.3f} before wake, "
+                          "{work_ms:.3f} after, {expired_ticks} expired, {shm_waits} shared waits".format(**longest))
             if composite and not mbps:
                 try:
                     scheduled_ticks(poses(rows), fps, float(settings.get("speed", 1)))
