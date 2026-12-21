@@ -94,9 +94,13 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 [One pane has one stream](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). The current Rex API can signal changes in session membership, connection state and ownership. We found no per-viewer playback measurements. Keep the setting explicit and the producer controller optional. Revisit if Rex exposes recent pressure or presentation times for each visible viewer. Test a slow non-owner, backgrounding, reconnects and owner changes before allowing one device to lower everyone's rate.
 
+## 10. Reduce memory at the reference settings · measured locally
+
+[Compact star maps and a cheaper texture coordinate conversion](rendering-decisions.md#smaller-maps-with-the-same-stars) matched the checksums of all 180 reference poses in both orders. Mean offline peak memory fell 7.2%. In the [45-second terminal pair](rust-field.md#same-flight-with-smaller-maps) the peak fell from 90 to 86 MiB, CPU hardly changed and the second flight had more long gaps. Keep the memory change and the same camera, rate and visual defaults.
+
 ## Next comparison
 
-**Reduce the cost of the reference field first.** Hold detail 2, scale 0.375, 60 Hz, seed 3 and the camera path fixed. Check potential savings in temporary star maps and the repeated work to project each galaxy. Reject changes that alter the reference pixels. Measure the concurrent terminal peak separately from the [fixed poses](rust-field.md#reproduce-the-checks).
+**Separate a late wake from late painting.** The longest new gap skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. In the next timed pair, compare both orders on the same power source. Use the existing [sender traces](rex-profile.md#checking-the-new-camera-clock) to line up scheduled poses, actual ticks, painter CPU and write time around each gap. A single run in each build can't tell whether the new code changed the tail.
 
 **Measure the field in a visible Mac pane.** Compare detail 2, 0, 0, 2 in one pane with equal warm-ups and 45 seconds of the same seed, size, speed, transfer and rate. Confirm an unobstructed foreground viewer without a second viewer or idle saver. Record saver, Rex server and app CPU separately, saver peak memory, fresh updates and long/short window intervals. Discard an interrupted run as a timing comparison and record why. Keep remote traffic and app timing separate. The [offline detail sweep](rust-field.md#how-much-memory-can-detail-save) predicts less memory and preparation work. Check whether those savings survive in Rex and whether the change to small stars is acceptable.
 

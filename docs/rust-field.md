@@ -120,9 +120,25 @@ On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Ma
 
 The [run records](field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage. A separate [two-minute iPhone observation](rex-profile.md#an-iphone-viewing-the-full-field) illustrates how resizing can add updates without adding images.
 
-These two timed runs preceded the [memory changes](rendering-decisions.md#how-long-do-we-need-the-textures). The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. Its new 45-second peak in a terminal remains unmeasured.
+These two timed runs preceded the [memory changes](rendering-decisions.md#how-long-do-we-need-the-textures). The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. The [follow-up](#same-flight-with-smaller-maps) uses a fresh control with those changes already in place.
 
 Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the small commands that refer to them are separate from traffic between the Rex server and an app. The [earlier Mac viewer measurements](rex-profile.md#original-luajit-and-rust-in-the-mac-app) covered the fixed pass. This test excludes the server, viewer and network. It cannot establish a CPU win over LuaJIT or rule out visible jitter.
+
+### Same flight with smaller maps
+
+**Keep detail 2.** A [smaller representation of the star maps](rendering-decisions.md#smaller-maps-with-the-same-stars) saves memory without changing the reference images. We repeated the 45-second field test on the same Mac on battery, control first, using the same pane dimensions and settings as above. Each process started fresh after its own 1.35-second check. The [terminal records](field-terminal.csv) include both checks.
+
+| Local pseudo-terminal | Previous schedule and dust changes already in place (`8c7efc3`) | New sampler and star maps (`322a6a4`) |
+| --- | ---: | ---: |
+| Peak resident memory | 90 MiB | 86 MiB |
+| Saver CPU as a share of one core | 48.37% | 48.01% |
+| Fresh images | 2,696 | 2,694 |
+| Fresh images/s after startup | 59.98 | 59.93 |
+| Reader p95 gap | 17.7 ms | 17.9 ms |
+| Sender gaps above 25 ms | 3 | 12 |
+| Longest sender gap | 29.644 ms | 56.500 ms |
+
+The new run used less memory. CPU was close and the worst gaps grew. The [gap counters](rex-profile.md#reading-the-gap-timings) put the 56.500 ms interval at 41.676 s. Two scheduled deadlines expired between sends. There were no intervening empty ticks, resizes or shared-image waits in that interval. Its closing tick took 3.181 ms including a 0.134 ms write. The next interval was 10.269 ms. A slow final write doesn't explain the hold. These counters can't identify what delayed the tick. This single pair gives no basis to promise smoother playback or to attribute the extra holds to the changes. No Rex app or network took part.
 
 ### How much memory can detail save?
 

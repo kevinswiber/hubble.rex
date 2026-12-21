@@ -397,7 +397,36 @@ Two changes reduced the offline peak without lowering detail. Each [resource tri
 
 **Use wall time for preparation.** A detailed portrait can start to appear six camera seconds before entry. The original worker could start ten camera seconds before that. At speed 0.05 the portrait could sit unused for nearly 200 real seconds. The revised schedule allows six real seconds for preparation, one per slot and a spare tick at 1 Hz. Cap the total lead at the original 16 camera seconds for fast flights. At normal speed two requests that used to start at 14.25 seconds now start at 18.25, after the first group has left. The visible blend still follows the camera. A busy worker can miss the preferred start and leave the preview visible longer.
 
-The two changes together cut this peak by **14.3%** at detail 2. All three tiers prepared the same eight portraits before and after. All 540 RGB checksums matched at corresponding detail and time. All 15 saved stills also matched byte for byte. The small CPU differences are inconclusive. This experiment covers a seeded offline flight. In the [earlier terminal test](rust-field.md#what-the-port-costs) the worker ran concurrently, so the 119 MiB terminal peak needs its own follow-up.
+The two changes together cut this peak by **14.3%** at detail 2. All three tiers prepared the same eight portraits before and after. All 540 RGB checksums matched at corresponding detail and time. All 15 saved stills also matched byte for byte. The small CPU differences are inconclusive. This experiment covers a seeded offline flight. The [terminal follow-up](rust-field.md#same-flight-with-smaller-maps) measures peak memory while the worker runs concurrently.
+
+## Smaller maps with the same stars
+
+**Keep the reference picture and spend less memory deciding where stars go.** At detail 2 a portrait starts with 27 MiB of linear RGB. The [painter](../rust/terminal/src/bin/hubble-hd/catalog/light.rs) also used two 1536 × 1536 maps of 32-bit densities to decide whether to place a star or a bright cloud at a random point. Rounding a single acceptance decision differently consumes a different sequence of random numbers. All later stars could move.
+
+Keep the means at their original precision. For each pixel, store only the upper 16 bits of the nonnegative density. If the high bits differ from those of the random threshold, their order gives the exact comparison. If they match, evaluate the same pixel again at full precision with no random draws. This halves the map payload from 18 to 9 MiB. The technique depends on a deterministic painter and a nonnegative threshold. The two maps are freed before the diffusion pass, so the process peak can change by less than 9 MiB.
+
+Separately, the [sampler](../rust/terminal/src/bin/hubble-hd/raster.rs) uses a single conversion to split a coordinate into a pixel index and an eight-bit weight. Scaling by 256 moves the binary point without changing which side of a weight boundary a sample falls on. The edge tests include adjacent representable floats around every weight.
+
+### What changed in the profile?
+
+We ran the [fixed poses](rust-field.md#reproduce-the-checks) in fresh release processes on an M4 Max on battery with macOS 27.2.1 and Rust 1.100.0. Each [row](field-efficiency.csv) includes 180 poses at 759 × 444, seed 3, detail 2 and eight portraits. The last two runs repeat the combined changes and the control in reverse order. The executable hashes matched the corresponding first runs.
+
+| Run in order | Difference | Peak RSS | Portrait CPU | Four layers per pose |
+| --- | --- | ---: | ---: | ---: |
+| `control` | `8c7efc3` | 90.03 MiB | 2.132 s | 3.860 ms |
+| `axes` | Sampler alone | 89.42 MiB | 2.124 s | 3.697 ms |
+| `halves` | Sampler and smaller maps, `322a6a4` | 82.39 MiB | 2.155 s | 3.729 ms |
+| `inline` | Force the bilinear sample inline | 85.25 MiB | 2.143 s | 4.247 ms |
+| `four` | Also inline the level blend and load four pixels directly | 83.23 MiB | 2.155 s | 3.740 ms |
+| `rows` | Sort distant galaxies and skip offscreen rows | 77.66 MiB | 2.143 s | 3.695 ms |
+| `final` | Repeat `halves` | 83.59 MiB | 2.195 s | 3.829 ms |
+| `control2` | Repeat `control` | 88.84 MiB | 2.153 s | 3.854 ms |
+
+The two control peaks averaged **89.44 MiB**. The two combined peaks averaged **82.99 MiB**, down 7.2%. Mean drawing CPU fell 2.0%, from 3.857 to 3.779 ms. The reduction ranged from 0.7% to 3.4% across the two pairs. Preparing all eight portraits cost an extra 33 ms on average. In the [concurrent terminal runs](rust-field.md#same-flight-with-smaller-maps) the peak fell 4 MiB and CPU barely changed. Treat this as a memory saving.
+
+All eight runs matched the `final2` [camera times, job counts and RGB checksums](field-poses.csv). A separate byte comparison of the original and compact painters covered all 17 kinds at size 96 with seed 3 and relief 1, and at size 320 with seed 391 and relief 0.7. All 5,692,416 RGB bytes matched.
+
+**Three variants left out.** Rows marked with `+` in the data are experiments on top of `322a6a4`. Forcing inlining in just the sampler slowed the four layers by 13.9% relative to `halves`. The compiler moved the call boundary into the level blend. Forcing both and writing out the channel loops removed the calls but gave no saving. Sorting each population by height at birth and searching the visible range saved just 0.034 ms per pose. Its low peak in one process doesn't establish a saving in portrait storage. We kept the simpler traversal.
 
 ## What to record next
 
