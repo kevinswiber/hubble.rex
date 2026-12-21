@@ -20,95 +20,34 @@ const RED: Color = [1.25, 0.5, 0.3];
 const DEEP: [Color; 9] = [WHITE, GOLD, GOLD, ORANGE, ORANGE, RED, RED, BLUE, BLUE];
 const MIDDLE: [Color; 9] = [WHITE, WHITE, WHITE, GOLD, GOLD, ORANGE, RED, BLUE, BLUE];
 
-pub(super) struct Sky {
-    small: Vec<Mipmaps>,
-    pub ball: Mipmaps,
-    pub nova: Mipmaps,
-    pub veil: Vec<Raster<4>>,
-    seed: u64,
+/// Positions at birth stay normalized. Cache the traits for four doublings,
+/// never a screen projection, so fractional motion survives a resize.
+struct Speck {
+    pose: Pose,
+    kind: Kind,
+    color: Color,
+    brightness: f32,
 }
 
-impl Sky {
-    pub fn new(seed: u64, opt: &FieldOptions) -> Self {
-        // Also supplies a fallback for a close encounter after a skipped
-        // interval, even with both distant galaxies and companions off.
-        let small = catalog::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, k)| Mipmaps::new(k.paint(stream(seed, i as u64), 96, opt.relief)))
-            .collect();
-        let count = if opt.gas > 0. && opt.through > 0. {
-            3
-        } else {
-            0
-        };
-        Self {
-            seed,
-            small,
-            ball: Mipmaps::new(catalog::light::ball(128)),
-            nova: Mipmaps::new(catalog::light::nova(128)),
-            veil: (0..count)
-                .map(|i| galaxy::veil(stream(seed ^ 0x917e, i), 192))
-                .collect(),
-        }
-    }
+struct Cohort {
+    id: i64,
+    members: Vec<Speck>,
+}
 
-    pub fn preview(&self, kind: Kind) -> &Mipmaps {
-        &self.small[kind as usize]
-    }
-
-    pub fn draw(&self, view: &mut Raster<3>, course: &Course, at: f64, opt: &FieldOptions) {
-        if opt.crowd > 0. {
-            self.specks(view, course, at, opt.crowd, true);
-            self.specks(view, course, at, opt.crowd, false);
-        }
-    }
-
-    fn specks(&self, view: &mut Raster<3>, course: &Course, at: f64, crowd: f32, deep: bool) {
-        let [w, h] = view.size.map(|n| n as f32);
-        let (period, amount, colors, seed) = if deep {
-            (DEEP_SECONDS, 5760., DEEP, self.seed ^ 0x65f1)
-        } else {
-            (11., 326., MIDDLE, self.seed ^ 0x25ab)
-        };
-        let count = (amount * crowd * std::f32::consts::LN_2).round() as u32;
-        // Stagger births every half doubling. Choose the same relative
-        // positions and angular sizes when the terminal is resized.
-        let latest = (at * 2. / period).floor() as i64;
-        for id in latest - 7..=latest {
-            let born = id as f64 * period * 0.5;
-            let age = ((at - born) / period) as f32;
-            let fade = smooth(0., if deep { 0.7 } else { 1.2 }, age) * (1. - smooth(3.4, 4., age));
-            if fade == 0. {
-                continue;
-            }
-            let motion = course.layer(born, at, period);
-            let mut rng = Random(stream(seed, id as u64));
-            let scale = motion.zoom * h / if deep { 1184. } else { 1058. };
-            for _ in 0..count {
-                let [x, y] = motion.project([rng.unit(), rng.unit()], view.size);
+impl Cohort {
+    fn new(id: i64, seed: u64, count: u32, deep: bool) -> Self {
+        let colors = if deep { DEEP } else { MIDDLE };
+        let mut rng = Random(stream(seed, id as u64));
+        let members = (0..count)
+            .map(|_| {
+                let center = [rng.unit(), rng.unit()];
                 let mass = rng.unit();
-                // Derive each galaxy's traits from its own draw. Culling
-                // one at the edge must never move any other one.
-                let traits = rng.0;
-                let max_size = if deep { 20. } else { 34. } * scale + 6.;
-                if x < -max_size || y < -max_size || x >= w + max_size || y >= h + max_size {
-                    continue;
-                }
-                let radius = scale
-                    * if deep {
-                        (0.52 / (mass + 0.0015).powf(0.64)).min(20.)
-                    } else {
-                        (2.2 / (mass + 0.008).powf(0.62)).min(34.)
-                    };
-                if x < -radius - 5.
-                    || y < -radius - 5.
-                    || x > w + radius + 5.
-                    || y > h + radius + 5.
-                {
-                    continue;
-                }
-                let mut local = Random(stream(traits, 0x835));
+                let radius = if deep {
+                    (0.52 / (mass + 0.0015).powf(0.64)).min(20.)
+                } else {
+                    (2.2 / (mass + 0.008).powf(0.62)).min(34.)
+                };
+                let mut local = Random(stream(rng.0, 0x835));
                 let mut color = colors[(local.unit() * 9.) as usize];
                 let roll = local.unit();
                 let kind = if roll < 0.46 {
@@ -132,15 +71,120 @@ impl Sky {
                 } else {
                     0.25 + 0.75 * local.unit().sqrt()
                 };
-                let brightness = fade * (0.75 + 0.7 * local.unit());
+                let brightness = 0.75 + 0.7 * local.unit();
                 let pose = Pose {
-                    center: [x, y],
+                    center,
                     radius,
                     flat,
                     angle: PI * local.unit(),
                     spin: TAU * local.unit(),
                 };
-                self.small(view, pose, kind, color, brightness);
+                Speck {
+                    pose,
+                    kind,
+                    color,
+                    brightness,
+                }
+            })
+            .collect();
+        Self { id, members }
+    }
+}
+
+pub(super) struct Sky {
+    small: Vec<Mipmaps>,
+    cohorts: [[Option<Cohort>; 8]; 2],
+    pub ball: Mipmaps,
+    pub nova: Mipmaps,
+    pub veil: Vec<Raster<4>>,
+    seed: u64,
+}
+
+impl Sky {
+    pub fn new(seed: u64, opt: &FieldOptions) -> Self {
+        // Also supplies a fallback for a close encounter after a skipped
+        // interval, even with both distant galaxies and companions off.
+        let small = catalog::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, k)| Mipmaps::new(k.paint(stream(seed, i as u64), 96, opt.relief)))
+            .collect();
+        let count = if opt.gas > 0. && opt.through > 0. {
+            3
+        } else {
+            0
+        };
+        Self {
+            seed,
+            small,
+            cohorts: Default::default(),
+            ball: Mipmaps::new(catalog::light::ball(128)),
+            nova: Mipmaps::new(catalog::light::nova(128)),
+            veil: (0..count)
+                .map(|i| galaxy::veil(stream(seed ^ 0x917e, i), 192))
+                .collect(),
+        }
+    }
+
+    pub fn preview(&self, kind: Kind) -> &Mipmaps {
+        &self.small[kind as usize]
+    }
+
+    pub fn draw(&mut self, view: &mut Raster<3>, course: &Course, at: f64, opt: &FieldOptions) {
+        if opt.crowd > 0. {
+            self.specks(view, course, at, opt.crowd, true);
+            self.specks(view, course, at, opt.crowd, false);
+        }
+    }
+
+    fn specks(&mut self, view: &mut Raster<3>, course: &Course, at: f64, crowd: f32, deep: bool) {
+        let [w, h] = view.size.map(|n| n as f32);
+        let (period, amount, seed) = if deep {
+            (DEEP_SECONDS, 5760., self.seed ^ 0x65f1)
+        } else {
+            (11., 326., self.seed ^ 0x25ab)
+        };
+        let count = (amount * crowd * std::f32::consts::LN_2).round() as u32;
+        // Stagger births every half doubling. Choose the same relative
+        // positions and angular sizes when the terminal is resized.
+        let latest = (at * 2. / period).floor() as i64;
+        for id in latest - 7..=latest {
+            let born = id as f64 * period * 0.5;
+            let age = ((at - born) / period) as f32;
+            let fade = smooth(0., if deep { 0.7 } else { 1.2 }, age) * (1. - smooth(3.4, 4., age));
+            if fade == 0. {
+                continue;
+            }
+            let motion = course.layer(born, at, period);
+            let layer = usize::from(deep);
+            let index = id.rem_euclid(8) as usize;
+            let slot = &mut self.cohorts[layer][index];
+            if slot.as_ref().is_none_or(|c| c.id != id) {
+                *slot = Some(Cohort::new(id, seed, count, deep));
+            }
+            let scale = motion.zoom * h / if deep { 1184. } else { 1058. };
+            for galaxy in &self.cohorts[layer][index].as_ref().unwrap().members {
+                let [x, y] = motion.project(galaxy.pose.center, view.size);
+                let radius = scale * galaxy.pose.radius;
+                if x < -radius - 5.
+                    || y < -radius - 5.
+                    || x > w + radius + 5.
+                    || y > h + radius + 5.
+                {
+                    continue;
+                }
+                let pose = Pose {
+                    center: [x, y],
+                    radius,
+                    ..galaxy.pose
+                };
+                self.small(
+                    view,
+                    pose,
+                    galaxy.kind,
+                    galaxy.color,
+                    fade * galaxy.brightness,
+                );
             }
         }
     }
@@ -229,5 +273,40 @@ fn star(view: &mut Raster<3>, [cx, cy]: [f32; 2], reach: f32, color: Color, fade
                 *v = (f32::from(*v) * (1. - alpha) + alpha * light + 0.5) as u8;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reusing_slots_does_not_change_the_sky_after_resizing_or_skipping() {
+        let options = FieldOptions::default();
+        let mut course = Course::new(3, &options);
+        let mut sky = Sky::new(3, &options);
+        let mut render = |at: f64, size| {
+            course.advance(at, &options);
+            let mut view = Raster::new(size);
+            sky.draw(&mut view, &course, at, &options);
+            view.pixels
+        };
+        let _start = render(0., [118, 77]);
+        let _resized = render(37., [68, 115]);
+        let late = 86400.25;
+        let size = [139, 82];
+        let warm = render(late, size);
+        let population: usize = sky
+            .cohorts
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|c| c.members.len())
+            .sum();
+        assert_eq!(population, 8 * (3993 + 226));
+        sky.cohorts = Default::default();
+        let mut cold = Raster::new(size);
+        sky.draw(&mut cold, &course, late, &options);
+        assert!(warm == cold.pixels);
     }
 }

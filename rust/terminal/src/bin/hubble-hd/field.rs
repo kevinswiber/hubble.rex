@@ -49,13 +49,13 @@ impl Field {
         self.render(size, at)
     }
 
-    fn render(&self, size: Size, at: f64) -> Raster<3> {
+    fn render(&mut self, size: Size, at: f64) -> Raster<3> {
         let mut view = Raster::new(size);
         self.layers(&mut view, at, || {});
         view
     }
 
-    fn layers(&self, view: &mut Raster<3>, at: f64, mut mark: impl FnMut()) {
+    fn layers(&mut self, view: &mut Raster<3>, at: f64, mut mark: impl FnMut()) {
         self.sky.draw(view, &self.course, at, &self.options);
         mark();
         for g in self.journey.groups.iter().rev() {
