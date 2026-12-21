@@ -329,11 +329,11 @@ pub fn run(
     // One worker job at most. While a replacement arrives in bands, hold
     // just that replacement and keep projecting the two visible layers.
     while let Some((elapsed, screen)) = clock.tick_with_resize(|screen, left| {
-        // A fixed-rate shared frame is already being painted for this
+        // A fixed-rate composite is already being painted for this
         // deadline. Repaint that same pose at the new size while we still
         // have time. Consume the old result before submitting another job.
         // Late changes still go through the usual stale-frame check.
-        if config.format == Format::Shm
+        if on_grid
             && !config.adaptive
             && busy
             && first_pose.is_some()

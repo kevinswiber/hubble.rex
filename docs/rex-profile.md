@@ -10,6 +10,8 @@ The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex ser
 
 **Start this phone at 30 Hz and 0.25 scale.** On 21 December 2026 the viewer reported frequent pauses, a flash and a catch-up at the default rate. Lowering both the rate and the scale left a few short stalls. We initially recommended keeping 60 Hz because Hubble reported just one gap over 25 ms. The viewing report and the Rex log changed that recommendation.
 
+In [two later one-minute observations](rex-traffic.md#one-minute-on-an-iphone), `format=png8` looked smoother and cut outbound traffic by 70.9% compared with automatic shared RGB. It also used more saver CPU and lost color in bright galaxies. We [updated the palette](rex-traffic.md#keeping-color-in-bright-galaxies) and extended [early repaint](#can-we-avoid-a-held-pose-on-resize) to inline images after those observations.
+
 | [Rust field](rust-field.md), seed 3 | 60 Hz · 0.375 | 30 Hz · 0.25 |
 | --- | ---: | ---: |
 | Initial pane, pixels | 1219 × 2385 | 1219 × 2205 |
@@ -132,7 +134,7 @@ These checks show distinct patterns. They cannot identify the cause of the earli
 
 Yes, when the input event arrives early enough. A normal Filtered transfer has already sent the next pose to the painter. Previously Hubble waited for the next tick to discover that the resulting image had the old dimensions. It stretched the last visible image for that tick and started a replacement.
 
-For a fixed-rate shared transfer, the clock now reports the resize while waiting. Hubble can take the unpublished image, keep its requested pose and image ID, and ask the worker to paint for the new size. It waits for at most half the remaining interval or 5 ms, whichever is shorter. The old buffer never gets a shared memory name. Late changes and a busy painter still use the existing resize path. The clock handles input and time. The decision to repaint stays in Hubble.
+The clock now reports the resize while waiting for the next tick. For a fixed-rate Filtered transfer without a byte limit, Hubble can take the unpublished image, keep its requested pose and image ID, and ask the worker to paint for the new size. It waits for at most half the remaining interval or 5 ms, whichever is shorter. The old buffer never gets a shared memory name or goes to the terminal. Late changes and a busy painter still use the existing resize path. The clock handles input and time. The decision to repaint stays in Hubble.
 
 | Synthetic 30 Hz pane change | New images / batches | Longest fresh gap | Late gaps spanning a resize |
 | --- | ---: | ---: | ---: |
@@ -143,12 +145,15 @@ For a fixed-rate shared transfer, the clock now reports the resize while waiting
 
 Each short run used a 1219-pixel width and one resize after the first frame. Both heights came from phone reports. The order of changes on the actual phone is unknown. The reader checked the dimensions of a new image at the new size. A separate 40-tick trace passed the camera clock checks. The slow reader still produced a late gap. Early repaint can reduce resize holds without resolving other delivery delays. The counts depend on startup and the time of dismissal.
 
+These tests used shared RGB. In the [first PNG8 phone run](rex-traffic.md#one-minute-on-an-iphone), both new-image intervals above 50 ms spanned a resize. We extended early repaint to inline images after that run. A simulated 2205 → 2385 change with PNG8 at 0.25 placed 31 new images in 31 batches with a longest interval of 36.038 ms. Another run checked 41 trace ticks against terminal output. A resize during the upload exercised cancellation separately. These short checks cover Hubble's response. Phone presentation timing remains unknown.
+
 ```fish
 set test python3 tests/terminal.py --rust --check-motion
 set flight scene=field seed=3 fps=30
 $test --stats --seconds 1.45 --pane 53x53x23x45 --resize 53x49 $flight scale=0.1875
 $test --stats --seconds 1.52 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25
 $test --check-trace --seconds 1.52 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25
+$test --stats --seconds 1.55 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25 format=png8
 ```
 
 ## A remote iPad and a local viewer

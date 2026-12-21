@@ -96,7 +96,7 @@ rust/target/release/hubble-hd scene=pass mode=filtered format=shm fps=60 scale=0
 
 Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
-After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. Fixed-rate shared transfers can also [repaint a queued pose on resize](rex-profile.md#can-we-avoid-a-held-pose-on-resize). `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts raw pixels separately from image commands in `upload_bytes`.
+After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. Both shared and inline Filtered transfers can [repaint a queued pose on resize](rex-profile.md#can-we-avoid-a-held-pose-on-resize) when `adaptive=0` and `mbps=0`. `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts raw pixels separately from image commands in `upload_bytes`.
 
 ### Adapt to a slow machine or reader
 
