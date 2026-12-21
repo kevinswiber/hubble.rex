@@ -19,6 +19,34 @@ fn change(a: &Raster<3>, b: &Raster<3>) -> u64 {
 }
 
 #[test]
+fn start_portraits_on_wall_time_and_blend_on_camera_time() {
+    for (speed, horizon) in [(0.05, 6.3), (1., 12.), (4., 16.)] {
+        let mut field = Field::new(
+            3,
+            FieldOptions {
+                speed,
+                ..FieldOptions::default()
+            },
+        );
+        field.journey.advance(0., &field.options);
+        field.journey.groups.truncate(1);
+        field.journey.groups[0].entry = 24.;
+        let start = 24. - horizon;
+        assert!(field.request(start - 0.01).is_none());
+        let job = field.request(start).unwrap();
+        let image = || Mipmaps::new(Raster::new([8, 8]));
+        field.install(start + 0.1, job.seed, image());
+        let hero = &field.journey.groups[0].members[0];
+        assert_eq!(hero.portrait.as_ref().unwrap().since, 18.);
+
+        // A slower worker must still start the blend at zero opacity.
+        field.install(20., job.seed, image());
+        let hero = &field.journey.groups[0].members[0];
+        assert_eq!(hero.portrait.as_ref().unwrap().since, 20.);
+    }
+}
+
+#[test]
 fn the_first_frame_and_a_sparse_clock_always_have_hosts() {
     let mut field = Field::new(3, FieldOptions::default());
     advance(&mut field, 0.);

@@ -21,6 +21,9 @@ use crate::{
 };
 use std::thread::{self, JoinHandle};
 
+const PORTRAIT_LIMIT: usize = 5;
+const BLEND_BEFORE_ENTRY: f64 = 6.;
+
 pub struct Field {
     options: FieldOptions,
     course: Course,
@@ -109,7 +112,7 @@ impl Field {
             if let Some(hero) = g.members.iter_mut().find(|h| h.seed == seed) {
                 hero.portrait = Some(Portrait {
                     image,
-                    since: (g.entry - 6.).max(at),
+                    since: (g.entry - BLEND_BEFORE_ENTRY).max(at),
                 });
                 break;
             }
@@ -125,13 +128,19 @@ impl Field {
             .flat_map(|g| &g.members)
             .filter(|h| h.portrait.is_some())
             .count()
-            >= 5
+            >= PORTRAIT_LIMIT
         {
             return None;
         }
+        // Preparation costs wall time. Allow one second per slot and a
+        // spare tick at 1 Hz, then blend on the camera clock. Cap the
+        // horizon so fast flights never tie up slots more than 16 camera
+        // seconds before entry.
+        let budget = (PORTRAIT_LIMIT + 1) as f64 * self.options.speed;
+        let horizon = (BLEND_BEFORE_ENTRY + budget).min(16.);
         let hero = groups
             .iter()
-            .filter(|g| g.entry <= at + 16. && g.entry > at - 2.)
+            .filter(|g| g.entry <= at + horizon && g.entry > at - 2.)
             .flat_map(|g| &g.members)
             .find(|h| h.portrait.is_none())?;
         Some(Painting {
