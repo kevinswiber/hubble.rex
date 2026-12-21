@@ -116,7 +116,7 @@ The existing [command interface](https://github.com/kevinswiber/screensaver.rex#
 
 The [Rust encoder](../rust/README.md#use-it-from-another-rust-saver) needs only a writer. Displaying its output requires a terminal that understands Kitty graphics. A separate Cargo project used it to write an upload, placement and deletion to a byte buffer. Dusk also ran in a plain pseudo-terminal with no Rex environment. That checked the output and key handling. It didn't test how another terminal displays the images.
 
-For a standalone Rust Hubble, keep the command interface. Lua would pass settings at launch. Rust would own the clock, scene and terminal. A future Rex block could send changes to the same running saver. Keep Rex's lifecycle and messages outside the encoder.
+The [standalone Rust flight](rust-flight.md) uses the command interface. Lua passes settings at launch. Rust owns the clock, scene and terminal. [Dusk](../rust/terminal/examples/dusk.rs) shares the clock, input handling and encoder. A future Rex block could send changes to the same running saver without adding Rex messages to the renderer.
 
 The [Rex 1.1 preview](https://www.superlogical.com/rex/changelog?platform=server) offers a terminal UI for block plugins. On the same Rex snapshot, a test block received a resize event and a Lua `rex.block.call` changed its requested rate from 60 to 24. Rex rejected zero against the block's schema. This tested a live setting only. The block didn't render frames.
 

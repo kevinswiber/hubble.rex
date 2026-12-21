@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Run hubble-hd.lua in a pty that plays the terminal, and check what it sends.
+"""Run Hubble HD in a pty that plays the terminal, and check what it sends.
 
     python3 tests/terminal.py                      # eight seconds, then a key
     python3 tests/terminal.py --seconds 30 seed=7  # longer, with settings for the saver
     python3 tests/terminal.py --seconds 20 --read-mbps 16 --stats --check-motion --frame-edits fps=24 scale=0.5 detail=0 mbps=8
     python3 tests/terminal.py --no-graphics        # a terminal that can't show images
     python3 tests/terminal.py --seconds 60 --stats --pane 320x80x8x18 seed=3  # what it costs
+    python3 tests/terminal.py --rust --seconds 2 --pane 120x32x8x16 --check-motion mode=dense
+    python3 tests/terminal.py --rust --timing-only --pane 320x80x8x18 mode=filtered
 
 The pty answers the saver's questions as a terminal with the Kitty graphics protocol would. Every
 graphics command is then checked against a model of that terminal: an image is whole before it is
 placed, and a placement shows a part of its image that exists. The saver has to draw, end on a
 key with status 0, and leave the terminal as it found it. For macOS and Linux.
+Use --timing-only for a lower-overhead Rust measurement after the payload checks pass.
 """
 
 import argparse
@@ -34,11 +37,15 @@ LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument("--seconds", type=float, default=8, help="how long to let it draw before the key")
 parser.add_argument("--luajit", default="luajit", help="the LuaJIT to run it with")
+parser.add_argument("--rust", action="store_true", help="run the standalone Rust release build")
+parser.add_argument("--click", action="store_true", help="dismiss with a mouse click instead of q")
 parser.add_argument("--no-graphics", action="store_true", help="play a terminal that can't show images")
 parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WIDTHxCELL_HEIGHT, in cells and pixels")
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
+parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
 parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame, keeping cell size and aspect")
+parser.add_argument("--resize-in-flight", action="store_true", help="resize during the first Rust upload")
 parser.add_argument("--check-motion", action="store_true", help="require a moving crop and a replacement near image")
 parser.add_argument("--frame-edits", action="store_true", help="support and require a replacement using Kitty frame edits")
 parser.add_argument("settings", nargs="*", help="settings for the saver, such as seed=7")
@@ -51,6 +58,17 @@ if options.read_mbps is not None and not 1 <= options.read_mbps:
 trusted = float(settings.get("trust", 0)) > 0
 COLUMNS, ROWS, CELL_WIDTH, CELL_HEIGHT = (int(number) for number in options.pane.split("x"))
 script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hubble-hd.lua")
+if options.resize_in_flight and not (options.rust and options.resize):
+    parser.error("--resize-in-flight requires --rust and --resize")
+if options.timing_only:
+    if not options.rust or options.no_graphics or options.check_motion or options.resize:
+        parser.error("--timing-only requires --rust and cannot check motion, resize or missing graphics")
+    options.stats = True
+program = [options.luajit, script, *options.settings]
+if options.rust:
+    program = [os.path.join(os.path.dirname(script), "rust/target/release/hubble-hd"), *options.settings]
+    if options.stats:
+        program.append("--stats")
 
 resize = None
 if options.resize:
@@ -62,7 +80,7 @@ if options.resize:
 child, terminal = pty.fork()
 if child == 0:
     time.sleep(0.2)  # Until the size below is set.
-    os.execvp(options.luajit, [options.luajit, script, *options.settings])
+    os.execvp(program[0], program)
 size = struct.pack("HHHH", ROWS, COLUMNS, COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT)
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, size)
 
@@ -70,6 +88,8 @@ output, frames = bytearray(), []
 started, answered, key_at, closed_at = time.monotonic(), False, None, None
 next_read = started
 probe_start = 0
+received = 0
+measuring = started + 0.2  # Discount the child's sleep.
 while time.monotonic() - started < options.seconds + 6:
     if select.select([terminal], [], [], 0.02)[0]:
         if options.read_mbps and (answered or trusted):
@@ -81,13 +101,14 @@ while time.monotonic() - started < options.seconds + 6:
         if not data:
             closed_at = time.monotonic()
             break
+        received += len(data)
         if options.read_mbps and (answered or trusted):
             next_read = max(next_read, time.monotonic() - 0.01) + 8 * len(data) / (options.read_mbps * 1e6)
         # The end of a frame can come in two parts.
         frames += [time.monotonic()] * (bytes(output[1 - len(FRAME_END) :]) + data).count(FRAME_END)
         query = not trusted and not frames and b"\x1b[c" in bytes(output[-2:]) + data
         output += data
-        if resize and frames:
+        if resize and (b"\x1b_Ga=t,t=d" in output if options.resize_in_flight else frames):
             fcntl.ioctl(terminal, termios.TIOCSWINSZ, resize)
             resize = None
         if query:
@@ -97,6 +118,8 @@ while time.monotonic() - started < options.seconds + 6:
             reply = b""
             if not answered:
                 answered = True
+                if options.timing_only:
+                    measuring = time.monotonic()
                 if not options.no_graphics:
                     reply = b"\x1b_Gi=31;OK\x1b\\"
             elif b"\x1b_Ga=t,i=1," in probe:
@@ -104,9 +127,13 @@ while time.monotonic() - started < options.seconds + 6:
             elif b"\x1b_Ga=f,i=1," in probe and options.frame_edits:
                 reply = b"\x1b_Gi=1,r=1;OK\x1b\\"
             os.write(terminal, reply + b"\x1b[?62;22c")
-    if key_at is None and time.monotonic() - started > options.seconds:
+        if options.timing_only and len(output) > 1024:
+            # Keep split terminators and the final counters across read boundaries.
+            probe_start = max(0, probe_start - (len(output) - 1024))
+            del output[:-1024]
+    if key_at is None and time.monotonic() - (measuring if options.timing_only else started) > options.seconds:
         key_at = time.monotonic()
-        os.write(terminal, b"q")
+        os.write(terminal, b"\x1b[<0;1;1M" if options.click else b"q")
 if closed_at is None:
     os.kill(child, 15)
 _, status, usage = os.wait4(child, 0)
@@ -115,15 +142,18 @@ output = bytes(output)
 problems = []
 
 if options.no_graphics:
-    if status != 1 or b"doesn't say that it can show images" not in output:
+    reason = b"no Kitty graphics reply" if options.rust else b"doesn't say that it can show images"
+    if status != 1 or reason not in output:
         problems.append(f"expected it to say why and leave with status 1, got status {status}: {output[-200:]!r}")
     if GRAPHICS.search(output.replace(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", b"")):
         problems.append("it sent images to a terminal that can't show them")
-else:
+elif not options.timing_only:
     images, placements, upload, uploads = {}, {}, None, 0
     first_end = output.find(FRAME_END)
     replacements = largest = puts = 0
     edits = edited_images = 0
+    resize_aborted = False
+    partial_bases = transmitted = 0
     rows_edited = {}
     moved = resized = False
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
@@ -163,12 +193,24 @@ else:
             continue  # Only the one-pixel edit probe uses this ID.
         if command[2] and len(command[2]) > 4096:
             problems.append("Kitty chunk over 4096 bytes")
+        if options.rust and upload is not None and action == "d" and keys.get("d") == "I":
+            partial_bases += upload[0]["a"] == "t"
+            resizing = options.resize_in_flight and command.start() < first_end
+            if upload[0]["i"] != keys["i"] or (not resizing and command.start() < output.rfind(FRAME_END)):
+                problems.append("aborted the wrong upload or kept drawing after an abort")
+            elif resizing and upload[0]["a"] == "t" and uploads == 1:
+                resize_aborted = True
+            upload = None
+        if action in ("t", "f") or (upload is not None and action is None):
+            transmitted += command.end() - command.start()
         if upload is not None:
             expected_action = "f" if upload[0]["a"] == "f" else None
             if action != expected_action or set(keys) - {"a", "m", "q"}:
                 problems.append(f"a command came in the middle of an upload: {keys}")
             upload[1].append(command[2] or b"")
         elif action in ("t", "f"):
+            if options.rust and action == "t" and int(keys["i"]) in images:
+                problems.append("overwrote a live image")
             begin = command.start()
             upload = (keys, [command[2] or b""])
             uploads += action == "t"
@@ -222,57 +264,88 @@ else:
         problems.append("incomplete image")
     if options.frame_edits and not edited_images:
         problems.append("no image was replaced in bands")
-    expected = {1, 2, 3}
-    if float(settings.get("through", 1)) > 0:
-        expected.update((4, 5, 6))
+    if options.rust:
+        composite = settings.get("mode") == "filtered"
+        if options.resize_in_flight and not resize_aborted:
+            problems.append("the resize did not interrupt an upload")
+        if options.stats:
+            totals = re.search(rb" uploads=(\d+) upload_bytes=(\d+) edits=(\d+) ", output[-512:])
+            if not totals or tuple(map(int, totals.groups())) != (uploads - partial_bases, transmitted, edits):
+                problems.append("Rust transfer counters disagree with the received bytes")
+        expected = {1} if composite or settings.get("scene") == "stars" else {1, 2}
+        if images or sent or placements:
+            problems.append("the Rust command left images behind")
+        if options.check_motion:
+            if layers.get(max(expected), [0])[0] < 2 or (not composite and not moved):
+                problems.append("expected replacement images and motion")
+    else:
+        expected = {1, 2, 3}
+        if float(settings.get("through", 1)) > 0:
+            expected.update((4, 5, 6))
+        if options.check_motion and (not moved or layers.get(3, [0])[0] < 2):
+            problems.append("expected both crop motion and a replacement near sheet")
     if frames and not expected <= layers.keys():
         problems.append("missing a sheet")
-    if options.check_motion and (not moved or layers.get(3, [0])[0] < 2):
-        problems.append("expected both crop motion and a replacement near sheet")
     if options.resize and not resized:
         problems.append("no placement at the new size")
+
+if not options.no_graphics:
+    if options.timing_only:
+        counters = re.search(rb" batches=(\d+) uploads=\d+ upload_bytes=\d+ edits=(\d+) ", output[-512:])
+        if not counters or int(counters[1]) != len(frames):
+            problems.append("missing Rust counters or the number of batches disagrees")
+        elif options.frame_edits and int(counters[2]) == 0:
+            problems.append("no row edits recorded")
     if not frames:
         problems.append(f"it drew nothing: {output[-200:]!r}")
     else:
         seconds = frames[-1] - frames[0]
         rate = (len(frames) - 1) / seconds if seconds else 0
-        print(f"{len(frames)} frames, {rate:.1f} a second, {uploads} images sent, {puts} placements")
+        if options.timing_only:
+            print(f"{len(frames)} batches, {rate:.1f} a second (image validation disabled)")
+        else:
+            print(f"{len(frames)} frames, {rate:.1f} a second, {uploads - partial_bases} images sent, {puts} placements")
         if len(frames) > fps * seconds + 3:
             problems.append(f"exceeded {fps} fps")
-        if mbps > 0 and closed_at:
+        if not options.timing_only and mbps > 0 and closed_at:
             # Each transfer buys a delay before the next. Allow one transfer in flight.
             budget = max(1, mbps) * 1e6 / 8 * (closed_at - frames[0])
             if replacements > budget + largest:
                 problems.append(f"replacement uploads exceed {mbps:g} Mbps plus one transfer")
     if frames and options.stats:
-        # The child waited 0.2 s before it started.
-        ran, first = (closed_at or ended) - started - 0.2, frames[0] - started - 0.2
+        ran, first = (closed_at or ended) - measuring, frames[0] - measuring
         waits = [later - earlier for earlier, later in zip(frames, frames[1:])]
         threshold = 1.5 / fps
         late = sum(wait > threshold for wait in waits)
         processor = usage.ru_utime + usage.ru_stime
         memory = usage.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)
-        megabytes = len(output) / 1e6
-        print(f"pane {COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}, first frame after {first:.2f} s")
+        megabytes = received / 1e6
+        print(f"pane {COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}, first frame after {first:.3f} s")
+        p95 = sorted(waits)[(95 * len(waits) - 1) // 100] if waits else 0
+        print(f"p95 gap {p95 * 1000:.1f} ms")
         print(f"longest wait for a frame {max(waits, default=0) * 1000:.0f} ms, "
               f"{late} waits of over {threshold * 1000:.1f} ms")
-        print(f"processor {processor:.1f} s, {100 * processor / ran:.0f}% of a core, memory {memory:.0f} MB at most")
+        print(f"processor {processor:.1f} s, {100 * processor / ran:.0f}% of a core, memory {memory:.0f} MiB at most")
         print(f"sent {megabytes:.0f} MB, {megabytes / ran:.2f} MB a second")
-        print(f"replacement uploads {replacements / 1e6:.2f} MB, largest transfer {largest / 1e6:.3f} MB")
-        if edits:
-            print(f"{edits} row edits, {edited_images} edited images placed")
-        for z, (count, size) in sorted(layers.items()):
-            print(f"  {LAYERS.get(z, z)}: {count} images, {size / 1e6:.1f} MB")
+        if not options.timing_only:
+            print(f"replacement uploads {replacements / 1e6:.2f} MB, largest transfer {largest / 1e6:.3f} MB")
+            if edits:
+                print(f"{edits} row edits, {edited_images} edited images placed")
+            for z, (count, size) in sorted(layers.items()):
+                names = {1: "filtered" if composite else "sky", 2: "spiral"} if options.rust else LAYERS
+                print(f"  {names.get(z, z)}: {count} images, {size / 1e6:.1f} MB")
+        if options.rust:
+            print(output.split(LEFT_ALTERNATE_SCREEN)[-1].decode(errors="replace").strip()[-256:])
     if closed_at is None:
         problems.append("it was still running six seconds after the key")
     elif key_at is None:
         problems.append(f"exited before the key with status {status}: {output[-200:]!r}")
     elif status != 0:
         problems.append(f"it left with status {status}")
-    elif LEFT_ALTERNATE_SCREEN not in output[-200:]:
+    elif LEFT_ALTERNATE_SCREEN not in output[-512:]:
         problems.append("it didn't put the terminal back")
     else:
-        print(f"closed {closed_at - key_at:.2f} s after the key")
+        print(f"closed {closed_at - key_at:.3f} s after dismissal")
 
 for problem in problems[:10]:
     print("FAIL", problem, file=sys.stderr)

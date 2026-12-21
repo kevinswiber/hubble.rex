@@ -1,0 +1,169 @@
+//! A single worker owns the scene and compression scratch space. The writer
+//! supplies a camera time and receives one complete, still unplaced image.
+use crate::{
+    camera::{Size, grid, samples},
+    config::{Config, Mode},
+    scene::{self, Scene},
+};
+use kitty_graphics::{Encoder, Image};
+use std::{
+    collections::VecDeque,
+    io,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Sky,
+    Spiral,
+    Composite,
+}
+
+impl Layer {
+    pub fn slot(self) -> usize {
+        usize::from(self == Self::Spiral)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Request {
+    pub layer: Layer,
+    pub at: f64,
+    pub viewport: Size,
+    pub id: u32,
+    pub initial: bool,
+}
+
+pub struct Upload {
+    pub request: Request,
+    pub size: Size,
+    pub image: Image,
+    pub bytes: Vec<u8>,
+    // Exclusive ends of independent transfers, including the base image.
+    pub ends: VecDeque<usize>,
+    pub sent: usize,
+    pub paint: Duration,
+    pub encode: Duration,
+}
+
+pub struct Painter {
+    scene: Scene,
+    config: Config,
+    encoder: Encoder,
+    band_limit: Option<usize>,
+}
+
+impl Painter {
+    pub fn new(config: Config, band_limit: Option<usize>) -> Self {
+        Self {
+            scene: Scene::new(config.seed, config.stars_only),
+            config,
+            encoder: Encoder::default(),
+            band_limit,
+        }
+    }
+
+    pub fn prepare(&mut self, request: Request, mut bytes: Vec<u8>) -> io::Result<Upload> {
+        let start = Instant::now();
+        let Request {
+            layer,
+            at,
+            viewport,
+            id,
+            initial,
+        } = request;
+        let normal = grid(viewport, if layer == Layer::Spiral { 0.85 } else { 1. });
+        let source = samples(normal, self.config.scale);
+        let size = match layer {
+            Layer::Sky if self.config.mode == Mode::Dense => normal.map(|n| n * 2),
+            Layer::Composite => source,
+            _ => normal,
+        };
+        bytes.clear();
+        let mut ends = VecDeque::new();
+        let mut encode = |pixels: &[u8]| -> io::Result<_> {
+            let paint = start.elapsed();
+            let mut image = self
+                .encoder
+                .upload(&mut bytes, id, size[0], size[1], pixels)?;
+            let full = bytes.len();
+            // Before the first placement there is nothing to keep moving.
+            // Show that image as soon as the transfer finishes.
+            if !initial
+                && let Some(limit) = self.band_limit
+                && full > 2 * limit
+            {
+                // Start with a compressible blank canvas. An edit is atomic
+                // even if it spans many APC chunks. Keep the image hidden
+                // until the last row arrives, including transparent pixels.
+                bytes.clear();
+                image = self.encoder.upload(
+                    &mut bytes,
+                    id,
+                    size[0],
+                    size[1],
+                    &vec![0; pixels.len()],
+                )?;
+                ends.push_back(bytes.len());
+                let height = size[1] as usize;
+                let stride = pixels.len() / height;
+                let mut rows = (height as f64 * limit as f64 / full as f64).max(1.) as usize;
+                let mut y = 0;
+                while y < height {
+                    rows = rows.min(height - y);
+                    let start = bytes.len();
+                    self.encoder.edit(
+                        &mut bytes,
+                        &image,
+                        [0, y as u32, size[0], rows as u32],
+                        &pixels[y * stride..(y + rows) * stride],
+                    )?;
+                    let cost = bytes.len() - start;
+                    if cost <= limit || rows == 1 {
+                        ends.push_back(bytes.len());
+                        y += rows;
+                    } else {
+                        bytes.truncate(start);
+                    }
+                    // The outer rows are often empty, the center expensive.
+                    rows = ((rows as f64 * limit as f64 * 0.9 / cost as f64) as usize)
+                        .clamp(1, 2 * rows);
+                }
+            } else {
+                ends.push_back(full);
+            }
+            Ok((image, paint))
+        };
+        let (image, paint) = match layer {
+            Layer::Sky => {
+                let sky = scene::stars(source, self.config.seed, at);
+                let sky = if source == size {
+                    sky
+                } else {
+                    sky.expand(size)
+                };
+                encode(sky.pixels.as_flattened())?
+            }
+            Layer::Spiral => {
+                let galaxy = self.scene.foreground(source, at);
+                let galaxy = if source == size {
+                    galaxy
+                } else {
+                    galaxy.expand(size)
+                };
+                encode(galaxy.pixels.as_flattened())?
+            }
+            Layer::Composite => encode(self.scene.filtered(source, at).pixels.as_flattened())?,
+        };
+        Ok(Upload {
+            request,
+            size,
+            image,
+            bytes,
+            ends,
+            sent: 0,
+            paint,
+            encode: start.elapsed() - paint,
+        })
+    }
+}

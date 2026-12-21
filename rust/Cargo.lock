@@ -181,7 +181,6 @@ name = "rex-saver"
 version = "0.1.0"
 dependencies = [
  "base64",
- "crossterm",
  "libdeflater",
 ]
 
@@ -196,6 +195,15 @@ dependencies = [
  "libc",
  "linux-raw-sys",
  "windows-sys",
+]
+
+[[package]]
+name = "saver-terminal"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+ "rex-saver",
+ "rustix",
 ]
 
 [[package]]

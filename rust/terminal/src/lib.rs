@@ -1,0 +1,237 @@
+//! A terminal and a clock for command screensavers. The application owns the
+//! scene and all image IDs. Only the foreground thread writes to the terminal.
+use crossterm::{
+    cursor::{Hide, Show},
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event, MouseEventKind},
+    execute,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use std::io::{self, IsTerminal, Write};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub cells: [u16; 2],
+    pub pixels: [u32; 2],
+}
+
+impl Screen {
+    fn current() -> io::Result<Self> {
+        let (cols, rows) = terminal::size()?;
+        let cells = [cols.max(1), rows.max(1)];
+        // Some PTYs report only rows and columns. Windows also needs this fallback.
+        let pixels = match terminal::window_size() {
+            Ok(s) if s.width > 0 && s.height > 0 => [s.width.into(), s.height.into()],
+            _ => [u32::from(cells[0]) * 8, u32::from(cells[1]) * 16],
+        };
+        Ok(Self { cells, pixels })
+    }
+}
+
+/// A device attributes reply delimits the response even on a text terminal.
+/// Complete one exchange before issuing a second query with the same ID.
+#[cfg(unix)]
+fn ask(out: &mut impl Write, command: &[u8], replies: &[&[u8]]) -> io::Result<bool> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::io::Read;
+
+    let mut input = io::stdin().lock();
+    out.write_all(command)?;
+    out.write_all(b"\x1b[c")?;
+    out.flush()?;
+    let deadline = Instant::now() + Duration::from_millis(750);
+    let mut data = [0; 1024];
+    let mut n = 0;
+    while n < data.len() && Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let timeout = rustix::event::Timespec::try_from(left).unwrap();
+        let mut fds = [PollFd::new(&input, PollFlags::IN)];
+        if poll(&mut fds, Some(&timeout))? == 0 {
+            break;
+        }
+        let read = input.read(&mut data[n..])?;
+        if read == 0 {
+            break;
+        }
+        n += read;
+        if data[..n].windows(3).any(|v| v == b"\x1b[?") && data[n - 1] == b'c' {
+            break;
+        }
+    }
+    Ok(replies
+        .iter()
+        .any(|r| data[..n].windows(r.len()).any(|s| s == *r)))
+}
+
+/// Probe edits on an unplaced, one-pixel image before reading input events.
+/// Some terminals support placement but ignore edits. Fail back to whole
+/// images unless the edit itself received a positive response.
+#[cfg(unix)]
+pub fn frame_edits(out: &mut impl Write) -> io::Result<bool> {
+    let ok = b"\x1b_Gi=1;OK\x1b\\";
+    let stored = ask(out, b"\x1b_Ga=t,i=1,s=1,v=1,f=32;AAAAAA==\x1b\\", &[ok])?;
+    let result = if stored {
+        ask(
+            out,
+            b"\x1b_Ga=f,i=1,r=1,X=1,s=1,v=1,f=32;AAAA/w==\x1b\\",
+            &[ok, b"\x1b_Gi=1,r=1;OK\x1b\\"],
+        )
+    } else {
+        Ok(false)
+    };
+    out.write_all(b"\x1b_Ga=d,d=I,i=1,q=2\x1b\\")?;
+    out.flush()?;
+    result
+}
+
+#[cfg(not(unix))]
+pub fn frame_edits(_out: &mut impl Write) -> io::Result<bool> {
+    Ok(false)
+}
+
+/// Run with raw keyboard input and mouse clicks. Always try to restore the
+/// terminal, including when a write fails or the drawing code unwinds.
+pub fn run<T>(
+    trust: bool,
+    body: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<T>,
+) -> io::Result<T> {
+    let mut out = io::stdout().lock();
+    if !out.is_terminal() || !io::stdin().is_terminal() {
+        return Err(io::Error::other(
+            "needs an interactive Kitty graphics terminal",
+        ));
+    }
+    let raw = terminal::is_raw_mode_enabled()?;
+    if !raw {
+        terminal::enable_raw_mode()?;
+    }
+    let mut guard = Restore {
+        raw,
+        entered: false,
+        active: true,
+    };
+    #[cfg(unix)]
+    if !trust
+        && !ask(
+            &mut out,
+            b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+            &[b"\x1b_Gi=31;OK\x1b\\"],
+        )?
+    {
+        return Err(io::Error::other(
+            "no Kitty graphics reply (use trust=1 only in a compatible terminal)",
+        ));
+    }
+    #[cfg(not(unix))]
+    if !trust {
+        return Err(io::Error::other(
+            "Kitty graphics probe unavailable on this platform (use trust=1 in a compatible terminal)",
+        ));
+    }
+    guard.entered = true;
+    execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
+    let result = body(&mut out);
+    let restore = guard.restore(&mut out);
+    let value = result?;
+    restore?;
+    Ok(value)
+}
+
+struct Restore {
+    raw: bool,
+    entered: bool,
+    active: bool,
+}
+
+impl Restore {
+    fn restore(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.active = false;
+        let screen = if self.entered {
+            execute!(out, DisableMouseCapture, Show, LeaveAlternateScreen)
+        } else {
+            Ok(())
+        };
+        let raw = if !self.raw {
+            terminal::disable_raw_mode()
+        } else {
+            Ok(())
+        };
+        screen.and(raw)
+    }
+}
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.restore(&mut io::stdout().lock());
+        }
+    }
+}
+
+/// Schedule against elapsed time. After a stall, skip expired ticks instead of
+/// replaying them. Keyboard and mouse input can wake a saver between ticks.
+pub struct Clock {
+    start: Instant,
+    next: Instant,
+    period: Duration,
+    screen: Screen,
+}
+
+impl Clock {
+    pub fn new(fps: u32) -> io::Result<Self> {
+        if !(1..=1000).contains(&fps) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid fps"));
+        }
+        let screen = Screen::current()?;
+        let start = Instant::now();
+        Ok(Self {
+            start,
+            next: start,
+            period: Duration::from_secs_f64(1.0 / f64::from(fps)),
+            screen,
+        })
+    }
+
+    fn input(&mut self, timeout: Duration) -> io::Result<bool> {
+        if !event::poll(timeout)? {
+            return Ok(false);
+        }
+        match event::read()? {
+            Event::Resize(..) => self.screen = Screen::current()?,
+            Event::Key(_)
+            | Event::Mouse(event::MouseEvent {
+                kind: MouseEventKind::Down(_),
+                ..
+            }) if self.start.elapsed() >= Duration::from_millis(500) => return Ok(true),
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    /// Check input between complete graphics commands on a slow writer.
+    pub fn waking(&mut self) -> io::Result<bool> {
+        self.input(Duration::ZERO)
+    }
+
+    /// Recheck time and dimensions after writes that may have blocked.
+    pub fn current(&self) -> (Duration, Screen) {
+        (self.start.elapsed(), self.screen)
+    }
+
+    /// Elapsed wall time and the current dimensions, or None on a key or click.
+    pub fn tick(&mut self) -> io::Result<Option<(Duration, Screen)>> {
+        loop {
+            let left = self.next.saturating_duration_since(Instant::now());
+            if self.input(left)? {
+                return Ok(None);
+            }
+            let now = Instant::now();
+            if now >= self.next {
+                let elapsed = now.duration_since(self.start);
+                let offset = elapsed.as_nanos() % self.period.as_nanos();
+                self.next = now + self.period - Duration::from_nanos(offset as u64);
+                return Ok(Some((elapsed, self.screen)));
+            }
+        }
+    }
+}

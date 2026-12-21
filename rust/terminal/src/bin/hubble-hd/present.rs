@@ -1,0 +1,398 @@
+use crate::{
+    camera::{DEEP_SECONDS, NEAR_SECONDS, Size, crop, span},
+    config::{Config, Mode},
+    paint::{Layer, Painter, Request, Upload},
+    scene::sky_time,
+};
+use kitty_graphics::Image;
+use saver_terminal::{Clock, Screen};
+use std::{
+    io::{self, Write},
+    sync::mpsc::{self, TryRecvError},
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub struct Stats {
+    ticks: u64,
+    batches: u64,
+    uploads: u64,
+    edits: u64,
+    bytes: u64,
+    paint: Duration,
+    encode: Duration,
+    write: Duration,
+    max_write: Duration,
+}
+
+impl Stats {
+    pub fn report(&self) {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.;
+        eprintln!(
+            "ticks={} batches={} uploads={} upload_bytes={} edits={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
+            self.ticks,
+            self.batches,
+            self.uploads,
+            self.bytes,
+            self.edits,
+            ms(self.paint),
+            ms(self.encode),
+            ms(self.write),
+            ms(self.max_write)
+        );
+    }
+}
+
+struct Visible {
+    request: Request,
+    size: Size,
+    image: Image,
+    last: Option<([u32; 4], [u16; 2])>,
+}
+
+impl Visible {
+    fn place(&mut self, at: f64, cells: [u16; 2], batch: &mut Vec<u8>) -> io::Result<()> {
+        let age = at - self.request.at;
+        let rect = match self.request.layer {
+            Layer::Composite => [0, 0, self.size[0], self.size[1]],
+            Layer::Sky => crop(self.size, span(age, DEEP_SECONDS)),
+            Layer::Spiral => crop(self.size, span(age, NEAR_SECONDS)),
+        };
+        if self.last != Some((rect, cells)) {
+            let z = self.request.layer.slot() as i32 + 1;
+            self.image.place(batch, 1, rect, cells, z)?;
+            self.last = Some((rect, cells));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Display {
+    visible: [Option<Visible>; 2],
+    next_upload: f64,
+    batch: Vec<u8>,
+}
+
+impl Display {
+    fn request(&self, c: Config, at: f64, viewport: Size) -> Option<Request> {
+        let current = |i: usize| {
+            self.visible[i]
+                .as_ref()
+                .filter(|v| v.request.viewport == viewport)
+        };
+        let (layer, when) = if c.mode == Mode::Filtered {
+            (Layer::Composite, at)
+        } else {
+            let base = sky_time(at);
+            let sky = current(0).map_or(f64::NEG_INFINITY, |v| v.request.at);
+            let spiral = current(1).map_or(f64::NEG_INFINITY, |v| v.request.at);
+            // Keep the cheaper placement clock independent of rotation updates.
+            // When paced, avoid starving either overdue layer.
+            let turn_due = !c.stars_only && (spiral * 10.).floor() < (at * 10.).floor();
+            if sky < base && (!turn_due || sky <= spiral) {
+                (Layer::Sky, base)
+            } else if turn_due {
+                (Layer::Spiral, at)
+            } else {
+                return None;
+            }
+        };
+        // Alternate two IDs per layer. Never overwrite the visible image.
+        let slot = layer.slot();
+        let first = 2 + 2 * slot as u32;
+        let id = first
+            + u32::from(
+                self.visible[slot]
+                    .as_ref()
+                    .is_some_and(|v| v.request.id == first),
+            );
+        Some(Request {
+            layer,
+            at: when,
+            viewport,
+            id,
+            initial: self.visible[0].is_none(),
+        })
+    }
+
+    fn present(
+        &mut self,
+        out: &mut impl Write,
+        replacement: Option<Upload>,
+        at: f64,
+        cells: [u16; 2],
+        spare: &mut Vec<u8>,
+    ) -> io::Result<bool> {
+        let old = replacement.and_then(|upload| {
+            let slot = upload.request.layer.slot();
+            *spare = upload.bytes;
+            self.visible[slot].replace(Visible {
+                request: upload.request,
+                size: upload.size,
+                image: upload.image,
+                last: None,
+            })
+        });
+        // Keep large unplaced uploads outside the synchronized update. Only
+        // expose the new image once the entire transfer has finished.
+        let batch = &mut self.batch;
+        batch.clear();
+        for layer in self.visible.iter_mut().flatten() {
+            layer.place(at, cells, batch)?;
+        }
+        if let Some(old) = old {
+            old.image.delete(batch)?
+        }
+        if batch.is_empty() {
+            return Ok(false);
+        }
+        out.write_all(b"\x1b[?2026h\x1b[H")?;
+        out.write_all(batch)?;
+        out.write_all(b"\x1b[?2026l")?;
+        out.flush()?;
+        Ok(true)
+    }
+}
+
+enum Delivery {
+    Show(Upload),
+    More(Upload),
+    Resized,
+    Wake,
+}
+
+/// Stop at complete Kitty APC boundaries. A delete cancels a partial transfer.
+/// There is no interrupting a single blocked OS write.
+fn send(
+    out: &mut impl Write,
+    mut item: Upload,
+    clock: &mut Clock,
+    stats: &mut Stats,
+) -> io::Result<Delivery> {
+    let end = item.ends.pop_front().expect("a transfer is pending");
+    let mut rest = &item.bytes[item.sent..end];
+    while !rest.is_empty() {
+        let n = if rest.len() <= 32768 {
+            rest.len()
+        } else {
+            rest[..32768]
+                .windows(2)
+                .rposition(|w| w == b"\x1b\\")
+                .ok_or_else(|| io::Error::other("unterminated Kitty chunk"))?
+                + 2
+        };
+        out.write_all(&rest[..n])?;
+        rest = &rest[n..];
+        stats.bytes += n as u64;
+        if rest.is_empty() {
+            out.flush()?;
+            if item.sent == 0 {
+                stats.uploads += 1
+            } else {
+                stats.edits += 1
+            }
+        }
+        let wake = clock.waking()?;
+        if wake || clock.current().1.pixels != item.request.viewport {
+            item.image.delete(out)?;
+            out.flush()?;
+            return Ok(if wake {
+                Delivery::Wake
+            } else {
+                Delivery::Resized
+            });
+        }
+    }
+    item.sent = end;
+    if item.ends.is_empty() {
+        Ok(Delivery::Show(item))
+    } else {
+        Ok(Delivery::More(item))
+    }
+}
+
+pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
+    let band_limit = if config.mbps > 0.
+        && config.mode != Mode::Filtered
+        && !config.trust
+        && saver_terminal::frame_edits(out)?
+    {
+        Some(((config.mbps * 1e6 / 8. / f64::from(config.fps)) as usize).max(32768))
+    } else {
+        None
+    };
+    let (jobs, requests) = mpsc::sync_channel::<(Request, Vec<u8>)>(1);
+    let (done, ready) = mpsc::sync_channel(1);
+    let worker = thread::Builder::new()
+        .name("hubble-paint".to_owned())
+        .spawn(move || {
+            let mut painter = Painter::new(config, band_limit);
+            while let Ok((job, buf)) = requests.recv() {
+                if done.send(painter.prepare(job, buf)).is_err() {
+                    break;
+                }
+            }
+        })?;
+    let mut stats = Stats::default();
+    let mut display = Display::default();
+    let mut spare = Vec::new();
+    let mut clock = Clock::new(config.fps)?;
+    let mut busy = false;
+    let mut pending: Option<Upload> = None;
+    let failed = || io::Error::other("painter stopped");
+    let submit = |request, spare: &mut Vec<u8>| {
+        jobs.send((request, std::mem::take(spare)))
+            .map_err(|_| failed())
+    };
+    // One worker job at most. While a replacement arrives in bands, hold
+    // just that replacement and keep projecting the two visible layers.
+    while let Some((elapsed, screen)) = clock.tick()? {
+        let now = elapsed.as_secs_f64();
+        let tick = 1. / f64::from(config.fps);
+        stats.ticks += 1;
+        if busy {
+            match ready.try_recv() {
+                Ok(result) => {
+                    busy = false;
+                    pending = Some(result?);
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => return Err(failed()),
+            }
+        }
+        if let Some(stale) = pending.take_if(|v| {
+            v.request.viewport != screen.pixels
+                || display.visible[v.request.layer.slot()]
+                    .as_ref()
+                    .is_some_and(|old| old.request.id == v.request.id)
+        }) {
+            if stale.sent > 0 {
+                stale.image.delete(out)?;
+                out.flush()?
+            }
+            spare = stale.bytes;
+        }
+        let mut upload = None;
+        if now >= display.next_upload
+            && let Some(item) = pending.take()
+        {
+            if item.sent == 0 {
+                stats.paint += item.paint;
+                stats.encode += item.encode;
+            }
+            // A filtered frame has no retained state to update. Let the
+            // painter start the opposite ID while we write this frame.
+            if config.mode == Mode::Filtered && config.mbps == 0. {
+                let id = item.request.id ^ 1; // The other half of this pair.
+                submit(
+                    Request {
+                        id,
+                        at: now * config.speed,
+                        initial: false,
+                        ..item.request
+                    },
+                    &mut spare,
+                )?;
+                busy = true;
+            }
+            let before = stats.bytes;
+            let start = Instant::now();
+            let delivery = send(out, item, &mut clock, &mut stats)?;
+            let cost = start.elapsed();
+            stats.write += cost;
+            stats.max_write = stats.max_write.max(cost);
+            if config.mbps > 0. {
+                display.next_upload =
+                    now + 8. * (stats.bytes - before) as f64 / (config.mbps * 1e6);
+            }
+            match delivery {
+                Delivery::Show(item) => upload = Some(item),
+                Delivery::More(item) => pending = Some(item),
+                Delivery::Wake => break,
+                Delivery::Resized => {}
+            }
+        }
+        // Recheck after a slow write. Paint during the last tick of a pacing
+        // delay, but enforce the actual deadline before sending the result.
+        let (elapsed, Screen { cells, pixels }) = clock.current();
+        let now = elapsed.as_secs_f64();
+        let at = now * config.speed;
+        stats.batches += u64::from(display.present(out, upload, at, cells, &mut spare)?);
+        if !busy
+            && pending.is_none()
+            && now + tick >= display.next_upload
+            && let Some(request) = display.request(config, at, pixels)
+        {
+            submit(request, &mut spare)?;
+            busy = true;
+        }
+    }
+    if let Some(item) = pending
+        && item.sent > 0
+    {
+        item.image.delete(out)?
+    }
+    drop(jobs);
+    for layer in display.visible.into_iter().flatten() {
+        layer.image.delete(out)?
+    }
+    out.flush()?;
+    worker.join().map_err(|_| failed())?;
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_ids_and_unchanged_crops() {
+        let c = Config::parse(["mode=dense", "scene=stars"].into_iter()).unwrap();
+        let mut display = Display::default();
+        let viewport = [640, 360];
+        let cells = [80, 24];
+        let mut buf = Vec::new();
+        let mut out = Vec::new();
+        let mut painter = Painter::new(c, Some(4096));
+        let first = display.request(c, 0., viewport).unwrap();
+        let initial = painter.prepare(first, Vec::new()).unwrap();
+        assert_eq!(initial.size, [1280, 720]);
+        assert_eq!(initial.ends.len(), 1);
+        assert!(
+            display
+                .present(&mut out, Some(initial), 0., cells, &mut buf)
+                .unwrap()
+        );
+        out.clear();
+        assert!(
+            !display
+                .present(&mut out, None, 0., cells, &mut buf)
+                .unwrap()
+        );
+        assert!(out.is_empty());
+        assert!(display.request(c, 1., viewport).is_none());
+        // Reposition with a different cell count even when pixels are unchanged.
+        assert!(
+            display
+                .present(&mut out, None, 0., [40, 12], &mut buf)
+                .unwrap()
+        );
+        let next = display.request(c, 4., viewport).unwrap();
+        assert_ne!(next.id, first.id);
+        let replacement = painter.prepare(next, buf).unwrap();
+        assert!(replacement.ends.len() > 1);
+        assert_eq!(replacement.ends.back(), Some(&replacement.bytes.len()));
+        let mut start = 0;
+        for &end in &replacement.ends {
+            assert!(replacement.bytes[start..end].ends_with(b"\x1b\\"));
+            if start > 0 {
+                assert!(replacement.bytes[start..end].starts_with(b"\x1b_Ga=f,"));
+                assert!(end - start <= 4096);
+            }
+            start = end;
+        }
+        assert_ne!(display.request(c, 1., [320, 180]).unwrap().id, first.id);
+    }
+}

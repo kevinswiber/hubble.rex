@@ -1,16 +1,8 @@
 //! A second saver for a terminal known to support Kitty graphics. Upload a
 //! landscape once, then pan and zoom with a single placement per frame.
-use crossterm::{
-    cursor::{Hide, MoveTo, Show},
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, MouseEventKind},
-    execute, queue,
-    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
-};
-use rex_saver::Encoder;
-use std::{
-    io::{self, IsTerminal, Write},
-    time::{Duration, Instant},
-};
+use kitty_graphics::Encoder;
+use saver_terminal::Clock;
+use std::io::{self, Write};
 
 const WIDTH: u32 = 1536;
 const HEIGHT: u32 = 864;
@@ -67,51 +59,20 @@ fn landscape() -> Vec<u8> {
     pixels
 }
 
-fn run(out: &mut impl Write) -> io::Result<()> {
-    let mut size = terminal::size()?;
-    let image = Encoder::default().upload(out, 1, WIDTH, HEIGHT, &landscape())?;
-    let start = Instant::now();
-    let period = Duration::from_secs_f64(1.0 / 24.0);
-    let mut next = start;
-    loop {
-        let now = Instant::now();
-        if now >= next {
-            let phase = start.elapsed().as_secs_f64() * 0.16;
+fn main() -> io::Result<()> {
+    saver_terminal::run(true, |out| {
+        let image = Encoder::default().upload(out, 1, WIDTH, HEIGHT, &landscape())?;
+        let mut clock = Clock::new(24)?;
+        while let Some((elapsed, size)) = clock.tick()? {
+            let phase = elapsed.as_secs_f64() * 0.16;
             let zoom = 0.76 + 0.08 * phase.cos();
             let w = (WIDTH as f64 * zoom) as u32;
             let h = (HEIGHT as f64 * zoom) as u32;
             let x = ((WIDTH - w) as f64 * (0.5 + 0.46 * phase.sin())) as u32;
-            queue!(out, MoveTo(0, 0))?;
-            image.place(out, 1, [x, (HEIGHT - h) / 2, w, h], [size.0, size.1], 1)?;
+            out.write_all(b"\x1b[H")?;
+            image.place(out, 1, [x, (HEIGHT - h) / 2, w, h], size.cells, 1)?;
             out.flush()?;
-            next = (next + period).max(Instant::now());
         }
-        if event::poll(next.saturating_duration_since(Instant::now()))? {
-            match event::read()? {
-                Event::Resize(w, h) => size = (w, h),
-                Event::Key(_)
-                | Event::Mouse(event::MouseEvent {
-                    kind: MouseEventKind::Down(_),
-                    ..
-                }) if start.elapsed() > Duration::from_millis(500) => break,
-                _ => {}
-            }
-        }
-    }
-    image.delete(out)
-}
-
-fn main() -> io::Result<()> {
-    let mut out = io::stdout().lock();
-    if !out.is_terminal() || !io::stdin().is_terminal() {
-        return Err(io::Error::other(
-            "Dusk needs an interactive Kitty graphics terminal",
-        ));
-    }
-    terminal::enable_raw_mode()?;
-    let result =
-        execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture).and_then(|_| run(&mut out));
-    let leave = execute!(out, DisableMouseCapture, Show, LeaveAlternateScreen);
-    let restore = terminal::disable_raw_mode();
-    result.and(leave).and(restore)
+        image.delete(out)
+    })
 }

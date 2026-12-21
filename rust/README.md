@@ -1,6 +1,11 @@
-# rex-saver
+# Terminal screensavers in Rust
 
-A small Rust library for sending retained images to a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). Despite the package name, it needs neither Rex nor LuaJIT. The encoder writes to any `std::io::Write`, including a byte buffer. [Dusk](examples/dusk.rs) adds an interactive terminal and works as a standalone command. [Hubble HD](../README.md) can use the same encoder through an optional LuaJIT bridge.
+[Dusk](terminal/examples/dusk.rs) and the [Hubble flight](../docs/rust-flight.md) are standalone commands. Both use the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). Neither needs Rex or LuaJIT.
+
+| Package | What another saver can reuse |
+| --- | --- |
+| [`rex-saver`](src/lib.rs) | The encoder writes uploads, edits, placements and deletes to any `std::io::Write`. It also has an optional bridge for [LuaJIT Hubble](../README.md). |
+| [`saver-terminal`](terminal/src/lib.rs) | The terminal session, graphics checks, elapsed clock, resize and wake handling. The saver supplies its own scene and decides when to send images. |
 
 ## Try Dusk
 
@@ -21,16 +26,20 @@ opts.savers.dusk = {
 }
 ```
 
-Dusk uses Crossterm for the alternate screen, raw input, resize and mouse events. That dependency is just for the example. A command saver owns its terminal and handles its own keys. The plugin's watcher can also close its pane.
+Dusk and Hubble use Crossterm through `saver-terminal`. A command saver owns its terminal and handles its own keys. The plugin's watcher can also close its pane.
 
 ## Use it from another Rust saver
 
-This crate is local and unpublished. If the two checkouts are siblings, the consuming project can [choose its own import name](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#renaming-dependencies-in-cargotoml) in `Cargo.toml`. The example uses `kitty_graphics`. Keeping the package name preserves the library filenames used by existing LuaJIT installations.
+Both packages are local and unpublished. If the two checkouts are siblings, the consuming project can [choose its own import name](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#renaming-dependencies-in-cargotoml) in `Cargo.toml`. Hubble and Dusk import the encoder as `kitty_graphics`. Keeping its package name preserves the library filenames used by existing LuaJIT installations.
 
 ```toml
 [dependencies]
 kitty-graphics = { package = "rex-saver", path = "../hubble.rex/rust" }
+# Include this dependency if the saver also needs a terminal loop.
+saver-terminal = { path = "../hubble.rex/rust/terminal" }
 ```
+
+See [Dusk's `main`](terminal/examples/dusk.rs) for a complete loop. Pass `false` to `saver_terminal::run` to check for graphics on Unix. Passing `true` assumes a compatible terminal. `Clock::tick` yields the elapsed time and current dimensions, skips missed deadlines and returns `None` on dismissal. Use the encoder on its own when another program already manages the terminal.
 
 ```rust
 use kitty_graphics::Encoder;
@@ -57,7 +66,7 @@ If the terminal acknowledges [Kitty frame edits](https://sw.kovidgoyal.net/kitty
 On macOS, build and try the library from the repository root.
 
 ```fish
-cargo build --locked --release --manifest-path rust/Cargo.toml --features luajit
+cargo build --locked --release --manifest-path rust/Cargo.toml -p rex-saver --features luajit
 set encoder "$PWD/rust/target/release/librex_saver.dylib"
 luajit hubble-hd.lua encoder="$encoder"
 ```
@@ -71,12 +80,12 @@ For paced replacements, Hubble can also submit a band of rows to the worker. The
 ## Check it
 
 ```fish
-cargo test --locked --manifest-path rust/Cargo.toml --all-features
-cargo clippy --locked --manifest-path rust/Cargo.toml --all-targets --all-features -- -D warnings
-cargo fmt --manifest-path rust/Cargo.toml --check
+cargo test --locked --manifest-path rust/Cargo.toml --workspace --all-features
+cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
+cargo fmt --manifest-path rust/Cargo.toml --all --check
 luajit tests/encode.lua "$encoder"
 python3 tests/terminal.py --check-motion --stats seed=3 encoder="$encoder"
 python3 tests/terminal.py --frame-edits --check-motion --stats --pane 320x80x8x18 seed=3 scale=0.5 mbps=8 encoder="$encoder"
 ```
 
-The last two commands use the built library above. See [the measurements](../docs/rendering.md) for the difference between encoding the same images and running a live animation.
+The last three commands use the built library above. See [the encoder measurements](../docs/rendering.md) and [the standalone flight checks](../docs/rust-flight.md#check-the-output).

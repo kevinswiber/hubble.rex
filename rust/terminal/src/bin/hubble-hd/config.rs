@@ -1,0 +1,121 @@
+pub const HELP: &str = "hubble-hd [key=value ...] [--stats]
+
+One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
+  mode=dense|retained|filtered  A 2x sky grid (default), normal crops or fractional frames
+  scene=flight|stars            Include the spiral or isolate the star field
+  fps=60                        Target ticks per second (1..60)
+  scale=0.5                     Painting resolution (0.25..1)
+  speed=1                       Camera speed (0.05..4)
+  seed=3                        Unsigned scene seed
+  mbps=0                        Pace image data in megabits/s (0 off, minimum 1)
+  trust=0                       1 skips the probe (required outside Unix)
+  --stats                       Print producer timings on exit";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Retained,
+    Dense,
+    Filtered,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Config {
+    pub mode: Mode,
+    pub stars_only: bool,
+    pub fps: u32,
+    pub scale: f64,
+    pub speed: f64,
+    pub seed: u64,
+    pub mbps: f64,
+    pub trust: bool,
+    pub stats: bool,
+}
+
+impl Config {
+    pub fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Self, String> {
+        let mut c = Self {
+            mode: Mode::Dense,
+            stars_only: false,
+            fps: 60,
+            scale: 0.5,
+            speed: 1.,
+            seed: 3,
+            mbps: 0.,
+            trust: false,
+            stats: false,
+        };
+        for arg in args {
+            if arg == "--stats" {
+                c.stats = true;
+                continue;
+            }
+            let invalid = || format!("invalid option {arg:?} (see --help)");
+            let (key, value) = arg.split_once('=').ok_or_else(invalid)?;
+            let number = |lo: f64, hi: f64| {
+                value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| (lo..=hi).contains(v))
+                    .ok_or_else(invalid)
+            };
+            match (key, value) {
+                ("mode", "retained") => c.mode = Mode::Retained,
+                ("mode", "dense") => c.mode = Mode::Dense,
+                ("mode", "filtered") => c.mode = Mode::Filtered,
+                ("scene", "stars" | "flight") => c.stars_only = value == "stars",
+                ("trust", "0" | "1") => c.trust = value == "1",
+                ("fps", _) => {
+                    c.fps = value
+                        .parse()
+                        .ok()
+                        .filter(|n| (1..=60).contains(n))
+                        .ok_or_else(invalid)?
+                }
+                ("scale", _) => c.scale = number(0.25, 1.)?,
+                ("speed", _) => c.speed = number(0.05, 4.)?,
+                ("seed", _) => c.seed = value.parse().map_err(|_| invalid())?,
+                ("mbps", _) => {
+                    let rate = number(0., 1e6)?;
+                    c.mbps = if rate == 0. { 0. } else { rate.max(1.) };
+                }
+                _ => return Err(invalid()),
+            }
+        }
+        Ok(c)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_flight_and_overrides() {
+        let c = Config::parse(std::iter::empty()).unwrap();
+        assert_eq!((c.mode, c.scale, c.fps, c.seed), (Mode::Dense, 0.5, 60, 3));
+        assert!(!c.stars_only && !c.trust && !c.stats);
+        assert_eq!(c.mbps, 0.);
+        let c = Config::parse(["mode=retained", "mbps=0.5", "scene=stars"].into_iter()).unwrap();
+        assert_eq!((c.mode, c.mbps, c.stars_only), (Mode::Retained, 1., true));
+    }
+
+    #[test]
+    fn rejects_unusable_settings() {
+        for arg in [
+            "mode=bad",
+            "scene=near",
+            "fps=0",
+            "fps=61",
+            "speed=inf",
+            "speed=0",
+            "scale=NaN",
+            "scale=-1",
+            "mbps=-1",
+            "seed=-1",
+            "trust=true",
+            "--helpful",
+        ] {
+            assert!(Config::parse([arg].into_iter()).is_err(), "{arg}");
+        }
+    }
+}
