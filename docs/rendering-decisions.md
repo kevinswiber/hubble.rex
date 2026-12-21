@@ -94,6 +94,17 @@ Same Mac, camera and 24.2-second procedure as above. All rows use the revised pa
 
 **Keep Hybrid experimental.** Its 480 spiral images nearly doubled Dense's rotation updates. It used about 31% of a core and kept a large sky in memory. Its worst gap ended 22.205 seconds into the run, after the close pass. The reader saw only a small placement there and the longest measured transfer was 20.6 ms. The trace does not establish the cause of that gap. Switching modes automatically on one late frame would be premature.
 
+## What the extra CPU buys
+
+In the follow-up viewing, **Filtered at 0.375 and 60 Hz was clearly preferred to Dense**. Use that setting as the visual reference for future optimizations. This is a viewing preference. The [measurements from `4306f9d`](flight-measurements.csv) give us two possible explanations.
+
+- **Smaller rotation steps.** Dense delivered about 56 updates a second, mostly by moving a crop, and drew about 10 fresh spiral poses per second. Filtered sampled the sky at fractional positions and drew nearly 60 fresh poses per second at the same rotation speed.
+- **More even delivery.** At a 60 Hz target, a 25 ms gap spans one and a half ticks. Dense had 172 gaps longer than that out of 1,341. Filtered had 4 out of 1,443. These gaps were measured at the terminal input. The comparison changed the sampling grid, rotation cadence and encoding together, so it cannot isolate any one cause.
+
+With Filtered painting and encoding a complete view on each update, the saver used an extra quarter of a CPU core and sent 2.3 times as much data to the terminal. Filtered avoids retaining the large sky, and peak saver memory fell from 84 to 15 MiB. For the 1,444 Filtered uploads, mean elapsed times were 3.87 ms painting, 3.79 ms encoding and 3.67 ms writing. These operations overlap and writes can wait on the reader. Profile CPU use before choosing a stage to optimize.
+
+At the same 0.375 scale, capping Filtered at 30 Hz roughly halved traffic but only brought the saver from 54% to 43% of a core in this trial. This makes the cap worth testing for a constrained link. Whether it saves enough energy to justify the change in motion on battery is still open.
+
 ## Which would we choose?
 
 - **Local viewing.** Try Filtered, PNG, 60 ticks/s and scale 0.375. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
@@ -153,4 +164,4 @@ In the [CSV](flight-measurements.csv), `972c395` is the original three-mode bina
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
 
-The next open question is whether a Rex client can display the extra updates smoothly. Compare the two Filtered 60 scales on the same client and pane. Watch one bright star during the slow zoom and one dust lane during the close pass. Record the client version, display refresh rate, visible stalls and client CPU separately from the saver counters. If the connection is remote, measure bytes on that link as well.
+The next open question is what the preferred motion costs across the whole Rex session. Compare Filtered 0.375 at 60 and 30 Hz on the same client and pane, with Dense 60 as a control. Watch one bright star during the slow zoom and one dust lane during the close pass. Record the client version, display refresh rate and visible stalls. Measure saver, server and client CPU separately. If the connection is remote, measure bytes on that link as well.
