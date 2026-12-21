@@ -325,7 +325,28 @@ pub fn run(
     };
     // One worker job at most. While a replacement arrives in bands, hold
     // just that replacement and keep projecting the two visible layers.
-    while let Some((elapsed, screen)) = clock.tick()? {
+    while let Some((elapsed, screen)) = clock.tick_with_resize(|screen, left| {
+        // A fixed-rate shared frame is already being painted for this
+        // deadline. Repaint that same pose at the new size while we still
+        // have time. Consume the old result before submitting another job.
+        // Late changes still go through the usual stale-frame check.
+        if config.format == Format::Shm
+            && !config.adaptive
+            && busy
+            && first_pose.is_some()
+            && missed_releases == 0
+            && viewport != screen.pixels
+        {
+            let grace = (left / 2).min(Duration::from_millis(5));
+            if let Some(result) = take_frame(&ready, grace, &mut stats)? {
+                let mut frame = result?;
+                viewport = screen.pixels;
+                frame.request.viewport = viewport;
+                submit(frame.request, &mut frame.bytes)?;
+            }
+        }
+        Ok(())
+    })? {
         #[cfg(unix)]
         if closing.load(std::sync::atomic::Ordering::Relaxed) {
             break;

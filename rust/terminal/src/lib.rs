@@ -302,14 +302,29 @@ impl Clock {
 
     /// Elapsed wall time and the current dimensions, or None on a key or click.
     pub fn tick(&mut self) -> io::Result<Option<(Duration, Screen)>> {
+        self.tick_with_resize(|_, _| Ok(()))
+    }
+
+    /// Allow a painter to revise work for a pending tick when input changes
+    /// the dimensions. The callback gets the time left before the deadline.
+    /// It runs on the input thread, so keep the work short. Changes that
+    /// arrive at the deadline are reflected directly in the returned screen.
+    pub fn tick_with_resize(
+        &mut self,
+        mut resize: impl FnMut(Screen, Duration) -> io::Result<()>,
+    ) -> io::Result<Option<(Duration, Screen)>> {
         loop {
             let left = self.until_next_tick();
+            let previous = self.screen;
             if self.input(left)? {
                 return Ok(None);
             }
             let now = Instant::now();
             if now >= self.next {
                 return Ok(Some((self.advance(now), self.screen)));
+            }
+            if previous != self.screen {
+                resize(self.screen, self.next - now)?;
             }
         }
     }

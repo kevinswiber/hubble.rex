@@ -128,6 +128,29 @@ $trial --seconds 1.7 --pane 128x36x8x16 --read-mbps 6 $flight format=png
 
 These checks show distinct patterns. They cannot identify the cause of the earlier iPhone pause. A shared memory wait tells us only that the local reader had yet to release the image at a tick. It gives no information about when a remote app displayed it.
 
+### Can we avoid a held pose on resize?
+
+Yes, when the input event arrives early enough. A normal Filtered transfer has already sent the next pose to the painter. Previously Hubble waited for the next tick to discover that the resulting image had the old dimensions. It stretched the last visible image for that tick and started a replacement.
+
+For a fixed-rate shared transfer, the clock now reports the resize while waiting. Hubble can take the unpublished image, keep its requested pose and image ID, and ask the worker to paint for the new size. It waits for at most half the remaining interval or 5 ms, whichever is shorter. The old buffer never gets a shared memory name. Late changes and a busy painter still use the existing resize path. The clock handles input and time. The decision to repaint stays in Hubble.
+
+| Synthetic 30 Hz pane change | New images / batches | Longest fresh gap | Late gaps spanning a resize |
+| --- | ---: | ---: | ---: |
+| 2385 → 2205 high at 0.1875, before | 34 / 35 | 66.658 ms | 1 |
+| Same change, early repaint | 31 / 31 | 35.447 ms | 0 |
+| 2205 → 2385 high at 0.25, early repaint | 38 / 38 | 34.956 ms | 0 |
+| Same reverse change with a delayed reader | 35 / 35 | 133.334 ms | 0 |
+
+Each short run used a 1219-pixel width and one resize after the first frame. Both heights came from phone reports. The order of changes on the actual phone is unknown. The reader checked the dimensions of a new image at the new size. A separate 40-tick trace passed the camera clock checks. The slow reader still produced a late gap. Early repaint can reduce resize holds without resolving other delivery delays. The counts depend on startup and the time of dismissal.
+
+```fish
+set test python3 tests/terminal.py --rust --check-motion
+set flight scene=field seed=3 fps=30
+$test --stats --seconds 1.45 --pane 53x53x23x45 --resize 53x49 $flight scale=0.1875
+$test --stats --seconds 1.52 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25
+$test --check-trace --seconds 1.52 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25
+```
+
 ## A remote iPad and a local viewer
 
 **Keep Filtered at 0.375 and 60 Hz for this setup.** On 21 December 2026 the viewer reported good motion in a manual trial with Rex for iOS on a remote iPad followed by a local run. Both selected shared RGB. Hubble saw no sustained write pressure that would justify slowing down solely because the viewer was remote.
