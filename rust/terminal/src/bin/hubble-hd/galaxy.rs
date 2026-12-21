@@ -1,4 +1,4 @@
-//! One grand-design spiral, inspired by Hubble's spiral_light. Bake the disk
+//! A grand-design spiral and foreground gas. Bake the disk
 //! face-on so the camera can move, tilt and rotate it without repainting dust.
 use crate::raster::Raster;
 use std::f32::consts::{PI, TAU};
@@ -36,6 +36,34 @@ impl Noise {
         }
         sum
     }
+}
+
+/// Precompute emission and absorption separately. The dense folds are dark
+/// against a bright galaxy, while the edges glow against the black sky.
+pub fn veil(seed: u64, size: u32) -> Raster<4> {
+    let mut rng = Random(seed);
+    let noise = Noise((0..65536).map(|_| rng.unit()).collect());
+    let mut sheet = Raster::new([size, size]);
+    let half = size as f32 * 0.5;
+    for (idx, pixel) in sheet.pixels.iter_mut().enumerate() {
+        let u = (idx as u32 % size) as f32 / half - 1.;
+        let v = (idx as u32 / size) as f32 / half - 1.;
+        let edge = (1. - u * u - v * v).max(0.).powi(2);
+        let bend = noise.clouds(u * 2.8, v * 2.1) - 0.5;
+        let y = v + bend * 0.7;
+        let cloud = smooth(0.24, 0.76, noise.clouds(u * 3. + 40., y * 5.2 + 3.));
+        let folds = noise.clouds(u * 5. + 10., y * 19. + 30.);
+        let hue = smooth(0.33, 0.68, noise.clouds(u * 2. + 7., v * 3. + 28.));
+        let light = edge * cloud * (0.12 + 1.7 * folds.powi(3));
+        let dust = edge * cloud * (1. - smooth(0.28, 0.56, folds));
+        *pixel = [
+            (light * (51. + 91. * hue)) as u8,
+            (light * (110. - 66. * hue)) as u8,
+            (light * (159. - 66. * hue)) as u8,
+            (dust * 198.) as u8,
+        ];
+    }
+    sheet
 }
 
 /// Grow a bright knot over its neighboring samples, including sub-pixel stars.

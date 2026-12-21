@@ -2,8 +2,10 @@
 //! absolute times, so skipping a deadline never slows the flight.
 use crate::{
     camera::{self, DEEP_SECONDS, FOCUS, NEAR_SECONDS, Size},
+    config::SceneKind,
     galaxy::{self, Random, glow, smooth},
-    raster::Raster,
+    pass::Pass,
+    raster::{Raster, Texture},
 };
 
 /// A new cohort fades in while older stars move past the edges. At a sheet
@@ -53,9 +55,26 @@ pub fn stars(size: Size, seed: u64, at: f64) -> Raster<3> {
 
 pub struct Scene {
     seed: u64,
-    disk: Option<Raster<3>>,
+    foreground: Foreground,
     // Reuse the unexpanded star field between filtered frames.
     sky: Option<(f64, Raster<3>)>,
+}
+
+enum Foreground {
+    Empty,
+    Spiral(Raster<3>),
+    Passage(Box<Pass>),
+}
+
+/// All distances are in samples. Incline the spinning face-on texture, then
+/// turn its major axis to the requested position angle in the viewport.
+#[derive(Clone, Copy)]
+pub struct Pose {
+    pub center: [f32; 2],
+    pub radius: f32,
+    pub flat: f32,
+    pub angle: f32,
+    pub spin: f32,
 }
 
 /// Straight-alpha conversion depends on just two bytes. Store the same
@@ -76,10 +95,14 @@ static STRAIGHT: [[u8; 256]; 256] = {
 };
 
 impl Scene {
-    pub fn new(seed: u64, stars_only: bool) -> Self {
+    pub fn new(seed: u64, kind: SceneKind) -> Self {
         Self {
             seed,
-            disk: (!stars_only).then(|| galaxy::spiral(seed, 1024)),
+            foreground: match kind {
+                SceneKind::Stars => Foreground::Empty,
+                SceneKind::Flight => Foreground::Spiral(galaxy::spiral(seed, 1024)),
+                SceneKind::Pass => Foreground::Passage(Box::new(Pass::new(seed))),
+            },
             sky: None,
         }
     }
@@ -103,7 +126,52 @@ impl Scene {
         let x0 = (1. - span) * (FOCUS[0] as f32 * dx - 0.5);
         let y0 = (1. - span) * (FOCUS[1] as f32 * dy - 0.5);
         let mut view = sky.zoom(x0, y0, span);
-        self.project(size, at, |idx, rgb, alpha| {
+        match &self.foreground {
+            Foreground::Empty => {}
+            Foreground::Spiral(disk) => {
+                let (pose, opacity) = Pose::flight(size, at);
+                pose.draw(&mut view, disk, opacity);
+            }
+            Foreground::Passage(pass) => pass.draw(&mut view, at),
+        }
+        view
+    }
+
+    /// Transparent pane-sized layer. Kitty composites this over the sky.
+    pub fn foreground(&self, size: Size, at: f64) -> Raster<4> {
+        let mut image = Raster::new(size);
+        if let Foreground::Spiral(disk) = &self.foreground {
+            let (pose, opacity) = Pose::flight(size, at);
+            pose.project(disk, size, opacity, |idx, [r, g, b], a| {
+                image.pixels[idx] = [r, g, b, a]
+            });
+        }
+        image
+    }
+}
+
+impl Pose {
+    fn flight([w, h]: Size, at: f64) -> (Self, f32) {
+        let age = (at + 4.) % 24.;
+        let gain = (age / NEAR_SECONDS).exp2() as f32;
+        let opacity = smooth(0., 3., age as f32) * (1. - smooth(19., 24., age as f32));
+        let radius = 0.24 * h as f32 * gain;
+        let cx = FOCUS[0] as f32 * w as f32 - 0.051 * h as f32 * gain - 0.5;
+        let cy = FOCUS[1] as f32 * h as f32 - 0.018 * h as f32 * gain - 0.5;
+        (
+            Self {
+                center: [cx, cy],
+                radius,
+                flat: 0.68,
+                angle: -0.43,
+                spin: 0.043 * age as f32,
+            },
+            opacity,
+        )
+    }
+
+    pub fn draw(self, view: &mut Raster<3>, disk: &impl Texture<3>, opacity: f32) {
+        self.project(disk, view.size, opacity, |idx, rgb, alpha| {
             let background = &mut view.pixels[idx];
             for k in 0..3 {
                 background[k] = ((u32::from(rgb[k]) * u32::from(alpha)
@@ -112,35 +180,52 @@ impl Scene {
                     / 255) as u8;
             }
         });
-        view
     }
 
-    /// Transparent pane-sized layer. Kitty composites this over the sky.
-    pub fn foreground(&self, size: Size, at: f64) -> Raster<4> {
-        let mut image = Raster::new(size);
-        self.project(size, at, |idx, [r, g, b], a| {
-            image.pixels[idx] = [r, g, b, a]
-        });
-        image
-    }
-
-    fn project(&self, [w, h]: Size, at: f64, mut put: impl FnMut(usize, [u8; 3], u8)) {
-        let Some(disk) = &self.disk else { return };
-        let age = (at + 4.) % 24.;
-        let gain = (age / NEAR_SECONDS).exp2() as f32;
-        let opacity = smooth(0., 3., age as f32) * (1. - smooth(19., 24., age as f32));
+    fn project(
+        self,
+        disk: &impl Texture<3>,
+        size: Size,
+        opacity: f32,
+        mut put: impl FnMut(usize, [u8; 3], u8),
+    ) {
         let alpha: [u8; 256] =
             std::array::from_fn(|i| ((i as f32 * 1.6).min(255.) * opacity).round() as u8);
-        let radius = 0.24 * h as f32 * gain;
-        let cx = FOCUS[0] as f32 * w as f32 - 0.051 * h as f32 * gain - 0.5;
-        let cy = FOCUS[1] as f32 * h as f32 - 0.018 * h as f32 * gain - 0.5;
-        let half = 0.5 * disk.size[0] as f32;
+        self.sample(disk, size, |idx, light| {
+            // Convert the emissive texture to straight alpha only after
+            // interpolation. Faint outer arms let the background through.
+            let intensity = light[0].max(light[1]).max(light[2]);
+            if intensity != 0 {
+                let colors = &STRAIGHT[intensity as usize];
+                put(
+                    idx,
+                    light.map(|c| colors[c as usize]),
+                    alpha[intensity as usize],
+                );
+            }
+        });
+    }
+
+    pub fn sample<const N: usize>(
+        self,
+        disk: &impl Texture<N>,
+        [w, h]: Size,
+        mut put: impl FnMut(usize, [u8; N]),
+    ) {
+        let Self {
+            center: [cx, cy],
+            radius,
+            flat,
+            angle,
+            spin,
+        } = self;
+        let half = 0.5 * disk.side() as f32;
         // Invert the inclined disk's fixed position angle, then its spin.
-        let (s, c) = (-0.43_f32).sin_cos();
-        let (sn, cs) = (0.043 * age as f32).sin_cos();
+        let (s, c) = angle.sin_cos();
+        let (sn, cs) = spin.sin_cos();
         let transform = |x: f32, y: f32| {
             let u = (x * c + y * s) * half / radius;
-            let v = (y * c - x * s) * half / (radius * 0.68);
+            let v = (y * c - x * s) * half / (radius * flat);
             (u * cs + v * sn, v * cs - u * sn)
         };
         let (ux, vx) = transform(1., 0.);
@@ -152,16 +237,7 @@ impl Scene {
                 if u * u + v * v >= half * half {
                     continue;
                 }
-                let light = disk.sample(half + u, half + v);
-                // Convert the emissive texture to straight alpha only after
-                // interpolation. Faint outer arms let the background through.
-                let intensity = light[0].max(light[1]).max(light[2]);
-                if intensity == 0 {
-                    continue;
-                }
-                let colors = &STRAIGHT[intensity as usize];
-                let rgb = light.map(|c| colors[c as usize]);
-                put((y * w + x) as usize, rgb, alpha[intensity as usize]);
+                put((y * w + x) as usize, disk.at(half + u, half + v));
             }
         }
     }
@@ -187,8 +263,8 @@ mod tests {
 
     #[test]
     fn successive_hybrid_poses_are_visible_and_match_filtered_composition() {
-        let mut flight = Scene::new(3, false);
-        let mut background = Scene::new(3, true);
+        let mut flight = Scene::new(3, SceneKind::Flight);
+        let mut background = Scene::new(3, SceneKind::Stars);
         let size = [260, 146];
         let mut previous = Vec::new();
         for t in [1., 1.05, 13., 17.5] {
@@ -211,7 +287,7 @@ mod tests {
 
     #[test]
     fn stars_are_stable_and_time_addressable() {
-        let mut scene = Scene::new(3, true);
+        let mut scene = Scene::new(3, SceneKind::Stars);
         let size = [176, 100];
         let first = scene.filtered(size, 0.);
         assert_eq!(first.pixels, stars(size, 3, 0.).pixels);

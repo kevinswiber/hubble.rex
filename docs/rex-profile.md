@@ -93,6 +93,19 @@ The new trace logged **four waits and four arrivals**. The writer sent 1,454 fre
 
 That leaves a second timing problem. The number of gaps above 25 ms fell from 12 to 5, yet the worst grew to 40.3 ms. That gap included a 10.5 ms paint, a 0.14 ms image write and no wait for paint. The p95 was 17.9 ms. Measure these gaps by subtracting consecutive `elapsed_us` values where `batches` increased. The wait counters show what the writer caught during this run. One pair of runs cannot attribute all of the difference to the change. Keep PNG as the quality reference pending a visible comparison.
 
+## Through the disk
+
+The final `pass` row uses the [group fly-through](rust-flight.md#fly-through-a-group-of-galaxies), shared RGB and the bounded wait. All other settings match the 2916 × 1705 single-spiral trial. This changes the projected areas over time as well as the number of layers. The flight sent 1,454 poses over 24.335 seconds, or 59.75/s. The writer waited for six paints and received all six during the wait. Eleven gaps exceeded 25 ms, the p95 gap was 19.7 ms and the longest was 30.3 ms.
+
+| Phase | Time in seconds | Paint CPU | Saver CPU | Server CPU | Updates/s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Approach | 1–10 | 32.0% | 34.3% | 13.2% | 60.01 |
+| Entry | 11–15 | 38.3% | 39.9% | 9.5% | 59.99 |
+| Disk, gas and stars | 15–18.79 | 43.7% | 44.8% | 6.2% | 60.06 |
+| Next group | 19–24 | 29.0% | 32.0% | 18.5% | 60.00 |
+
+Paint CPU rose during the overlap. The whole flight used 36.5% saver CPU and 12.6% server CPU. The aggregate was lower than the single spiral in this trial, but the two flights spend different amounts of time filling the viewport. The cost of the extra layers alone cannot be inferred by subtracting those totals. These are server-side observations. The shared and PNG payloads matched at the same five test times in both scenes.
+
 ## Collect another trace
 
 Build the [standalone flight](rust-flight.md#try-it) and run it in a Kitty graphics terminal on macOS or Linux. Use a fresh filename. Wait for a full approach and press a key. Run the reader from the repo root.

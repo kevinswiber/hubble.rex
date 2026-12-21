@@ -7,7 +7,7 @@ One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
     hybrid                      Dense sky, up to 20 spiral poses per simulation second
   format=zlib|png|shm           Default zlib, row edits always zlib
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
-  scene=flight|stars            Include the spiral or isolate the star field
+  scene=flight|stars|pass       One spiral, stars only or a fly-through (filtered)
   fps=60                        Target ticks per second (1..60)
   scale=0.5                     Painting resolution (0.25..1)
   speed=1                       Camera speed (0.05..4)
@@ -32,11 +32,18 @@ pub enum Format {
     Shm,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneKind {
+    Flight,
+    Stars,
+    Pass,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
     pub mode: Mode,
     pub format: Format,
-    pub stars_only: bool,
+    pub scene: SceneKind,
     pub fps: u32,
     pub scale: f64,
     pub speed: f64,
@@ -52,7 +59,7 @@ impl Config {
         let mut c = Self {
             mode: Mode::Dense,
             format: Format::Zlib,
-            stars_only: false,
+            scene: SceneKind::Flight,
             fps: 60,
             scale: 0.5,
             speed: 1.,
@@ -88,7 +95,9 @@ impl Config {
                 ("format", "zlib") => c.format = Format::Zlib,
                 ("format", "png") => c.format = Format::Png,
                 ("format", "shm") => c.format = Format::Shm,
-                ("scene", "stars" | "flight") => c.stars_only = value == "stars",
+                ("scene", "stars") => c.scene = SceneKind::Stars,
+                ("scene", "flight") => c.scene = SceneKind::Flight,
+                ("scene", "pass") => c.scene = SceneKind::Pass,
                 ("trust", "0" | "1") => c.trust = value == "1",
                 ("fps", _) => {
                     c.fps = value
@@ -106,6 +115,9 @@ impl Config {
                 }
                 _ => return Err(invalid()),
             }
+        }
+        if c.scene == SceneKind::Pass && c.mode != Mode::Filtered {
+            return Err("scene=pass requires mode=filtered".into());
         }
         if c.format == Format::Shm
             && (!kitty_graphics::shared::AVAILABLE
@@ -135,11 +147,16 @@ mod tests {
     fn default_flight_and_overrides() {
         let c = Config::parse(std::iter::empty()).unwrap();
         assert_eq!((c.mode, c.scale, c.fps, c.seed), (Mode::Dense, 0.5, 60, 3));
-        assert!(!c.stars_only && !c.trust && !c.stats && !c.trace);
+        assert_eq!(c.scene, SceneKind::Flight);
+        assert!(!c.trust && !c.stats && !c.trace);
         assert_eq!(c.format, Format::Zlib);
         assert_eq!(c.mbps, 0.);
         let c = Config::parse(["mode=retained", "mbps=0.5", "scene=stars"].into_iter()).unwrap();
-        assert_eq!((c.mode, c.mbps, c.stars_only), (Mode::Retained, 1., true));
+        assert_eq!(
+            (c.mode, c.mbps, c.scene),
+            (Mode::Retained, 1., SceneKind::Stars)
+        );
+        assert!(Config::parse(["scene=pass", "mode=filtered"].into_iter()).is_ok());
     }
 
     #[test]
@@ -156,6 +173,7 @@ mod tests {
             "mode=bad",
             "format=jpeg",
             "scene=near",
+            "scene=pass",
             "fps=0",
             "fps=61",
             "speed=inf",

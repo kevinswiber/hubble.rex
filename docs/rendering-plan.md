@@ -30,7 +30,9 @@ Keep the reference motion and image quality fixed. Use the profile to choose a c
 
 **Decision.** Keep changes that reduce measured cost without worsening motion, detail, wake or resize behavior. Record the conditions that would justify revisiting rejected changes.
 
-## 4. Exercise a representative Hubble flight
+## 4. Exercise a representative Hubble flight · prototype measured
+
+[`scene=pass`](rust-flight.md#fly-through-a-group-of-galaxies) brings in companions, dust, gas and nearby stars. [Motion and pixel checks](rendering-decisions.md#what-changes-on-a-fly-through) and [an isolated pass](rex-profile.md#through-the-disk) passed. The real plugin launched the command in an isolated floating pane and returned to the parent on dismissal. The next visual comparison should include the new scene on an attached client.
 
 Bring multiple galaxies, a fly-through, dust and gas into an opt-in Rust scene in small steps. Keep the single spiral as a stable benchmark. Compare against the Lua flight at the same key moments, including approach, passage and exit. Recheck the cost of the overlap between layers before porting more galaxy types.
 

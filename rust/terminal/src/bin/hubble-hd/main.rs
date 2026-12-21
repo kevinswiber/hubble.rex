@@ -5,6 +5,7 @@ mod config;
 mod cost;
 mod galaxy;
 mod paint;
+mod pass;
 mod present;
 mod raster;
 mod scene;

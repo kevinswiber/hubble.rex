@@ -9,6 +9,13 @@ use std::{hint::black_box, time::Instant};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn shared_images_match_decoded_png() {
+    for scene in ["scene=flight", "scene=pass"] {
+        compare_pixels(scene);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn compare_pixels(scene: &str) {
     use crate::{
         config::Config,
         paint::{Layer, Painter, Request},
@@ -16,7 +23,8 @@ fn shared_images_match_decoded_png() {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use rustix::{mm, shm};
     let mut painters = ["format=png", "format=shm"].map(|format| {
-        let config = Config::parse(["mode=filtered", "scale=0.375", format].into_iter()).unwrap();
+        let config =
+            Config::parse(["mode=filtered", "scale=0.375", format, scene].into_iter()).unwrap();
         Painter::new(config, None)
     });
     for at in [0., 3.6, 11.5, 17., 23.95] {
@@ -92,12 +100,56 @@ fn shared_images_match_decoded_png() {
     }
 }
 
+/// Compare change in light against a slow area reference. A still image
+/// would have zero flicker but also lose the true motion of the disk.
+#[test]
+#[ignore = "manual release-mode comparison against 64 samples per pixel"]
+fn compare_minification() {
+    use crate::raster::{Mipmaps, Texture};
+    const WIDTH: usize = 80;
+    const FRAMES: usize = 25;
+    let disk = crate::galaxy::spiral(3, 1024);
+    let maps = Mipmaps::new(crate::galaxy::spiral(3, 1024));
+    let small = maps.for_radius(WIDTH as f32 / 2.);
+    let step = disk.side() as f32 / WIDTH as f32;
+    let mut squared_error = [0.; 2];
+    for i in 0..WIDTH * WIDTH {
+        let x = (i % WIDTH) as f32 + 0.5;
+        let y = ((i / WIDTH) as f32 + 0.5) * step;
+        let mut previous = [[0.; 3]; 2];
+        for frame in 0..FRAMES {
+            let x = (x + frame as f32 / 12.) * step;
+            let mut reference = [0.; 3];
+            for j in 0..64 {
+                let offset = |k: i32| (k as f32 - 3.5) * step / 8.;
+                let sample = disk.sample(x + offset(j % 8), y + offset(j / 8));
+                for k in 0..3 {
+                    reference[k] += f64::from(sample[k]) / 64.;
+                }
+            }
+            for (method, rgb) in [disk.sample(x, y), small.at(x, y)].into_iter().enumerate() {
+                for k in 0..3 {
+                    let error = f64::from(rgb[k]) - reference[k];
+                    if frame > 0 {
+                        squared_error[method] += (error - previous[method][k]).powi(2);
+                    }
+                    previous[method][k] = error;
+                }
+            }
+        }
+    }
+    let n = WIDTH * WIDTH * 3 * (FRAMES - 1);
+    let [raw, filtered] = squared_error.map(|s| (s / n as f64).sqrt());
+    println!("RMS frame-change error per channel: bilinear {raw:.3}, mipmaps {filtered:.3}");
+    assert!(filtered < raw);
+}
+
 #[test]
 #[ignore = "manual release-mode diagnostic, no timing assertions"]
 fn compare_frame_costs() {
     const N: usize = 48;
     let size = [1032, 580];
-    let mut scene = Scene::new(3, false);
+    let mut scene = Scene::new(3, crate::config::SceneKind::Flight);
     let mut encoders = [Encoder::default(), Encoder::default()];
     let mut out = Vec::new();
     let mut painting = [0.; 2];

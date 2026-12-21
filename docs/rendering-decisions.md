@@ -164,6 +164,20 @@ In the [CSV](flight-measurements.csv), `972c395` is the original three-mode bina
 
 The [Rex measurements](rex-profile.md#send-pixels-through-local-shared-memory) found the biggest opportunity in the server. Passing the same RGB pixels through a local shared object cut combined saver and server CPU from 102% to 57% of a core on an unattached server. It also missed nine more updates. Keep this path opt-in. Track time between completed batches alongside CPU and check both sides of the terminal connection. The name of a shared object costs very little to send, even when its contents are large.
 
+## What changes on a fly-through?
+
+We kept the single spiral as a control. After sharing its projection code with the [new scene](rust-flight.md#fly-through-a-group-of-galaxies), we compared twelve seed 3 poses with `8fde446`. The RGB composites and transparent RGBA foregrounds matched exactly at 759 × 444, including both sides of the first sky change and the fade.
+
+**Motion through the disk.** The Lua saver's `Field:rate` and `Field:carry` describe how the three layers accelerate. With normal speed and the rush starting at second 11, the disk grows by a factor of `1 / (1 - t × ln(2) / 6)` at time `t` after entry. The gas and stars start at their own doubling rates and pick up speed as the disk accelerates. The [Rust pass](../rust/terminal/src/bin/hubble-hd/pass.rs) integrates these rates directly. We compared seven points, from six seconds before entry to the tenfold zoom at exit. The largest relative difference from Lua's 50 ms integration steps was under 0.02%. The camera path and artwork remain specific to the Rust experiment.
+
+**Distant detail.** A single sample of a 1,024-pixel disk projected just 80 pixels wide can miss a star cluster and find it again on the next frame. For the new scene we precompute progressively smaller images by averaging groups of four pixels. At each projected radius we blend two adjacent resolutions, keeping the same pixel centers. The single-spiral control keeps its original sampler.
+
+We translated the disk one twelfth of a pixel per frame over 25 frames. For each color channel we compared the change in brightness between frames with the change in an 8 × 8 subpixel average. The root mean square error on a 0–255 scale fell from **6.244 with bilinear sampling to 0.879 with mipmaps**. This measures one source of shimmer in a controlled translation. Camera timing, terminal scaling and display cadence can still cause uneven motion. Check the [actual flight profile](rex-profile.md#through-the-disk) separately.
+
+```fish
+cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd compare_minification -- --ignored --nocapture
+```
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

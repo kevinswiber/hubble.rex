@@ -61,7 +61,7 @@ pub struct Painter {
 impl Painter {
     pub fn new(config: Config, band_limit: Option<usize>) -> Self {
         Self {
-            scene: Scene::new(config.seed, config.stars_only),
+            scene: Scene::new(config.seed, config.scene),
             config,
             encoder: Encoder::default(),
             band_limit,

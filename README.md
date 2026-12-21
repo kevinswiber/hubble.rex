@@ -13,7 +13,7 @@ It is a screensaver for [Rex](https://www.superlogical.com/rex/docs) through [sc
 
 [The kinds of galaxy](docs/galaxies.md) has pictures of all 17 kinds that `hubble-hd` paints.
 
-There is also an [experimental Rust flight](docs/rust-flight.md). It runs without LuaJIT and compares four ways to move a star field and one rotating spiral. The [experiment log](docs/rendering-decisions.md) covers jitter, compression and the costs of each approach. The two savers above still use their usual launchers.
+There is also an [experimental Rust flight](docs/rust-flight.md). It runs without LuaJIT. Try a [fly-through](docs/rust-flight.md#fly-through-a-group-of-galaxies) or compare four ways to move a star field and one rotating spiral. The [experiment log](docs/rendering-decisions.md) covers jitter, compression and the costs of each approach. The two savers above still use their usual launchers.
 
 None of this is a photograph. The program paints every galaxy itself. The project isn't affiliated with NASA, ESA, or STScI.
 

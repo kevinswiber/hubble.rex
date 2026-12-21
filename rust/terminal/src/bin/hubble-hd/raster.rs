@@ -7,6 +7,97 @@ pub struct Raster<const N: usize> {
     pub pixels: Vec<[u8; N]>,
 }
 
+/// Images projected by the camera are square. Coordinates stay in the
+/// original texture's pixel centers even when sampling a smaller level.
+pub trait Texture<const N: usize> {
+    fn side(&self) -> u32;
+    fn at(&self, x: f32, y: f32) -> [u8; N];
+}
+
+impl<const N: usize> Texture<N> for Raster<N> {
+    fn side(&self) -> u32 {
+        self.size[0]
+    }
+
+    #[inline]
+    fn at(&self, x: f32, y: f32) -> [u8; N] {
+        self.sample(x, y)
+    }
+}
+
+/// Filter out unresolved stars before shrinking a disk. Blend adjacent
+/// levels to avoid a visible jump when the projected size crosses a power of two.
+pub struct Mipmaps(Vec<Raster<3>>);
+
+impl Mipmaps {
+    pub fn new(image: Raster<3>) -> Self {
+        let mut levels = vec![image];
+        while let Some(last) = levels.last() {
+            let side = last.side() as usize;
+            if side < 4 || !side.is_multiple_of(2) {
+                break;
+            }
+            let mut next = Raster::new([(side / 2) as u32; 2]);
+            for (idx, pixel) in next.pixels.iter_mut().enumerate() {
+                let i = (idx / (side / 2)) * 2 * side + 2 * (idx % (side / 2));
+                *pixel = std::array::from_fn(|k| {
+                    let sum: u16 = [i, i + 1, i + side, i + side + 1]
+                        .map(|index| u16::from(last.pixels[index][k]))
+                        .iter()
+                        .sum();
+                    ((sum + 2) / 4) as u8
+                });
+            }
+            levels.push(next);
+        }
+        Self(levels)
+    }
+
+    pub fn for_radius(&self, radius: f32) -> impl Texture<3> + '_ {
+        let side = self.0[0].side();
+        let level = (side as f32 / (2. * radius))
+            .log2()
+            .clamp(0., (self.0.len() - 1) as f32);
+        let fine = &self.0[level as usize];
+        let coarse = &self.0[level.ceil() as usize];
+        Filtered {
+            side,
+            fine,
+            coarse,
+            scale: fine.side() as f32 / side as f32,
+            weight: (level.fract() * 256.).round() as u32,
+        }
+    }
+}
+
+struct Filtered<'a> {
+    side: u32,
+    fine: &'a Raster<3>,
+    coarse: &'a Raster<3>,
+    scale: f32,
+    weight: u32,
+}
+
+impl Texture<3> for Filtered<'_> {
+    fn side(&self) -> u32 {
+        self.side
+    }
+
+    #[inline]
+    fn at(&self, x: f32, y: f32) -> [u8; 3] {
+        let (x, y) = ((x + 0.5) * self.scale, (y + 0.5) * self.scale);
+        let a = self.fine.sample(x - 0.5, y - 0.5);
+        if self.weight == 0 {
+            return a;
+        }
+        let b = self.coarse.sample(0.5 * x - 0.5, 0.5 * y - 0.5);
+        std::array::from_fn(|k| {
+            ((u32::from(a[k]) * (256 - self.weight) + u32::from(b[k]) * self.weight + 128) >> 8)
+                as u8
+        })
+    }
+}
+
 /// Adjacent source samples and the fixed-point weight of the second.
 #[derive(Clone, Copy)]
 struct Axis {
@@ -102,6 +193,26 @@ impl<const N: usize> Raster<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distant_checks_average_without_a_level_jump() {
+        let mut image = Raster::new([64, 64]);
+        for (idx, pixel) in image.pixels.iter_mut().enumerate() {
+            *pixel = [
+                if (idx + idx / 64) % 2 == 0 { 255 } else { 0 },
+                idx as u8,
+                40,
+            ];
+        }
+        let maps = Mipmaps::new(image);
+        for i in 0..64 {
+            let x = i as f32 + 0.25;
+            let a = maps.for_radius(8.0001).at(x, 25.15);
+            let b = maps.for_radius(7.9999).at(x, 25.15);
+            assert_eq!(a, b);
+            assert_eq!(a[0], 128);
+            assert_eq!(a[2], 40);
+        }
+    }
     #[test]
     fn cached_axes_match_point_sampling() {
         for size @ [w, h] in [[1, 5], [15, 1], [121, 57]] {

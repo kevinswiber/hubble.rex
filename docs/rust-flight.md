@@ -2,7 +2,7 @@
 
 For a smooth local flight, try **Filtered with PNG at 60 ticks/s**, starting at scale 0.375. Try 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** uses less CPU and traffic on the test Mac. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
 
-This experiment paints a star field and one approaching, rotating spiral. It repeats the approach every 24 seconds at normal speed. The [full LuaJIT saver](../README.md) still has the other galaxies, fly-throughs, gas and supernovae. The Rust command is separate and has its own options.
+The default experiment paints a star field and one approaching, rotating spiral. It repeats the approach every 24 seconds at normal speed. A second scene lets you fly through a group of spirals. The [full LuaJIT saver](../README.md) still has more galaxy types, a changing course and supernovae. The Rust command is separate and has its own options.
 
 ## Try it
 
@@ -29,6 +29,22 @@ $flight --help
 
 Defaults are `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0`. The seed varies the scene. All modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
 
+### Fly through a group of galaxies
+
+Add `scene=pass` to a Filtered command. Leave the seed, scale, frame rate and format unchanged to compare with the single spiral.
+
+```fish
+rust/target/release/hubble-hd scene=pass mode=filtered scale=0.375 fps=60 format=png
+```
+
+![A blue spiral approaching from the left with pink and blue glowing gas across its arms](rust-pass.png)
+
+*The Rust renderer at second 15, seed 3, 759 × 444 samples.*
+
+Watch the small companions as they move off screen. At second 11 the camera enters the disk off center. The spiral stops turning and expands faster. Gas and dust cross the arms, then nearby stars pass even faster as the next group comes into view. The disk fades by second 18.79. The next group approaches from the other side. The camera keeps moving across the 24-second boundary.
+
+The [motion comparison](rendering-decisions.md#what-changes-on-a-fly-through) explains how this uses the Lua flight's speeds and reduces shimmer in distant galaxies. The [server profile](rex-profile.md#through-the-disk) covers the overlapping layers.
+
 ### In Rex
 
 Add a name to the existing [screensaver.rex command table](https://github.com/kevinswiber/screensaver.rex#any-terminal-program) before setup. Use an absolute path on the machine running the saver. Pick **Hubble flight** with **Choose Screensaver…** to try it without changing the configured default.
@@ -42,6 +58,8 @@ opts.savers["hubble-flight"] = {
 ```
 
 Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. [Automatic load and battery adjustments](rendering.md#can-a-saver-adjust-while-it-runs) remain proposals.
+
+Use `"scene=pass"` in the command array for the fly-through. On an isolated server, `screensaver.rex` at `333dc45` opened the shared version with `Pane.show`. We verified the foreground process path and that sending `q` removed just the saver and left its parent pane running. This exercised a direct command launch without the idle watcher or a graphical app.
 
 On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
 

@@ -1,6 +1,6 @@
 use crate::{
     camera::{DEEP_SECONDS, NEAR_SECONDS, Size, crop, span},
-    config::{Config, Format, Mode},
+    config::{Config, Format, Mode, SceneKind},
     paint::{Layer, Painter, Request, Upload},
     scene::sky_time,
     trace::{Stats, Trace, thread_cpu},
@@ -67,7 +67,7 @@ impl Display {
             } else {
                 (Layer::Spiral, 10.)
             };
-            let turn_due = !c.stars_only && (spiral * hz).floor() < (at * hz).floor();
+            let turn_due = c.scene != SceneKind::Stars && (spiral * hz).floor() < (at * hz).floor();
             if sky < base && (!turn_due || sky <= spiral) {
                 (Layer::Sky, base)
             } else if turn_due {
@@ -414,7 +414,7 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
                 Layer::Spiral | Layer::Overlay => stats.spirals += 1,
                 Layer::Composite => {
                     stats.skies += 1;
-                    stats.spirals += u64::from(!config.stars_only);
+                    stats.spirals += u64::from(config.scene != SceneKind::Stars);
                 }
             }
         }
