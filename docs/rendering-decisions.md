@@ -267,6 +267,18 @@ $test_pass --seconds 2.1 --expect-rate-changes 0 $scene mbps=4
 
 Results depend on the machine. Omit `--expect-rate-changes` to inspect transitions on a different host. Keep a separate cap for known link limits or battery policy. Neither automatic power detection nor a change to Dense is part of this experiment.
 
+## Should a remote viewer trigger a lower rate?
+
+**Keep the rate for now.** In the [iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer), the viewer liked the motion and Hubble spent an average of 0.118 ms writing each image on the Mac. A local viewer gave 0.128 ms. In both cases Rex read shared images locally. The viewer's location alone tells us little about the link or its ability to keep up.
+
+Both exit reports showed five ticks without an update. That number combines startup with any later holds and misses deadlines the clock skipped entirely. The [exit summary](rust-flight.md#read-the-exit-summary) now records when the first batch finished and times the gaps between batches for the whole flight. Compare those gaps with viewer timestamps. If the sender is regular while the viewer stalls, look downstream before changing the painter.
+
+**A short write can hide a long wait.** In a separate [simulated terminal](../tests/shm_reader.py), we held the second shared image for 90 ms. Hubble's longest write was 1.1 ms and `skipped_ticks` stayed at zero. Waiting for the reader to release the image happened between writes. Both Hubble and the test reader measured one gap over 25 ms, about 116 ms. This checks the diagnostic without attributing a delay to the iPad.
+
+```fish
+python3 tests/terminal.py --rust --pane 128x36x8x16 --stats --seconds 1.55 --check-motion --shm-reader delay scene=pass mode=filtered format=auto scale=0.375 fps=60
+```
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

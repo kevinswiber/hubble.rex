@@ -4,7 +4,33 @@ Switching the Rust fly-through from PNG to shared RGB [saved 17% across Hubble a
 
 Those Mac app comparisons used the earlier Filtered renderer. The [updated flight](#checking-the-new-camera-clock) eliminated two sources of uneven motion in Hubble. We measured it with an isolated Rex server. Its cost and timing with the Mac app attached remain open.
 
-These are local diagnostics on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
+The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit unless otherwise noted. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
+
+## A remote iPad and a local viewer
+
+**Keep Filtered at 0.375 and 60 Hz for this setup.** On 21 December 2026 the viewer reported good motion in a manual trial with Rex for iOS on a remote iPad followed by a local run. Both selected shared RGB. Hubble saw no sustained write pressure that would justify slowing down solely because the viewer was remote.
+
+```fish
+./rust/target/release/hubble-hd scene=pass mode=filtered format=auto scale=0.375 fps=60 --stats
+```
+
+| Hubble on the Mac | Remote iPad | Local |
+| --- | ---: | ---: |
+| Ticks | 7,911 | 2,640 |
+| Completed composites | 7,906 | 2,635 |
+| RGB bytes in local shared memory | 8,004,825,000 | 2,663,953,380 |
+| RGB bytes per composite | 1,012,500 | 1,010,988 |
+| Kitty upload command bytes | 695,728 | 231,880 |
+| Paint per composite (total) | 3.110 ms (24,588.0 ms) | 2.723 ms (7,173.8 ms) |
+| Prepare transfer per composite (total) | 0.040 ms (314.6 ms) | 0.053 ms (139.7 ms) |
+| Write per composite (total) | 0.118 ms (931.2 ms) | 0.128 ms (337.4 ms) |
+| Longest write | 3.8 ms | 1.7 ms |
+
+Each batch placed a new image with both sky and spiral. Divide the totals by completed composites. The stages can overlap and measure elapsed time. Mean paint time was 14.2% higher in the iPad run. The runs covered different portions of the flight, lasted different lengths and had slightly different sample counts. We cannot attribute the difference to the viewer or infer CPU use from these totals.
+
+The **8.00 GB** measures local pixel transfers from Hubble to the Rex server. In both runs each upload command averaged 88 bytes because it referred to a shared object. The iPad connected downstream of that handoff. Measuring the actual link requires a separate byte counter between Rex and the viewer. An inline `mbps` limit only paces Hubble's uploads.
+
+Both runs had five more ticks than batches. Startup could explain all five. The original summaries recorded no paint waits, edits or rate changes. With adaptation off, `skipped_ticks=0` tells us nothing about missed deadlines. The [new exit summary](rust-flight.md#read-the-exit-summary) separates startup from later gaps. Neither version measures which updates the iPad displayed.
 
 ## Original LuaJIT and Rust in the Mac app
 

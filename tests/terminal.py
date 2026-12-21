@@ -36,6 +36,7 @@ LAYERS = {1: "deep", 2: "middle", 3: "near", 4: "pass", 5: "veil", 6: "through",
 GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 FRAME_END = b"\x1b[?2026l"
 LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
+TAIL_SIZE = 1024  # Screen restoration plus the full --stats line.
 
 
 def report_window(start, end, times, counts, origin):
@@ -205,10 +206,10 @@ while time.monotonic() - started < options.seconds + 6:
             elif b"\x1b_Ga=f,i=1," in probe and options.frame_edits:
                 reply = b"\x1b_Gi=1,r=1;OK\x1b\\"
             os.write(terminal, reply + b"\x1b[?62;22c")
-        if options.timing_only and len(output) > 1024:
+        if options.timing_only and len(output) > TAIL_SIZE:
             # Keep split terminators and the final counters across read boundaries.
-            probe_start = max(0, probe_start - (len(output) - 1024))
-            del output[:-1024]
+            probe_start = max(0, probe_start - (len(output) - TAIL_SIZE))
+            del output[:-TAIL_SIZE]
     if key_at is None and time.monotonic() - (measuring if options.timing_only else started) > options.seconds:
         key_at = time.monotonic()
         if options.shm_reader == "hangup":
@@ -221,6 +222,7 @@ _, status, usage = os.wait4(child, 0)
 status, ended = os.waitstatus_to_exitcode(status), time.monotonic()
 output = bytes(output)
 problems = []
+expected_counts = dict(batches=len(frames))
 
 if probe_shm:
     reader.check_exit()
@@ -417,6 +419,8 @@ elif not options.timing_only:
             problems.append("the resize did not interrupt an upload")
         skies = layers.get(1, [0])[0]
         spirals = (skies if settings.get("scene") != "stars" else 0) if composite else layers.get(2, [0])[0]
+        expected_counts.update(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
+                               skies=skies, spirals=spirals, shared_bytes=reader.bytes if shared else 0)
         if trace:
             from flight_profile import poses, read_trace, scheduled_ticks, summarize
 
@@ -425,9 +429,6 @@ elif not options.timing_only:
                 rows = read_trace(trace)
             result = summarize(rows)
             counts = rows[-1]
-            expected_counts = dict(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
-                                   batches=len(frames), skies=skies, spirals=spirals,
-                                   shared_bytes=reader.bytes if shared else 0)
             for key, expected_count in expected_counts.items():
                 if counts[key] != expected_count:
                     problems.append(f"trace {key}={counts[key]}, measured {expected_count}")
@@ -451,16 +452,6 @@ elif not options.timing_only:
             elif counts["rate_changes"] or counts["skipped_ticks"]:
                 problems.append("changed rate without adaptive=1")
             print(f"checked {len(rows)} trace ticks against the terminal stream")
-        if options.stats:
-            selected = "shm" if shared else "png" if png else "zlib"
-            if f"format={selected}".encode() not in output.split(LEFT_ALTERNATE_SCREEN)[-1]:
-                problems.append(f"expected stats for format={selected}")
-            totals = re.search(rb" uploads=(\d+) upload_bytes=(\d+) edits=(\d+) ", output[-512:])
-            if not totals or tuple(map(int, totals.groups())) != (uploads - partial_bases, transmitted, edits):
-                problems.append("Rust transfer counters disagree with the received bytes")
-            poses = re.search(rb" skies=(\d+) spirals=(\d+) ", output[-512:])
-            if not poses or tuple(map(int, poses.groups())) != (skies, spirals):
-                problems.append("Rust replacement counters disagree with placed images")
         expected = {1} if composite or settings.get("scene") == "stars" else {1, 2}
         if images or sent or placements:
             problems.append("the Rust command left images behind")
@@ -481,12 +472,37 @@ elif not options.timing_only:
         problems.append("no placement at the new size")
 
 if not options.no_graphics and not png_error and not shm_error:
-    if options.timing_only:
-        counters = re.search(rb" batches=(\d+) uploads=\d+ upload_bytes=\d+ edits=(\d+) ", output[-512:])
-        if not counters or int(counters[1]) != len(frames):
-            problems.append("missing Rust counters or the number of batches disagrees")
-        elif options.frame_edits and int(counters[2]) == 0:
-            problems.append("no row edits recorded")
+    if options.rust and options.stats:
+        report = output[-TAIL_SIZE:].partition(LEFT_ALTERNATE_SCREEN)[2].decode(errors="replace").strip()
+        fields = dict(re.findall(r"(\w+)=(\S+)", report))
+        selected = "shm" if shared else "png" if png else "zlib"
+        for key, value in dict(expected_counts, format=selected).items():
+            if fields.get(key) != str(value):
+                problems.append(f"stats {key}={fields.get(key)}, expected {value}")
+        try:
+            if options.frame_edits and int(fields["edits"]) < 1:
+                problems.append("no row edits recorded")
+            first_tick, ticks = int(fields["first_batch_tick"]), int(fields["ticks"])
+            first_ms, elapsed_ms = float(fields["first_batch_ms"]), float(fields["elapsed_ms"])
+            if frames and not (1 <= first_tick <= ticks - len(frames) + 1 and 0 <= first_ms <= elapsed_ms):
+                problems.append("first batch timing disagrees with the run totals")
+            hz = float(fields["sender_hz"])
+            gap, long_gaps = float(fields["sender_max_ms"]), int(fields["sender_gt25"])
+            # A slow PTY reader can see several updates in a single read. Check
+            # relationships at the sender without equating the two clocks.
+            intervals = max(0, len(frames) - 1)
+            if not (0 <= long_gaps <= intervals and (gap >= 25 if long_gaps else 0 <= gap <= 25)):
+                problems.append("long gap count disagrees with the longest sender interval")
+            if intervals:
+                # Allow for rounding to 0.01 Hz and 0.1 ms.
+                if not (hz > 0 and 1000 * intervals / (hz + 0.005) <= elapsed_ms - first_ms + 0.1):
+                    problems.append("sender intervals exceed the time after the first batch")
+            elif hz or gap:
+                problems.append("reported a sender interval without two batches")
+            if sys.platform in ("darwin", "linux") and not 0 <= float(fields["saver_cpu_pct"]) < float("inf"):
+                problems.append("invalid saver CPU usage")
+        except (KeyError, ValueError) as error:
+            problems.append(f"missing or invalid Rust statistics: {error}")
     if not frames:
         problems.append(f"it drew nothing: {output[-200:]!r}")
     else:
@@ -528,14 +544,14 @@ if not options.no_graphics and not png_error and not shm_error:
                 names = {1: "filtered" if composite else "sky", 2: "spiral"} if options.rust else LAYERS
                 print(f"  {names.get(z, z)}: {count} images, {size / 1e6:.1f} MB")
         if options.rust:
-            print(output.split(LEFT_ALTERNATE_SCREEN)[-1].decode(errors="replace").strip()[-256:])
+            print(report)
     if closed_at is None:
         problems.append("it was still running six seconds after the key")
     elif key_at is None:
         problems.append(f"exited before the key with status {status}: {output[-200:]!r}")
     elif status != 0:
         problems.append(f"it left with status {status}")
-    elif LEFT_ALTERNATE_SCREEN not in output[-512:]:
+    elif LEFT_ALTERNATE_SCREEN not in output[-TAIL_SIZE:]:
         problems.append("it didn't put the terminal back")
     else:
         print(f"closed {closed_at - key_at:.3f} s after dismissal")

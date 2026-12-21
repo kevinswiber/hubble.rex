@@ -41,7 +41,7 @@ Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, th
 
 Hubble still requires a successful base graphics query unless `trust=1`. A shared memory probe needs a positive reply and a reader that removes the test object's name. A missing facility, refusal or unconfirmed removal lets Hubble try PNG. Terminal I/O errors end the run. If a reader accepts the probe and later stops releasing images, Hubble cleans up and exits. It never switches formats in the middle of a flight.
 
-The probe checks the handoff to the terminal server. A remote viewer can still be downstream. Use an explicit byte budget for a limited link. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
+The probe checks the handoff to the terminal server. In a [remote iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer) the server could open shared RGB on the Mac. Hubble cannot observe how Rex forwards the images. An explicit byte budget paces inline uploads to the server. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
 
 ### Fly through a group of galaxies
 
@@ -199,6 +199,20 @@ end
 $reader --seconds 7 --frame-edits --read-mbps 16 mode=dense fps=24 mbps=8
 ```
 
-`--stats` on the binary reports ticks, changed batches, base uploads, image-transfer bytes and edits. `skies` and `spirals` count new views of each layer placed on screen. Moving a crop alone increments neither counter. A composite frame counts for both unless the scene is stars only. It also totals paint, encode and transfer time and gives the longest transfer in milliseconds. Those times can overlap. Transfer time includes input checks and flushing. It excludes deliberate delays between transfers.
-
 On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, the three original modes and later the PNG Filtered and Hybrid paths opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. The [Mac viewer comparison](rex-profile.md#same-pane-both-orders) used a directly launched command in a temporary pane. Remote viewer cost remains unmeasured.
+
+### Read the exit summary
+
+Use `--stats` for a whole run of any length. It prints one line after restoring the terminal. A batch is a synchronized update that Hubble finished flushing. Rex can still buffer it or skip displaying it.
+
+| Question | Fields to read |
+| --- | --- |
+| How much time went into startup? | `first_batch_ms` and `elapsed_ms` start just before terminal setup and probes. The first stops at the first completed batch. The second includes dismissal and cleanup. `first_batch_tick` starts at 1. Both first-batch fields are zero if no update completed. |
+| Did we send on every tick after startup? | For a run with at least one batch, subtract `first_batch_tick - 1` from `ticks - batches`. If the difference is zero, every observed tick from the first batch onward produced an update. The clock can skip expired deadlines before counting a tick. |
+| How regular were the updates? | `sender_hz` divides `batches - 1` by the seconds from first to last batch. `sender_max_ms` is the longest gap between them. `sender_gt25` counts gaps strictly over 25 ms. These fields are zero with fewer than two batches. A 33 ms gap is normal at 30 Hz. |
+| How much CPU did Hubble use? | On macOS and Linux, `saver_cpu_pct` measures process CPU over `elapsed_ms`, with 100% equal to one core. Measure Rex and the viewer separately. |
+| Which layers got fresh pixels? | `skies` and `spirals` count freshly placed views of each layer. A moving crop increments neither counter. A composite counts for both unless the scene is stars only. |
+| What did Hubble send? | `uploads` counts base uploads and `edits` counts row edits. `upload_bytes` counts the image commands including inline data. `shared_bytes` counts RGB bytes handed off locally. `format` gives the selected transfer. |
+| How long did the work take? | `paint_ms`, `encode_ms` and `write_ms` are elapsed totals that can overlap. `max_write_ms` measures the longest single transfer. Transfers include input checks and flushing. They exclude deliberate pacing and [waiting for a shared image to be released](rendering-decisions.md#should-a-remote-viewer-trigger-a-lower-rate). |
+
+For a closer look at specific intervals, [collect a trace](rex-profile.md#collect-another-trace) instead. Its clock starts after the probes and it keeps only the first 3,600 ticks.

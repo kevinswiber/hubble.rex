@@ -2,7 +2,7 @@
 use saver_terminal::Screen;
 use std::{
     io::{self, Write},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub fn thread_cpu(enabled: bool) -> Duration {
@@ -56,11 +56,79 @@ pub struct Stats {
     pub write_cpu: Duration,
 }
 
+/// One aggregate for the entire --stats run, independent of the trace limit.
+/// Completion means the synchronized update was flushed to the terminal.
+pub struct Summary {
+    start: Instant,
+    cpu_start: Duration,
+    first_tick: u64,
+    first: Duration,
+    last: Duration,
+    max_gap: Duration,
+    gaps_gt25: u64,
+}
+
+impl Summary {
+    pub fn start() -> Self {
+        Self {
+            start: Instant::now(),
+            cpu_start: cpu_time(false),
+            first_tick: 0,
+            first: Duration::ZERO,
+            last: Duration::ZERO,
+            max_gap: Duration::ZERO,
+            gaps_gt25: 0,
+        }
+    }
+
+    pub fn sent(&mut self, tick: u64) {
+        self.record(tick, self.start.elapsed());
+    }
+
+    fn record(&mut self, tick: u64, now: Duration) {
+        if self.first_tick == 0 {
+            self.first_tick = tick;
+            self.first = now;
+        } else {
+            let gap = now - self.last;
+            self.max_gap = self.max_gap.max(gap);
+            self.gaps_gt25 += u64::from(gap > Duration::from_millis(25));
+        }
+        self.last = now;
+    }
+
+    fn sender_hz(&self, batches: u64) -> f64 {
+        let span = self.last - self.first;
+        if batches < 2 || span.is_zero() {
+            return 0.;
+        }
+        (batches - 1) as f64 / span.as_secs_f64()
+    }
+}
+
 impl Stats {
-    pub fn report(&self, format: crate::config::Format) {
+    pub fn report(&self, format: crate::config::Format, summary: &Summary) {
+        let elapsed = summary.start.elapsed();
+        let cpu = cpu_time(false).saturating_sub(summary.cpu_start);
+        let cpu_field = if cfg!(any(target_os = "macos", target_os = "linux")) && !elapsed.is_zero()
+        {
+            format!(
+                " saver_cpu_pct={:.2}",
+                100. * cpu.as_secs_f64() / elapsed.as_secs_f64()
+            )
+        } else {
+            String::new()
+        };
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
         eprintln!(
-            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1} format={}",
+            concat!(
+                "ticks={} batches={} uploads={} upload_bytes={} edits={} ",
+                "skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} ",
+                "rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} ",
+                "write_ms={:.1} max_write_ms={:.1} elapsed_ms={:.1}{} ",
+                "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
+                "sender_max_ms={:.3} sender_gt25={} format={}"
+            ),
             self.ticks,
             self.batches,
             self.uploads,
@@ -77,6 +145,13 @@ impl Stats {
             ms(self.encode),
             ms(self.write),
             ms(self.max_write),
+            ms(elapsed),
+            cpu_field,
+            summary.first_tick,
+            ms(summary.first),
+            summary.sender_hz(self.batches),
+            ms(summary.max_gap),
+            summary.gaps_gt25,
             format.name()
         );
     }
@@ -135,6 +210,36 @@ impl Trace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sender_rate_excludes_startup_and_counts_only_completed_intervals() {
+        let mut summary = Summary::start();
+        assert_eq!(summary.sender_hz(0), 0.);
+        summary.record(6, Duration::from_millis(100));
+        assert_eq!(summary.first_tick, 6);
+        assert_eq!(summary.sender_hz(1), 0.);
+        assert!(summary.max_gap.is_zero());
+        summary.record(8, Duration::from_millis(125));
+        summary.record(10, Duration::from_millis(165));
+        summary.record(12, Duration::from_millis(175));
+        assert_eq!(summary.sender_hz(4), 40.);
+        assert_eq!(summary.gaps_gt25, 1);
+        assert_eq!(summary.max_gap, Duration::from_millis(40));
+    }
+
+    #[test]
+    fn summary_continues_after_the_trace_limit() {
+        let mut summary = Summary::start();
+        for i in 1..=LIMIT as u64 {
+            summary.record(i, Duration::from_millis(16 * i));
+        }
+        summary.record(
+            LIMIT as u64 + 1,
+            Duration::from_millis(16 * LIMIT as u64 + 45),
+        );
+        assert_eq!(summary.gaps_gt25, 1);
+        assert_eq!(summary.max_gap, Duration::from_millis(45));
+    }
 
     #[test]
     fn trace_keeps_first_ticks_and_reports_cumulative_work() {

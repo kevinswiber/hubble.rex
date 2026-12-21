@@ -3,7 +3,7 @@ use crate::{
     config::{Config, Format, Mode, SceneKind},
     paint::{Layer, Painter, Request, Upload},
     scene::sky_time,
-    trace::{Stats, Trace, thread_cpu},
+    trace::{Stats, Summary, Trace, thread_cpu},
 };
 use kitty_graphics::{Image, shared::Lease};
 use saver_terminal::{Cadence, Clock, Screen};
@@ -262,6 +262,7 @@ pub fn run(
     mut config: Config,
     out: &mut impl Write,
     trace: &mut Trace,
+    mut summary: Option<&mut Summary>,
 ) -> io::Result<(Stats, Format)> {
     // This standalone program owns its signals for its lifetime. A pane close
     // must drop an outstanding lease, even while the terminal holds a query.
@@ -497,7 +498,12 @@ pub fn run(
                 }
             }
         }
-        stats.batches += u64::from(display.present(out, upload, at, cells, &mut spare)?);
+        if display.present(out, upload, at, cells, &mut spare)? {
+            stats.batches += 1;
+            if let Some(timing) = &mut summary {
+                timing.sent(stats.ticks);
+            }
+        }
         if config.trace {
             let (elapsed, screen) = clock.current();
             trace.record(elapsed, screen, stats);

@@ -38,11 +38,14 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let mut trace = trace::Trace::default();
-    let result = saver_terminal::run(config.trust, |out| present::run(config, out, &mut trace));
+    let mut summary = config.stats.then(trace::Summary::start);
+    let result = saver_terminal::run(config.trust, |out| {
+        present::run(config, out, &mut trace, summary.as_mut())
+    });
     match result {
         Ok((stats, format)) => {
-            if config.stats {
-                stats.report(format)
+            if let Some(summary) = summary {
+                stats.report(format, &summary)
             }
             // A diagnostic on the same failed stream could panic.
             if config.trace && trace.write(io::stderr().lock()).is_err() {

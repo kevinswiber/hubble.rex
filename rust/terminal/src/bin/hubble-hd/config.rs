@@ -17,7 +17,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   seed=3                        Unsigned scene seed
   mbps=0                        Pace image data in megabits/s (0 off, minimum 1)
   trust=0                       1 skips the probe (required outside Unix)
-  --stats                       Print selected format and producer timings on exit
+  --stats                       Print transfer, sender cadence and timing totals on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
