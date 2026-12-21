@@ -4,7 +4,7 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. The [flight guide](rust-flight.md) covers building, running and checking the prototype. Update this plan as each decision changes.
 
-**Current choice, 21 December 2026.** Use `scene=pass mode=filtered format=auto scale=0.375 fps=60` for the local fly-through and the [tested iPad connection](rex-profile.md#a-remote-ipad-and-a-local-viewer). Leave adaptation off when judging motion. The scheduled camera and direct stars are ready for a controlled foreground comparison. Dense remains the binary default and the installed plugin is unchanged.
+**Current choice, 21 December 2026.** Use `scene=pass mode=filtered format=auto scale=0.375 fps=60` for the local fly-through and the [tested iPad connection](rex-profile.md#a-remote-ipad-and-a-local-viewer). Leave adaptation off when judging motion. The updated flight has [Mac CPU and client stream measurements](rex-traffic.md). Dense remains the binary default and the installed plugin is unchanged.
 
 ## 1. Establish the visual reference · complete
 
@@ -66,7 +66,9 @@ Recover more slowly than we reduce quality. Test overload, recovery, resize and 
 
 ## Next comparison
 
+The [Mac traffic study](rex-traffic.md) isolated one stream to the Mac app. Both shared RGB trials used less combined CPU than PNG. During the disk crossing, PNG required fewer bytes. Most long window gaps coincided with the measurement itself. Keep active window polling out of the timing interval in the next comparison.
+
 1. **Put the updated renderer in front of a viewer.** Run cached, direct, direct, cached in one visible Mac pane with equal warm-ups. Compare `db695c7` with `6eb0cf9` using [the same procedure](rex-profile.md#reproducing-the-viewer-comparison) with shared RGB, `scene=pass`, seed 3, normal speed, 0.375, 60 Hz, adaptation off and `--trace` on both. Check startup, the six former sky refreshes, seconds 10–19, all three CPU rates and long/short window pairs. Only the newer build records camera time. The [short host comparison](rex-profile.md#did-the-motion-fixes-cost-more) covers only the approach. Compare scales separately.
 2. **Identify the remaining holds.** Pair sender and client presentation timestamps if available. For the original LuaJIT flight, look near 11.32, 11.55 and 11.73 seconds and trace layer uploads and crop placements. An observer can miss changes. A sender can keep writing while a downstream client falls behind.
 3. **Watch an adaptive transition.** Repeat the fixed and adaptive slowdown and recovery on the same flight with an attached viewer. Check the displayed steps, time to recover, skipped ticks, wake and resize. Keep the camera speed and sampling fixed.
-4. **Measure what reaches the remote viewer.** The [first iPad and local runs](rex-profile.md#a-remote-ipad-and-a-local-viewer) confirmed good perceived motion and a shared memory handoff on the Mac. Keep the pane, duration and flight matched next time. Collect [sender timing and CPU](rust-flight.md#read-the-exit-summary) alongside actual link bytes, client CPU and displayed motion. Compare with a paced inline control. Check what the server forwards before using upload size to choose a remote setting.
+4. **Measure what reaches the remote viewer.** The [first iPad and local runs](rex-profile.md#a-remote-ipad-and-a-local-viewer) confirmed good perceived motion and a shared memory handoff on the Mac. Use the [Tailscale diagnostic](rex-traffic.md#measure-a-remote-flight) in the same visible remote pane. Compare timed `auto`, PNG and `auto` flights. Check app count, pane size, resizes, completion, busy seconds and background traffic. Add a paced inline control if the viewer has trouble keeping up. Record viewer CPU and presentation timing separately when available. Keep the same-Mac transfer check separate from iPad results.

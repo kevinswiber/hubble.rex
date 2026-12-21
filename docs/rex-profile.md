@@ -2,7 +2,7 @@
 
 Switching the Rust fly-through from PNG to shared RGB [saved 17% across Hubble and Rex](#same-pane-both-orders). Even with that saving, the Rust flight used **9.7% more total CPU** than the [original LuaJIT saver](#original-luajit-and-rust-in-the-mac-app). Most of the extra work showed up in the Rex server. In a separate foreground comparison [scale 0.333 saved 7.4%](#fewer-pixels-at-60-hz) over 0.375.
 
-Those Mac app comparisons used the earlier Filtered renderer. The [updated flight](#checking-the-new-camera-clock) eliminated two sources of uneven motion in Hubble. We measured it with an isolated Rex server. Its cost and timing with the Mac app attached remain open.
+Those Mac app comparisons used the earlier Filtered renderer. The [updated flight](#checking-the-new-camera-clock) eliminated two sources of uneven motion in Hubble. In a [new Mac app comparison](rex-traffic.md), shared RGB used 17.8% less combined CPU while inline PNG saved 5.1% of the bytes Rex delivered to the app. Repeated window checks [coincided with most of the longest gaps](rex-traffic.md#a-measurement-that-can-introduce-jitter).
 
 The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit unless otherwise noted. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
 
@@ -28,7 +28,7 @@ The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex ser
 
 Each batch placed a new image with both sky and spiral. Divide the totals by completed composites. The stages can overlap and measure elapsed time. Mean paint time was 14.2% higher in the iPad run. The runs covered different portions of the flight, lasted different lengths and had slightly different sample counts. We cannot attribute the difference to the viewer or infer CPU use from these totals.
 
-The **8.00 GB** measures local pixel transfers from Hubble to the Rex server. In both runs each upload command averaged 88 bytes because it referred to a shared object. The iPad connected downstream of that handoff. Measuring the actual link requires a separate byte counter between Rex and the viewer. An inline `mbps` limit only paces Hubble's uploads.
+The **8.00 GB** measures local pixel transfers from Hubble to the Rex server. In both runs each upload command averaged 88 bytes because it referred to a shared object. The iPad connected downstream of that handoff. For Rex's built-in Tailscale, [measure the network helper separately](rex-traffic.md#measure-a-remote-flight). An inline `mbps` limit only paces Hubble's uploads.
 
 Both runs had five more ticks than batches. **Startup is the likely explanation.** All four [earlier isolated flights](#checking-the-new-camera-clock) showed the same difference and placed their first image on tick 6. These two manual runs predate the [new exit summary](rust-flight.md#read-the-exit-summary), so we cannot confirm their first tick. They recorded no paint waits, edits or rate changes. With adaptation off, `skipped_ticks=0` tells us nothing about missed deadlines. Neither version measures which updates the iPad displayed.
 

@@ -41,7 +41,7 @@ Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, th
 
 Hubble still requires a successful base graphics query unless `trust=1`. A shared memory probe needs a positive reply and a reader that removes the test object's name. A missing facility, refusal or unconfirmed removal lets Hubble try PNG. Terminal I/O errors end the run. If a reader accepts the probe and later stops releasing images, Hubble cleans up and exits. It never switches formats in the middle of a flight.
 
-The probe checks the handoff to the terminal server. In a [remote iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer) the server could open shared RGB on the Mac. Hubble cannot observe how Rex forwards the images. An explicit byte budget paces inline uploads to the server. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
+The probe checks the handoff to the terminal server. In a [remote iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer) the server could open shared RGB on the Mac. Hubble cannot observe how Rex forwards the images. Use the [optional network diagnostic](rex-traffic.md#measure-a-remote-flight) when viewing a Mac through Rex's built-in Tailscale. An explicit byte budget paces inline uploads to the server. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
 
 ### Fly through a group of galaxies
 
@@ -50,6 +50,8 @@ Add `scene=pass` to a Filtered command. Leave the seed, scale, frame rate and fo
 ```fish
 rust/target/release/hubble-hd scene=pass mode=filtered scale=0.375 fps=60 format=auto --stats
 ```
+
+For a timed comparison, add `seconds=24.3` to run for about one pass at normal speed. The timer starts after the terminal probes and includes painter startup. It checks elapsed time at each tick, even if adaptation skips an update. An OS write, a pending paint or cleanup can delay exit. You can still dismiss early. Omit `seconds` for an unlimited flight.
 
 ![A blue spiral approaching from the left with pink and blue glowing gas across its arms](rust-pass.png)
 
@@ -162,6 +164,8 @@ For shared memory, the PTY reader opens the images, checks sizes and permissions
 ```fish
 set trial python3 tests/terminal.py --rust --pane 128x36x8x16
 set automatic mode=filtered scene=pass format=auto scale=0.375
+$trial --expect-timer --stats --check-motion $automatic seconds=1.1
+$trial --expect-timer --stats --resize 96x27 mode=filtered format=png seconds=1.15
 $trial --seconds 2 --stats --check-motion $automatic
 $trial --seconds 2 --stats --shm-reader false-ok $automatic
 $trial --seconds 2 --stats --shm-reader reject --no-png $automatic
@@ -208,6 +212,7 @@ Use `--stats` for a whole run of any length. It prints one line after restoring 
 | Question | Fields to read |
 | --- | --- |
 | How much time went into startup? | `first_batch_ms` and `elapsed_ms` start just before terminal setup and probes. The first stops at the first completed batch. The second includes dismissal and cleanup. `first_batch_tick` starts at 1. Both first-batch fields are zero if no update completed. |
+| Did the comparison finish at the same size? | `pane_px` is the initial pixel size. `resizes` counts observed changes in cells or pixels, including during uploads. The OS can merge notifications. `limit_reached=1` means the requested `seconds` ended the flight. An ordinary dismissal or an unlimited flight reports zero. |
 | Did we send on every tick after startup? | For a run with at least one batch, subtract `first_batch_tick - 1` from `ticks - batches`. If the difference is zero, every observed tick from the first batch onward produced an update. The clock can skip expired deadlines before counting a tick. |
 | How regular were the updates? | `sender_hz` divides `batches - 1` by the seconds from first to last batch. `sender_max_ms` is the longest gap between them. `sender_gt25` counts gaps strictly over 25 ms. These fields are zero with fewer than two batches. A 33 ms gap is normal at 30 Hz. |
 | How much CPU did Hubble use? | On macOS and Linux, `saver_cpu_pct` measures process CPU over `elapsed_ms`, with 100% equal to one core. Measure Rex and the viewer separately. |

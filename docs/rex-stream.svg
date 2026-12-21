@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 944 405" width="944" height="405">
+  <title id="title">Rex server to Mac app in MB/s</title>
+  <desc id="desc">Shared RGB uses fewer bytes while stars dominate. PNG uses fewer in the middle. Both peak in the second from 16 to 17.</desc>
+  <rect width="944" height="405" rx="16" fill="#0c131c"/>
+  <g font-family="system-ui, sans-serif" font-size="16" fill="#aabbd0">
+    <text x="32" y="37" fill="#f3f7fb" font-size="20" font-weight="600">Rex server to Mac app · MB/s</text>
+    <path d="M 528 30 h 30" stroke="#80ebc7" stroke-width="3.5"/>
+    <text x="570" y="36" fill="#80ebc7">Shared RGB</text>
+    <path d="M 727 30 h 30" stroke="#ffbd79" stroke-dasharray="7 4" stroke-width="3.5"/>
+    <text x="769" y="36" fill="#ffbd79">Inline PNG</text>
+    <path d="M 64 343 H 892" stroke="#2b3949"/><text x="49" y="349" text-anchor="end">0</text>
+    <path d="M 64 287 H 892" stroke="#2b3949"/><text x="49" y="293" text-anchor="end">10</text>
+    <path d="M 64 231 H 892" stroke="#2b3949"/><text x="49" y="237" text-anchor="end">20</text>
+    <path d="M 64 175 H 892" stroke="#2b3949"/><text x="49" y="181" text-anchor="end">30</text>
+    <path d="M 64 119 H 892" stroke="#2b3949"/><text x="49" y="125" text-anchor="end">40</text>
+    <path d="M 64 63 H 892" stroke="#2b3949"/><text x="49" y="69" text-anchor="end">50</text>
+    <text x="64" y="375" text-anchor="middle">1 s</text>
+    <text x="172" y="375" text-anchor="middle">4 s</text>
+    <text x="316" y="375" text-anchor="middle">8 s</text>
+    <text x="460" y="375" text-anchor="middle">12 s</text>
+    <text x="604" y="375" text-anchor="middle">16 s</text>
+    <text x="748" y="375" text-anchor="middle">20 s</text>
+    <text x="892" y="375" text-anchor="middle">24 s</text>
+    <rect x="604" y="63" width="36" height="280" fill="#e6f1ff" opacity=".07"/>
+    <polyline points="82,305.76 118,301.16 154,294.81 190,286.84 226,279.66 262,271.15 298,263.72 334,256.32 370,248.26 406,240.45 442,228.47 478,212.62 514,189.94 550,151.69 586,111.06 622,99.18 658,144.52 694,258.65 730,310.35 766,309.88 802,309.55 838,308.96 874,307.33" fill="none" stroke="#80ebc7" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="622" cy="99.18" r="6.5" fill="#80ebc7" stroke="#0c131c" stroke-width="2.5"/>
+    <path d="M 636 99.18 H 712" stroke="#80ebc7" stroke-width="1.5"/>
+    <text x="722" y="105.2" fill="#80ebc7" font-size="19" font-weight="650">43.54 MB/s</text>
+    <polyline points="82,301.02 118,296.23 154,288.97 190,281.65 226,274.49 262,267.48 298,260.69 334,255.18 370,250.09 406,242.87 442,234.83 478,223.85 514,205.99 550,182.36 586,154.44 622,151.16 658,176.10 694,254.37 730,301.72 766,302.32 802,302.00 838,301.80 874,301.19" fill="none" stroke="#ffbd79" stroke-width="3.8" stroke-dasharray="8 5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="622" cy="151.16" r="6.5" fill="#ffbd79" stroke="#0c131c" stroke-width="2.5"/>
+    <path d="M 636 151.16 H 712" stroke="#ffbd79" stroke-width="1.5"/>
+    <text x="722" y="157.2" fill="#ffbd79" font-size="19" font-weight="650">34.26 MB/s</text>
+  </g>
+</svg>

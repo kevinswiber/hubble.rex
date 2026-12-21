@@ -279,6 +279,12 @@ Both exit reports showed five ticks without an update. That number combines star
 python3 tests/terminal.py --rust --pane 128x36x8x16 --stats --seconds 1.55 --check-motion --shm-reader delay scene=pass mode=filtered format=auto scale=0.375 fps=60
 ```
 
+**Where to count bytes.** With the [Mac app attached](rex-traffic.md), Hubble handed off 1.47 GB of shared RGB and Rex sent 400 MB down the pane's stream. PNG reduced that stream to 380 MB at higher CPU cost. The winner on bytes changed twice within one flight. Measure both the close pass and the sparse sky. Count traffic independently at the sender, terminal server and network connection before using it to set a limit.
+
+**Inspect the observer.** Repeated visibility checks [overlapped 52 of 53 long gaps](rex-traffic.md#a-measurement-that-can-introduce-jitter) in the Mac window data. A second [counter experiment](rex-traffic.md#why-follow-one-counter-continuously) showed how closing a socket can make a fresh process total smaller and how the monitor itself can burn a core on closed input. Check a known transfer, close the socket and measure the monitor's CPU before trusting either timing or traffic results.
+
+**End a timed run inside the saver.** A wrapper that signals the child would depend on the selected transfer's signal handlers. The [optional timer](rust-flight.md#fly-through-a-group-of-galaxies) uses the same cleanup path as a key. In a simulated terminal, expiry released an outstanding shared object, and a timed PNG run reported the test resize. A click could still dismiss a longer run. The timer uses the renderer's clock after probes. An actual viewer can lag it.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

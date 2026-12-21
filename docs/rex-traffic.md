@@ -1,0 +1,77 @@
+# What reaches the Rex viewer?
+
+**Keep Filtered, 0.375 scale, 60 Hz and `format=auto` for the tested flight.** Hubble sent the same 1,454 poses in each trial with the Mac app attached. We measured 17.8% less combined Hubble and Rex CPU with shared RGB than with inline PNG. PNG reduced the bytes reaching the app by 5.1% overall and 21.3% in the busiest second. Measure the actual connection before switching a remote viewer to PNG.
+
+## From the saver to the Mac app
+
+| Trial | Hubble to Rex | Hubble CPU | Server CPU | App CPU | Total CPU | Rex to app | Busiest second |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Shared RGB | 23.3% | 47.2% | 37.3% | 107.7% | 400.37 MB | 43.26 MB/s |
+| 2 | Inline PNG | 37.5% | 57.3% | 36.0% | 130.8% | 379.93 MB | 34.26 MB/s |
+| 3 | Shared RGB | 23.3% | 47.2% | 36.9% | 107.4% | 400.37 MB | 43.82 MB/s |
+
+**The byte counts cover the test pane. CPU covers whole processes.** Rex's idle watcher had started savers in other sessions before this pane existed. We cannot tell how many were still active. Server and app CPU include any work for them. The Mac app owned the test pane, and the window was visible at every check. Rex logged no Tailscale requests during these trials. The macOS screensaver started after the comparison ended. Keep the separate manual iPad observation out of this sample.
+
+Each shared run handed **1,469,976,552 bytes** of raw pixels to the server. Hubble wrote just 127,952 bytes of Kitty image commands. The [Rex server compresses shared images for clients](https://www.superlogical.com/rex/changelog#server-1.0.0). Its stream to the local Mac app contained 400,369,380 bytes in trial 1 and 400,369,403 in trial 3. With inline PNG the two counters were much closer, 379,755,278 bytes of image commands and 379,931,597 bytes on the client stream. These are separate measurements. Adding them together would double count the same flight.
+
+![Traffic to the Mac app peaks between seconds 16 and 17 at 43.54 MB/s for shared RGB and 34.26 MB/s for PNG. Shared RGB sends less during the sparse sections.](rex-stream.svg)
+
+The scene changes the trade-off. Between seconds 10 and 19 the stream averaged 28.80 MB/s with shared RGB and 25.01 MB/s with PNG. At seconds 19–20, after the disk faded, shared RGB used **5.83 MB/s** and PNG **7.37 MB/s**. A single average hides both the peak and the reversal. The 43.54 MB/s peak is the mean of two one-second samples on a Unix socket. It cannot establish a bandwidth requirement for an iPad.
+
+## Would switching during the flight help?
+
+**Keep the startup choice for now.** In the [one-second samples](rex-stream-windows.csv), PNG used fewer bytes from second 9 up to second 18. Shared RGB used fewer in every other interval. Both shared trials agree on the crossover. The opportunity is concentrated in the four seconds around closest approach.
+
+| Replay of seconds 1–24 | Estimated volume | Peak rate |
+| --- | ---: | ---: |
+| Always shared RGB | 392.62 MB | 43.54 MB/s |
+| Always PNG | 371.11 MB | 34.26 MB/s |
+| PNG only from 14 s up to 18 s | 364.47 MB | 34.26 MB/s |
+| Choose the smaller transfer every second | 357.70 MB | 34.26 MB/s |
+
+This is a calculation using separate flights. For each `start_s`, average the two shared `client_MB_s` readings, keep the single PNG reading and choose a rate according to the row. Multiply each rate by one nominal second and sum. The replay excludes startup and dismissal and normalizes the slight variations in read times. The full-flight counts above use the actual byte deltas.
+
+With advance knowledge of every interval and free switches, the smallest volume in this replay was **8.9% below fixed shared RGB** and **3.6% below fixed PNG**. Restricting PNG to four seconds matched the lower peak. But CPU was already higher with PNG in the busy section, 153.4% versus 125.6% across all three processes in seconds 10–19. A live switch could cost more or disrupt a frame. If remote measurements show a bandwidth problem at closest approach, test a paced transfer or a lower update rate before adding another controller. Avoid hard-coding timing for one seed and pane.
+
+## Measure a remote flight
+
+The viewer liked the motion in the [iPad viewing test](rex-profile.md#a-remote-ipad-and-a-local-viewer) with a shared handoff on the Mac. To measure traffic when using the Mac server's **built-in Tailscale**, run the optional [diagnostic](../tests/rex_traffic.py) from the repository root in the pane the remote app is showing. Use a [release build](rust-flight.md#try-it) with the `seconds` option, Python 3, the Rex CLI and macOS `nettop`. Keep other remote panes quiet.
+
+```fish
+python3 tests/rex_traffic.py --check
+python3 tests/rex_traffic.py
+python3 tests/rex_traffic.py format=png
+python3 tests/rex_traffic.py
+```
+
+Run the commands one at a time. The first only checks the counters. Look for one direct Tailscale app and little idle traffic. The next three use `scene=pass mode=filtered scale=0.375 fps=60 seconds=24.3 --stats`, with PNG between two automatic trials. Hubble runs directly on the terminal and stops on its own. A key can still end it early. Allow up to two more seconds for the last traffic samples.
+
+- **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates, ends early or observes a resize. A short or resized flight can look cheaper simply because it did less work.
+- **Read the intervals.** `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for this command. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
+- **Scope.** These are OS totals for the server's entire `rex-net-tailscale` process. They include protocol traffic and other users of the helper. They exclude an SSH tunnel or system Tailscale path that bypasses this helper. An app connection alone cannot establish that it is displaying this pane.
+- **Checks.** The diagnostic compares server identity, helper PID and start time, and the set of direct Tailscale apps at the endpoints. Each sample uses its receipt time on a monotonic clock. The script rejects decreasing counters and gaps outside 0.5–1.5 seconds. Changes between snapshots can still escape detection. It never reads packet contents. For presentation timing, collect viewer-side timestamps independently.
+
+### Why follow one counter continuously?
+
+**First establish the path.** A same-Mac check through Rex's own Tailscale address transferred a 1,048,576-byte test file with `rex cp` and verified the bytes. Snapshots of the helper counted 1,155,728 bytes out and 55,440 in. Both adjacent idle checks saw zero bytes. This checks the counter path only. No direct Tailscale app was reported at the check.
+
+**Then close a socket.** A later terminal test rejected an interval because the counters fell. On this Mac we opened a UDP socket and sent 128 bytes to itself. We added another socket with 8,192 bytes in each direction, took a reading and closed just that socket. New invocations of `nettop` reported 128 → 8,320 → 128 bytes. A single running instance reported 128 → 8,320 → 8,320, then 8,384 after 64 more bytes. A smaller drop hidden inside a busy interval would silently undercount traffic. Keep one reader alive throughout the flight. This loopback check cannot establish how the OS counts every short-lived connection.
+
+**Measure the meter too.** We compared two identical requests for one-second process totals, changing only the reader's standard input. With `/dev/null`, `nettop` used 146% of one core over about a second. With an open, unused pipe it used 2.7%. Both returned two samples. These are short diagnostics. The script keeps the pipe open so only Hubble reads terminal input. It sets `STDBUF1=L` on the monitor so each CSV line reaches the timestamping thread promptly.
+
+## A measurement that can introduce jitter
+
+Hubble recorded **1,380 completed batches** in seconds 1–24 of each sender trace. All three flights followed the same camera timeline and every step advanced one tick. Between seconds 1 and 24 after process launch the Mac [window observer](rex-profile.md#did-the-view-change) counted 59.83, 59.91 and 60.04 changes/s. The clocks have different origins and the observer samples a region, so these counts cannot identify individual displayed poses.
+
+**Do not use these three runs to rank smoothness.** To detect a switch away from the test, we rechecked window identity and visibility after each socket sample. Of 53 gaps over 33⅓ ms between window changes, 52 overlapped a check. One overlapped the socket read and 51 overlapped the following window check. The sender had zero gaps that long in the comparison intervals.
+
+We noticed the pattern after collection. In these runs, 51 of 53 gaps started within the first 200 ms of a second relative to launch. In [twelve earlier trials](rex-profile.md#what-happens-during-a-long-gap) without the once-a-second checks, 8 of 38 did. The earlier builds and scenes differed. This points to interference from the measurement without proving whether rendering, observation or both stalled. For the next timing comparison keep window checks outside the interval and use a passive switch notification to stop sampling. Measure the traffic curve separately.
+
+## How to reproduce the local comparison
+
+On 21 December 2026 the [test Mac](rex-profile.md) ran the release binary from `b9d1f03` in one 2916 × 1705 pane with a 120 Hz display. We used `--trace` instead of `--stats`, seed 3, speed 1, adaptation off and no upload limit. Each 24.3-second trial followed its own 1.6-second warm-up with the same options. Only the requested format changed. `auto` selected shared RGB both times. This checks the transfer choice within the updated renderer. It does not isolate the camera and star changes from the previous version.
+
+1. Record the server and Mac app PIDs and start times. Before creating a new test pane, list their connected Unix streams with `/usr/sbin/netstat -anv -f unix`. Match reciprocal `Address` and `Conn` values, the two `process:pid` owners and both socket generations. Retain counts only.
+2. Require one new high-volume pair after selecting the test pane. Check for competing traffic and require the same pair throughout. Take deltas for server `txbytes` and app `rxbytes` around each process, with a second reading after exit to check for late bytes. Both endpoints agreed exactly, both idle windows were flat and the pair disappeared after cleanup. Totals include the stream's framing, startup and dismissal.
+3. For the [one-second samples](rex-stream-windows.csv), schedule reads at integer seconds 1 through 24 after launch. Divide each byte difference by the time between the midpoints of those reads. The chart marks each sample at the middle of its nominal second. Window changes use the nominal bounds. MB is one million bytes.
+4. The [trial data](rex-stream-measurements.csv) use the [same process CPU method](rex-profile.md#reproducing-the-viewer-comparison) as the earlier runs. 100% means one core. Totals use unrounded samples and exclude measurement helpers, compositor and GPU. The table uses full runs. Compare the mean of the outer trials with the middle one. The three observations give no estimate of day-to-day variation.
