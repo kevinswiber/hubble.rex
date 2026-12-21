@@ -1,8 +1,43 @@
 # Where does the time go in Rex?
 
-**Shared RGB saved 17% across Hubble, the Rex server and the Mac app** in a [four-run fly-through](#same-pane-both-orders). Both transfers averaged about 60 changes per second at the window. The earlier 45% saving covered only Hubble and an unattached server running a different scene.
+Switching the Rust fly-through from PNG to shared RGB [saved 17% across Hubble and Rex](#same-pane-both-orders). Even with that saving, the Rust flight used **9.7% more total CPU** than the [original LuaJIT saver](#original-luajit-and-rust-in-the-mac-app). Most of the extra work showed up in the Rex server.
 
-These [measurements](rex-measurements.csv) are local diagnostics on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used a release build, normal speed, seed 3, a 24.3-second run and no upload limit. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
+These are local diagnostics on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
+
+## Original LuaJIT and Rust in the Mac app
+
+**The Mac app used substantial CPU with both savers.** It averaged 31.0% of one core with LuaJIT and 36.8% with Rust. The server averaged 8.2% and 46.3% respectively. Together the two Rex processes used 39.2% with LuaJIT and 83.1% with Rust.
+
+| Trial | Saver | Saver CPU | Server CPU | App CPU | Total CPU | Changes/s | Window p95 | Longest gap | Gaps >25 ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | LuaJIT | 58.1% | 8.1% | 30.4% | 96.5% | 59.83 | 24.67 ms | 43.29 ms | 53 |
+| 2 | Rust | 23.4% | 46.0% | 36.6% | 106.0% | 59.87 | 25.05 ms | 42.45 ms | 73 |
+| 3 | Rust | 23.5% | 46.6% | 37.0% | 107.1% | 59.96 | 25.10 ms | 38.05 ms | 74 |
+| 4 | LuaJIT | 57.8% | 8.3% | 31.7% | 97.8% | 59.87 | 25.56 ms | 43.96 ms | 117 |
+
+**Where the savings went.** The saver fell from 57.9% to 23.4%, saving 34.5 percentage points. The Rex processes added 43.9 points. The three-process total rose from 97.1% to 106.5%, a difference of 9.5 points in the first pair and 9.3 in reverse order. Dropping the first two seconds left the same direction, 94.9% versus 107.7%. Totals use unrounded rates.
+
+**What changed.** LuaJIT moves crops over retained layers. Rust Filtered sends a fresh 759 × 444 composite almost every tick, even with [shared memory](#send-pixels-through-local-shared-memory). Each Rust run handed roughly 1.47 GB of local RGB pixels to the terminal. The two flights have different camera paths, scene content and sampling. This comparison measures the cost of running each saver as built. It cannot isolate the language, identify a Rex routine or tell us what the server forwarded.
+
+**Memory.** Mean peak resident memory for the saver fell from 391 to 17 MiB. The Rex processes stayed open between trials. In trial 2 the app's highest reading came at the very first sample. Treat the Rex values as process observations that can include memory retained from earlier runs. Peaks can occur at different times, so we report them separately.
+
+| Trial | Saver | Saver peak | Server sample max | App sample max |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | LuaJIT | 402.4 MiB | 292.6 MiB | 683.1 MiB |
+| 2 | Rust | 17.6 MiB | 203.2 MiB | 361.7 MiB |
+| 3 | Rust | 16.6 MiB | 194.1 MiB | 285.9 MiB |
+| 4 | LuaJIT | 379.3 MiB | 352.8 MiB | 656.4 MiB |
+
+**Motion.** The [window observer](#did-the-view-change) saw 59.85 changes/s with LuaJIT and 59.91 with Rust. Both had uneven spacing. The count of gaps over 25 ms favored a different saver in each pair. Of 12 LuaJIT gaps over 33⅓ ms, four in trial 1 and five in trial 4 began between seconds 11 and 13. The ten Rust gaps over 33⅓ ms fell elsewhere. We spotted that interval after the runs. It gives us somewhere to look in the Lua flight, without explaining why the gaps occurred. Window changes alone cannot establish smooth movement of an individual star or physical display timing.
+
+### Reproducing the viewer comparison
+
+On 21 December 2026 we ran four trials in one foreground Mac pane at 108 × 31 cells of 27 × 55 pixels (2916 × 1705), on a 120 Hz display. Before each trial we ran the same command for two seconds, dismissed it, then launched a fresh process directly in the pane. The observer started before the first warm-up. We checked pane size throughout and focus and occlusion at the boundaries. The server and app also had other sessions attached.
+
+- **LuaJIT 2.1.1795877850** ran `luajit hubble-hd.lua seed=3` using the original script at `135144e`, the same file as in the [isolated server check](#what-did-the-original-luajit-saver-cost-rex).
+- **Rust** ran the release binary at `db695c7` with `--stats scene=pass seed=3 speed=1 mbps=0 mode=filtered scale=0.375 fps=60 adaptive=0 trust=0 format=shm`. We collected exit statistics on standard error. Both runs confirmed shared RGB, with 1,449 and 1,455 fresh composites. Neither saver emitted a per-frame trace.
+- **[Trial data](rex-viewer-measurements.csv)** use cumulative CPU samples from all three processes taken together about every 100 ms. Divide the change in CPU time between the first and last samples by the elapsed time between them. We checked process identity throughout and compared saver CPU with its exit usage. Idle CPU before the warm-ups was 2.6% server and 5.4% app over three seconds. We report full process use without subtracting idle. Saver peak RSS comes from exit usage. Rex RSS uses sampled maxima. `wake_ms` runs from issuing the key command through exit detection. All eight launches exited normally.
+- **Intervals** are relative to process launch and exclude the upper endpoint. CPU covers about 24.3 seconds, with additional columns for seconds 2–24 and 10–19. The scenes differ at the same elapsed time. Window counts and gaps use seconds 1–24 to exclude startup and dismissal, following [the same definitions as the transfer comparison](#reading-the-ordered-trials). Lowering the change threshold from 20 samples to one added one event in trial 1 and none elsewhere. The 11–13 column counts gaps over 33⅓ ms by their start time.
 
 ## Same pane, both orders
 
@@ -79,7 +114,7 @@ The [original 60-second benchmark](performance.md#by-the-size-of-the-pane) repor
 | Original Hubble HD | 24.3 s | 59.7% | 6.2% |
 | Idle after exit | 3 s | — | 0.1% |
 
-We ran `luajit hubble-hd.lua seed=3` with LuaJIT 2.1.1795877850 and the script at `135144e`, identical to `1fa9f25`. The pane had 108 × 31 cells of 27 × 55 pixels. We sampled both processes about every 100 ms and checked LuaJIT's CPU against its exit usage. Server CPU ranged from 2.0% to 13.2% across the first 24 one-second intervals, using the sample nearest each boundary. The saver entered the alternate screen and returned on a key. No viewer was attached, so the Mac app's cost for displaying those layers remains unknown.
+We ran `luajit hubble-hd.lua seed=3` with LuaJIT 2.1.1795877850 and the script at `135144e`, identical to `1fa9f25`. The pane had 108 × 31 cells of 27 × 55 pixels. We sampled both processes about every 100 ms and checked LuaJIT's CPU against its exit usage. Server CPU ranged from 2.0% to 13.2% across the first 24 one-second intervals, using the sample nearest each boundary. The saver entered the alternate screen and returned on a key. This server had no viewer. The [foreground comparison](#original-luajit-and-rust-in-the-mac-app) measured the Mac app separately.
 
 **A 60 Hz clock can produce very different workloads.** LuaJIT moves crops over retained images, replacing individual layers as needed. The [earlier 2560 × 1440 runs](performance.md#what-it-sends) sent about 22 images per second across all layers. Filtered sends a fresh composite nearly 60 times per second. The scenes also differ. To see the effect of encoding alone, compare the two 2916 × 1705 Rust rows above. The same Filtered flight used 26.9% server CPU with zlib and 59.3% with PNG.
 
