@@ -126,9 +126,31 @@ The first phone attempt failed before launch when `rex server logs --lines 64` r
 `data_connects=unknown` now distinguishes an unavailable start record, a failed final read and an incomplete or unrecognized window. A rotated log can lose the starting marker. A zero requires both boundaries and means no matching successful requests were found between them.
 
 - **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates or ends early. The default also rejects resizes. `--observe` retains traffic after a resize and labels any run with resizes or new stream requests as unsuitable for a stable comparison.
-- **Read the intervals.** `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for this command. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
+- **Read the intervals.** By default `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for the pass. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings during the flight. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
 - **Scope.** These are OS totals for the server's entire `rex-net-tailscale` process. They include protocol traffic and other users of the helper. They exclude an SSH tunnel or system Tailscale path that bypasses this helper. An app connection alone cannot establish that it is displaying this pane.
 - **Checks.** The diagnostic compares server identity, helper PID and start time, and the set of direct Tailscale apps at the endpoints. Each sample uses its receipt time on a monotonic clock. The script rejects decreasing counters and gaps outside 0.5–1.5 seconds. Changes between snapshots can still escape detection. It never reads packet contents. For presentation timing, collect viewer-side timestamps independently.
+
+### Does traffic continue after exit?
+
+The [iPhone recording](pose-tracking.md#what-reached-the-iphone-recording) took about 30 seconds to show the first ten seconds of the flight. The ordinary one-second check after exit could miss most of a backlog. To test that explanation, use the same phone and connection, **turn off screen recording**, keep other traffic quiet and run one short, unmarked flight.
+
+```fish
+python3 tests/rex_traffic.py --observe --after 30 scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=10
+```
+
+Time the visible animation from its first image until the shell screen returns. Leave the pane alone until the report appears. The script deliberately waits about 30 seconds after the ten-second animation. It withholds the report so its own output won't count as ongoing transfer.
+
+`--after N` measures 1–120 additional one-second intervals starting at the first reading after exit. The `after` line gives the total for these intervals. With multiple intervals, `after_out_mbps_per_sample` lists their outbound rates in order. Each uses the actual elapsed time. Check the idle rate, app count and stream report before drawing conclusions.
+
+| Observation in a quiet test | Next check |
+| --- | --- |
+| Animation runs long and traffic stays well above idle for several seconds after exit | Data is still leaving the host. Compare a smaller upload at the same cadence before changing camera timing. |
+| Animation runs long but traffic promptly returns to idle | Investigate delivery past the measured helper and how the viewer decodes and displays updates. A quiet counter cannot locate a queue. |
+| Animation ends on time and traffic subsides | The severe slowdown didn't recur. Test recording separately before changing the phone preset. |
+
+These totals cover the entire helper. A busy second can include background traffic or retransmissions. The first fraction of a second after exit belongs to `flight`. If `after` is still busy at the end, the report covers only part of the transfer.
+
+**Counter check.** In a local loopback test with a simulated exit on 21 December 2026, a Python process sent 128 KiB before the boundary, 384 KiB in the first interval after it and nothing in the second. The live macOS counter and the diagnostic reported exactly 131,072, 393,216 and 0 bytes. This checks the accounting. We still need the phone observation.
 
 ### Why follow one counter continuously?
 

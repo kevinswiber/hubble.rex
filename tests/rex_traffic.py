@@ -222,9 +222,9 @@ def step(first, last):
     return 8 * sent / seconds / 1e6
 
 
-def flight_intervals(take, start, finished, observe=False):
-    # The first sample after exit brackets the whole flight. A final sample
-    # shows any traffic still flowing after the terminal has been restored.
+def flight_intervals(take, start, finished, observe=False, after=1):
+    # The first sample after exit still belongs to the flight. Keep all
+    # subsequent intervals separate, even if output continues for a while.
     previous = start
     peak = 0.
     first, count, rates = start, 0, []
@@ -238,12 +238,18 @@ def flight_intervals(take, start, finished, observe=False):
         if current[0] >= finished:
             break
         previous = current
-    tail = take()
-    step(current, tail)
+    tail = current
+    tail_rates = []
+    for _ in range(after):
+        sample = take()
+        tail_rates.append(step(tail, sample))
+        tail = sample
     result = [("flight", interval(start, current) + f" peak_out_mbps={peak:.3f}"),
               ("after ", interval(current, tail))]
     if rates:
         result.append(("out_mbps_per_10_samples", " ".join(f"{rate:.1f}" for rate in rates)))
+    if after > 1:
+        result.append(("after_out_mbps_per_sample", " ".join(f"{rate:.3f}" for rate in tail_rates)))
     return result
 
 
@@ -277,12 +283,16 @@ def main():
     parser.add_argument("--check", action="store_true", help="check the counters without launching Hubble")
     parser.add_argument("--observe", action="store_true",
                         help="include local Rex stream-request counts and traffic over time, even with resizes")
+    parser.add_argument("--after", type=int, default=1, metavar="N",
+                        help="measure N more one-second intervals after the flight (1–120, default 1)")
     parser.add_argument("settings", nargs="*", metavar="key=value", help="override the Filtered fly-through settings")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("this diagnostic uses macOS nettop")
-    if args.check and args.settings:
-        parser.error("--check does not run the flight or take settings")
+    if not 1 <= args.after <= 120:
+        parser.error("--after must be between 1 and 120 samples")
+    if args.check and (args.settings or args.after != 1):
+        parser.error("--check does not run the flight or measure its tail")
     if not args.check and not (sys.stdin.isatty() and sys.stdout.isatty()):
         parser.error("run inside a terminal or use --check")
     cmd = flight(args.settings)
@@ -296,6 +306,9 @@ def main():
         print("Multiple apps share these counters. Cannot isolate the flight.", flush=True)
     if not args.check:
         print("Hubble", *cmd[1:], flush=True)
+        if args.after > 1:
+            print(f"After Hubble exits, leave the pane idle for about {args.after} seconds until the report.",
+                  flush=True)
     with samples(target.pid) as take:
         idle, start = take(), take()
         step(idle, start)
@@ -309,7 +322,7 @@ def main():
                 if result.returncode:
                     return result.returncode
                 resizes = check_report(result.stderr, args.observe)
-                intervals.extend(flight_intervals(take, start, finished, args.observe))
+                intervals.extend(flight_intervals(take, start, finished, args.observe, args.after))
             finally:
                 sys.stderr.buffer.write(result.stderr)
                 sys.stderr.buffer.flush()

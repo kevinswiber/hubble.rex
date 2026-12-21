@@ -1,11 +1,16 @@
 """Offline checks for the marked flight. Set POSE_WATCH to test the Mac reader."""
 
+from fractions import Fraction
 from io import StringIO
 import os
+from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import unittest
 
-from pose_profile import compare, read_samples
+import pose_movie
+from pose_profile import compare, read_samples, spans
 
 
 def trace(*slots):
@@ -14,6 +19,14 @@ def trace(*slots):
 
 
 class PoseProfile(unittest.TestCase):
+    def test_spans_use_matching_endpoints_and_include_repeats_and_jumps(self):
+        _, steps = compare(trace(0, 1, 2, 3, 4, 5), [
+            (50, None), (500, 1), (900500, 1), (1000500, 2), (1001500, None),
+            (2010500, 4), (3500500, 4), (4000500, None)])
+        self.assertEqual(spans(steps),
+                         "sender_span_ms=48.000 sample_span_ms=2010.000 span_delta_ms=1962.000 "
+                         "sample_max_ms=1010.000 sample_gt_1s=1 unreadable=1 unseen=1")
+
     def test_repeat_skip_and_unreadable_are_different(self):
         samples = read_samples(StringIO(
             "sample_us,pose\n5000,?\n10000,0\n25000,0\n51000,1\n59000,3\n90000,5\n"
@@ -71,8 +84,38 @@ def fixture(number, cell=3, damage=None):
     return window
 
 
+class MovieTimestamps(unittest.TestCase):
+    def test_packet_order_edits_and_fractional_clock(self):
+        packets = [dict(pts=p, flags=f) for p, f in [(70, "K__"), (91, "___"), (80, "___"), (101, "_D_")]]
+        def log(*pairs):
+            return [f"[Parsed_showinfo_4 @ 0x10] n: {n} pts: {pts} pts_time: ignored\n".encode()
+                    for n, pts in pairs]
+        unit = Fraction(1, 600)
+        correct = log((0, 70), (1, 80), (2, 91))
+        self.assertEqual(pose_movie.timestamps(packets, correct, unit), [0, 16667, 35000])
+        for bad in ([], correct[:-1], log((0, 70), (1, 81), (2, 91)), log((1, 70), (2, 80), (3, 91)),
+                    correct + log((3, 101))):
+            with self.subTest(output=bad), self.assertRaises(ValueError):
+                pose_movie.timestamps(packets, bad, unit)
+        with self.assertRaises(ValueError):
+            pose_movie.timestamps([packets[0]] * 2, log((0, 70), (1, 70)), unit)
+
+
 @unittest.skipUnless(os.getenv("POSE_WATCH"), "set POSE_WATCH to the compiled Swift reader")
 class WindowReader(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_variable_frame_rate_movie_keeps_original_times_and_damage(self):
+        frames = [fixture(0), fixture(0), fixture(1), fixture(2, damage=(2,)), fixture(4)]
+        with tempfile.TemporaryDirectory() as tmp:
+            movie = Path(tmp) / "marked sample.mov"
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray",
+                            "-s:v", "384x240", "-r", "1000", "-i", "pipe:0",
+                            "-vf", r"setpts=17*N+93*gte(N\,2),pad=384:640:0:50",
+                            "-fps_mode", "passthrough", "-enc_time_base", "1:1000", "-c:v", "png", movie],
+                           input=b"".join(frames), check=True, timeout=10)
+            numbers = list(pose_movie.samples(movie, Path(os.environ["POSE_WATCH"])))
+        self.assertEqual(numbers, [(0, "0"), (17000, "0"), (127000, "1"), (144000, "?"), (161000, "4")])
+
     def test_known_ids_and_corruption(self):
         frames = [fixture(n, cell) for n, cell in ((0, 3), (0, 3), (2, 4), (605, 3), (65535, 5))]
         frames.extend([fixture(0, damage=(2,)), fixture(0, damage=(2, 3)), fixture(1, 1), bytes(384*240)])

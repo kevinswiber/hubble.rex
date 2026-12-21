@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Match a marked Filtered trace to window samples from the same flight."""
+"""Match a marked Filtered trace to window or recording samples from the same flight."""
 
 import argparse
 import csv
+import math
 from pathlib import Path
 
 from flight_profile import read_trace, scheduled_ticks
@@ -82,13 +83,27 @@ def compare(rows, samples, fps=60, speed=1):
     return totals, steps
 
 
+def spans(steps):
+    # Both clocks start on the first readable pose and end on the first
+    # reading of the last distinct pose. Count every interval, even jumps.
+    sender = math.fsum(step["sender_ms"] for step in steps)
+    sample = math.fsum(step["sample_ms"] for step in steps)
+    return (f"sender_span_ms={sender:.3f} sample_span_ms={sample:.3f} span_delta_ms={sample-sender:.3f} "
+            f"sample_max_ms={max(step['sample_ms'] for step in steps):.3f} "
+            f"sample_gt_1s={sum(step['sample_ms'] > 1000 for step in steps)} "
+            f"unreadable={sum(step['unreadable'] for step in steps)} "
+            f"unseen={sum(step['unseen'] for step in steps)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("samples", type=Path)
     parser.add_argument("--fps", type=int, default=60)
     parser.add_argument("--speed", type=float, default=1)
-    parser.add_argument("--all", action="store_true", help="also show routine consecutive steps")
+    detail = parser.add_mutually_exclusive_group()
+    detail.add_argument("--all", action="store_true", help="also show routine consecutive steps")
+    detail.add_argument("--summary", action="store_true", help="compare matched time spans without listing gaps")
     args = parser.parse_args()
     try:
         with args.trace.open() as source, args.samples.open() as samples:
@@ -96,6 +111,9 @@ def main():
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.error(str(error))
     print(" ".join(f"{k}={v}" for k, v in totals.items()))
+    if args.summary:
+        print(spans(steps))
+        return
     print("before after  sender_ms  max_send_ms  max_tick  sample_ms  next_ms  repeats  unreadable  skipped  unseen  result")
     for i, step in enumerate(steps):
         if args.all or step["kind"] != "consecutive" or max(step["sender_ms"], step["sample_ms"]) > 1500/args.fps:

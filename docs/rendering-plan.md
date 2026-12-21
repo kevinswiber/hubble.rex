@@ -88,7 +88,7 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 4. [Revising the fixed palette](rex-traffic.md#keeping-color-in-bright-galaxies) cut RMS error 46% in highlights and 20% overall on the five views outside the fit. Their total upload size increased 0.13%.
 5. The [iPhone follow-up](rex-profile.md#iphone-follow-up-with-png8) had a few small stutters in 106.7 seconds. Hubble placed 3,200 new images in 3,200 batches. Two intervals exceeded 50 ms and neither spanned a resize. The report could not associate the longest write with the longest gap. [Three new counters](rex-profile.md#reading-the-gap-timings) now measure work on the closing tick, its upload and the next interval.
 
-**Decision.** Keep the [phone option](rust-field.md#keep-both-choices-in-rex) at 30 Hz, 0.25 scale and PNG8. Preserve the full-color default. Avoid reducing the rate or the image quality again based on two sender gaps. If pauses recur, compare their timing with the next sender report. We still need viewer timestamps to tell which frames arrived late on screen.
+**Decision.** Keep the [phone option](rust-field.md#keep-both-choices-in-rex) at 30 Hz, 0.25 scale and PNG8 as a reference. Preserve the full-color default. The [recorded flight](#12-match-a-phone-recording-to-the-sender) shows why sender gaps alone cannot describe playback.
 
 ## 9. Share a flight across devices · waiting for viewer feedback
 
@@ -104,15 +104,21 @@ The [opt-in corner mark](pose-tracking.md) numbers scheduled Filtered camera pos
 
 The [Mac window observation](pose-tracking.md#what-reached-the-mac-window) matched 1,455 consecutive poses with no unreadable numbers between them. All 66 intervals above 25 ms ended with the next camera step. The longest spanned 28.039 ms at the window and 16.670 ms at the sender. We saw no pauses over two periods in this run. The [earlier trials](rex-traffic.md#what-follows-a-pause) sometimes did.
 
-**Decision.** Keep the camera timing and rate controller. A held window image can be followed by the next pose even when the writer is on time. Obtain independent viewer timestamps before attributing variability to Rex or the observer. Remote phone stalls remain a separate question.
+**Decision.** Keep the camera timing and rate controller. A held window image can be followed by the next pose even when the writer is on time. Obtain independent viewer timestamps before attributing variability to Rex or the observer.
+
+## 12. Match a phone recording to the sender
+
+The [marked iPhone recording](pose-tracking.md#what-reached-the-iphone-recording) took 114.53 seconds to cover 29.87 seconds of the sender trace. We read 631 distinct poses out of 894 sent between the matching endpoints. The recording had 12 holds over a second. Even during those holds Hubble never took more than 40.831 ms between new images. The brief bursts of catch-up left the recording 84.67 seconds further behind by the end.
+
+**Decision.** Treat accumulated delay as a separate problem from jitter. Compare elapsed time between the same two poses on both clocks. The producer's rate controller cannot see this delay. Keep the private recording out of the repo and distinguish these capture times from actual display times. Test without the recorder before choosing a different preset.
 
 ## Next comparison
+
+**Check for traffic after Hubble exits.** Run the [ten-second phone control](rex-traffic.md#does-traffic-continue-after-exit) without screen recording. Compare visible duration with the traffic leaving the Mac during the next 30 seconds. If the animation runs long, the result will help decide whether to reduce uploads or investigate the viewer first. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 
 **Separate a late wake from late painting.** The longest new gap skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. The [gap report](rex-profile.md#split-a-sender-gap) now separates these phases for each interval. In the next comparison, collect traces in both orders on the same power source. Keep the same timing instrumentation in both builds. Check whole deadlines missed, deliberate skips, shared-image waits, painter CPU and write time around each gap. A single run in each build can't tell whether the new code changed the frequency of long holds.
 
 **Measure the field in a visible Mac pane.** Compare detail 2, 0, 0, 2 in one pane with equal warm-ups and 45 seconds of the same seed, size, speed, transfer and rate. Confirm an unobstructed foreground viewer without a second viewer or idle saver. Record saver, Rex server and app CPU separately, saver peak memory, fresh updates and long/short window intervals. Discard an interrupted run as a timing comparison and record why. Keep remote traffic and app timing separate. The [offline detail sweep](rust-field.md#how-much-memory-can-detail-save) predicts less memory and preparation work. Check whether those savings survive in Rex and whether the change to small stars is acceptable.
-
-**Measure a remote hold on the affected device.** Use a short marked run at 30 Hz, 0.25 scale and PNG8, with an observer on the phone and the matching sender trace. Keep phone presentation timestamps or capture times for each readable mark. Check for unreadable positions and compare the interval after each hold as well. The painter can have a pose ready before a late wake and jump one update later. A pose missing only at the observer still needs independent presentation timing to separate a dropped update from a missed sample. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 
 ## Follow-up comparisons
 

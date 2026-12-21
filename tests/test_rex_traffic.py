@@ -32,6 +32,27 @@ class Traffic(unittest.TestCase):
         self.assertEqual(windows[-1], ("out_mbps_per_10_samples", "8.0 16.0"))
         self.assertIn("seconds=18.900", windows[0][1])
 
+    def test_tail_begins_after_exit_bracket_and_keeps_late_traffic_out_of_peak(self):
+        rows = iter([(1, 2, 1000), (2, 4, 2000), (2.75, 6, 752000), (4, 8, 752000), (5, 10, 752125)])
+        result = meter.flight_intervals(rows.__next__, (0, 0, 0), 1.5, observe=True, after=3)
+        self.assertEqual(result, [
+            ("flight", "seconds=2.000 bytes_in=4 bytes_out=2000 out_mbps=0.008 peak_out_mbps=0.008"),
+            ("after ", "seconds=3.000 bytes_in=6 bytes_out=750125 out_mbps=2.000"),
+            ("after_out_mbps_per_sample", "8.000 0.000 0.001")])
+        # A good final total cannot rescue a reset in the middle of the tail.
+        bad = iter([(1, 2, 10), (2, 4, 20), (3, 6, 15), (4, 8, 50)])
+        with self.assertRaisesRegex(ValueError, "sample"):
+            meter.flight_intervals(bad.__next__, (0, 0, 0), 1, after=3)
+
+    def test_invalid_tail_options_fail_before_connecting(self):
+        for options in (["--after", "0"], ["--after", "121"], ["--check", "--after", "2"]):
+            with self.subTest(options=options), patch.object(sys, "platform", "darwin"), \
+                    patch.object(sys, "argv", ["meter", *options]), patch.object(sys, "stderr", io.StringIO()), \
+                    patch.object(meter, "helper") as helper, self.assertRaises(SystemExit) as failure:
+                meter.main()
+            self.assertEqual(failure.exception.code, 2)
+            helper.assert_not_called()
+
     def test_optional_log_failures_keep_the_counters_and_never_report_zero(self):
         target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket")
         first = "INFO  control request complete listener=unix request_id=1 netapi_method=client.list rpc_status=200"
@@ -85,22 +106,26 @@ class Traffic(unittest.TestCase):
         a, b = [base + str(i) + " listener=unix netapi_method=client.list" for i in (1, 2)]
         event = base + "3 listener=tailscale node=private-phone block_id=private-block netapi_method=data.connect"
         output = io.StringIO()
-        with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", ["meter", "--observe"]), \
+        argv = ["meter", "--observe", "--after", "2", "scene=field", "seconds=10"]
+        with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", argv), \
                 patch.object(sys, "stdout", output), patch.object(output, "isatty", return_value=True), \
                 patch.object(sys, "stdin") as stdin, patch.object(sys, "stderr") as stderr, \
                 patch.object(meter, "samples") as samples, patch.object(meter, "helper", return_value=target), \
                 patch.object(meter, "server_log", side_effect=[[a], [a, event, b]]), \
                 patch.object(meter.time, "monotonic", return_value=2.8), patch.object(meter.subprocess, "run") as run:
             stdin.isatty.return_value = True
-            samples.return_value.__enter__.return_value.side_effect = [(1, 0, 0), (2, 0, 1), (3, 0, 5), (4, 0, 6)]
+            samples.return_value.__enter__.return_value.side_effect = [
+                (1, 0, 0), (2, 0, 1), (3, 0, 5), (4, 0, 6), (5, 0, 1000006)]
             run.return_value.returncode = 0
             run.return_value.stderr = b"batches=9 limit_reached=1 resizes=2\n"
             meter.main()
+            run.assert_called_once_with(meter.flight(argv[4:]), stderr=subprocess.PIPE)
             stderr.buffer.write.assert_called_once_with(run.return_value.stderr)
         text = output.getvalue()
         self.assertIn("data_connects=1 max_per_node_block=1", text)
         self.assertIn("Observation only", text)
         self.assertIn("flight seconds=1.000 bytes_in=0 bytes_out=4", text)
+        self.assertIn("after_out_mbps_per_sample 0.000 8.000", text)
         self.assertNotIn("private-", text)
 
     def test_process_columns_and_exact_pid(self):
