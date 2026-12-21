@@ -67,6 +67,25 @@ Hubble recorded **1,380 completed batches** in seconds 1–24 of each sender tra
 
 We noticed the pattern after collection. In these runs, 51 of 53 gaps started within the first 200 ms of a second relative to launch. In [twelve earlier trials](rex-profile.md#what-happens-during-a-long-gap) without the once-a-second checks, 8 of 38 did. The earlier builds and scenes differed. This points to interference from the measurement without proving whether rendering, observation or both stalled. For the next timing comparison keep window checks outside the interval and use a passive switch notification to stop sampling. Measure the traffic curve separately.
 
+### What follows a pause?
+
+The longest gap started 17.073 seconds into the first shared RGB flight. The sampled region went **63.6 ms between changes**. The next three gaps measured **11.3, 9.5 and 12.4 ms**. The same sequence of pixel counts appeared around a 14.1 ms gap with PNG and an 8.9 ms gap on the second shared flight. An average near 60 changes/s can hide uneven timing.
+
+We checked the [saved window timings](rex-window-recovery.csv) for seconds 1–24 of the three traffic trials and the ten earlier Filtered trials. At 60 Hz, updates are due every 16⅔ ms. We counted gaps over 33⅓ ms as long and those below 12.5 ms as short. For each gap we checked the next three, excluding the last three starting positions in each trial.
+
+| Filtered trials | Long gaps | Next gap short | Short gap within next three | Same test after other gaps |
+|---|---:|---:|---:|---:|
+| Three with visibility checks | 53 | 27 | 52 of 53 (98%) | 2,307 of 4,070 (57%) |
+| Ten earlier, without those checks | 26 | 20 | 24 of 26 (92%) | 5,425 of 13,724 (40%) |
+
+**Short gaps were more common after long ones in both groups.** The three-gap windows overlap, and the earlier [transfer, flight and scale trials](rex-window-gaps.csv) used different builds and settings. The counts describe these recordings. They cannot tell us how many poses a viewer missed.
+
+**How we matched the scene.** For each [window change](rex-profile.md#did-the-view-change), the observer counted green samples that changed, changed by more than two levels, or were at least 45 in the current image. Take those three counts at four consecutive changes, with the gap in the middle. A match requires the same twelve integers in order exactly once in each of the two trials being compared.
+
+The [53 long gaps](rex-stream-matches.csv) covered 38 distinct sequences. For 50 gaps we found a match in another trial. For 35, at least one matching gap took less than 25 ms. In the CSV, blank trial times mean no unique match. Sequence 38 is the example above. Lowering the change threshold from 20 samples to one preserved every match.
+
+The counts are only a clue. Different images can give the same counts, and the observer can miss a change. In 28 of the 53 gaps we had no intermediate sample. The other 25 included at least one completely unchanged sampled region. To distinguish a late pose from a skipped one, [track the pose number](rendering-plan.md#next-comparison) through the viewer.
+
 ## How to reproduce the local comparison
 
 On 21 December 2026 the [test Mac](rex-profile.md) ran the release binary from `b9d1f03` in one 2916 × 1705 pane with a 120 Hz display. We used `--trace` instead of `--stats`, seed 3, speed 1, adaptation off and no upload limit. Each 24.3-second trial followed its own 1.6-second warm-up with the same options. Only the requested format changed. `auto` selected shared RGB both times. This checks the transfer choice within the updated renderer. It does not isolate the camera and star changes from the previous version.

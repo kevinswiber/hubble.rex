@@ -67,7 +67,13 @@ Recover more slowly than we reduce quality. Test overload, recovery, resize and 
 
 ## Next comparison
 
-The [Mac traffic study](rex-traffic.md) isolated one stream to the Mac app. Both shared RGB trials used less combined CPU than PNG. During the disk crossing, PNG required fewer bytes. Most long window gaps coincided with the measurement itself. Keep active window polling out of the timing interval in the next comparison.
+**Identify which poses reach the window.** In [13 saved Filtered trials](rex-traffic.md#what-follows-a-pause), a short interval often followed a pause, even in trials without active window checks. Keep Filtered at 0.375 and 60 Hz. Before changing the rate controller, distinguish a late update from a missing one.
+
+Start with a diagnostic build that marks a small corner of each composite with its pose number and records it in the sender trace. Test the reader offline with repeated, skipped and unreadable numbers at the viewer's sampling resolution. Require an unreadable mark to produce an unknown result. A marker changes the image and may change its compression, so keep it out of traffic comparisons and normal flights.
+
+For a dedicated Mac timing run, use a temporary pane and keep visibility polling outside the measured interval. Stop sampling if the viewer switches away. Compare the recorded pose numbers and intervals at each stage. Consecutive numbers after a long hold point to uneven delivery or observation. A number missing at the sender points upstream. A number missing only at the observer still needs independent presentation timestamps to separate a dropped update from a missed sample. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
+
+## Follow-up comparisons
 
 1. **Put the updated renderer in front of a viewer.** Run cached, direct, direct, cached in one visible Mac pane with equal warm-ups. Compare `db695c7` with `6eb0cf9` using [the same procedure](rex-profile.md#reproducing-the-viewer-comparison) with shared RGB, `scene=pass`, seed 3, normal speed, 0.375, 60 Hz, adaptation off and `--trace` on both. Check startup, the six former sky refreshes, seconds 10–19, all three CPU rates and long/short window pairs. Only the newer build records camera time. The [short host comparison](rex-profile.md#did-the-motion-fixes-cost-more) covers only the approach. Compare scales separately.
 2. **Identify the remaining holds.** Pair sender and client presentation timestamps if available. For the original LuaJIT flight, look near 11.32, 11.55 and 11.73 seconds and trace layer uploads and crop placements. An observer can miss changes. A sender can keep writing while a downstream client falls behind.
