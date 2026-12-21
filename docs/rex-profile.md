@@ -30,7 +30,7 @@ Each batch placed a new image with both sky and spiral. Divide the totals by com
 
 The **8.00 GB** measures local pixel transfers from Hubble to the Rex server. In both runs each upload command averaged 88 bytes because it referred to a shared object. The iPad connected downstream of that handoff. Measuring the actual link requires a separate byte counter between Rex and the viewer. An inline `mbps` limit only paces Hubble's uploads.
 
-Both runs had five more ticks than batches. Startup could explain all five. The original summaries recorded no paint waits, edits or rate changes. With adaptation off, `skipped_ticks=0` tells us nothing about missed deadlines. The [new exit summary](rust-flight.md#read-the-exit-summary) separates startup from later gaps. Neither version measures which updates the iPad displayed.
+Both runs had five more ticks than batches. **Startup is the likely explanation.** All four [earlier isolated flights](#checking-the-new-camera-clock) showed the same difference and placed their first image on tick 6. These two manual runs predate the [new exit summary](rust-flight.md#read-the-exit-summary), so we cannot confirm their first tick. They recorded no paint waits, edits or rate changes. With adaptation off, `skipped_ticks=0` tells us nothing about missed deadlines. Neither version measures which updates the iPad displayed.
 
 ## Original LuaJIT and Rust in the Mac app
 
@@ -106,6 +106,8 @@ We reversed the order of the scales using the [direct star renderer](rendering-d
 The [host measurements](filtered-host-measurements.csv) use the same `--trace` command, geometry and two-second warm-ups as the foreground scale comparison. Both servers were idle at about 0.1% before warm-up. The controller ended the first server after trial 1 because its analysis assumed a period of exactly 1/60 second. We checked the saved trace against the [actual clock](#collect-another-trace) and retained the trial. Trials 2–4 used one new server and pane.
 
 CPU samples cover 24.3 seconds from launch. The trace includes the extra time to check the alternate screen and dismiss the saver. The pose columns cover the whole trace. Sender intervals use seconds 1–24 on the saver clock. Each trial completed 1,380 batches inside that window. No gap exceeded two periods. Each test session was empty before removal.
+
+**Why five extra ticks?** The four full traces contained 1,463, 1,463, 1,462 and 1,463 ticks in order. Each began with five rows at zero batches. The first batch finished on tick 6, between 83.639 and 85.506 ms after the animation clock started. Every later tick added one batch. The seven gaps over 25 ms still occurred, so counting batches alone would have missed them.
 
 ### Did the motion fixes cost more?
 
