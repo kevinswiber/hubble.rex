@@ -56,59 +56,107 @@ pub struct Stats {
     pub write_cpu: Duration,
 }
 
-/// One aggregate for the entire --stats run, independent of the trace limit.
-/// Completion means the synchronized update was flushed to the terminal.
+/// Counters sampled at the end of a synchronized terminal update.
+#[derive(Clone, Copy, Default)]
+struct Completion {
+    at: Duration,
+    tick: u64,
+    resizes: u64,
+    shm_waits: u64,
+    expired: u64,
+}
+
+#[derive(Default)]
+struct Intervals {
+    first: Completion,
+    last: Completion,
+    longest: [Completion; 2],
+    gt25: u64,
+    resize_gt25: u64,
+}
+
+impl Intervals {
+    fn record(&mut self, end: Completion) {
+        if self.last.tick == 0 {
+            self.first = end;
+        } else {
+            let gap = end.at - self.last.at;
+            if gap > self.max_gap() {
+                self.longest = [self.last, end];
+            }
+            if gap > Duration::from_millis(25) {
+                self.gt25 += 1;
+                self.resize_gt25 += u64::from(self.last.resizes != end.resizes);
+            }
+        }
+        self.last = end;
+    }
+
+    fn max_gap(&self) -> Duration {
+        self.longest[1].at - self.longest[0].at
+    }
+
+    fn hz(&self, count: u64) -> f64 {
+        let span = self.last.at - self.first.at;
+        if count < 2 || span.is_zero() {
+            return 0.;
+        }
+        (count - 1) as f64 / span.as_secs_f64()
+    }
+}
+
+/// Constant space for the entire --stats run, independent of the trace limit.
 pub struct Summary {
     pub initial_pixels: [u32; 2],
     pub resizes: u64,
     pub limit_reached: bool,
+    pub shm_waits: u64,
+    expired: u64,
     start: Instant,
     cpu_start: Duration,
-    first_tick: u64,
-    first: Duration,
-    last: Duration,
-    max_gap: Duration,
-    gaps_gt25: u64,
+    sender: Intervals,
+    fresh: Option<Intervals>,
 }
 
 impl Summary {
-    pub fn start() -> Self {
+    pub fn start(filtered: bool) -> Self {
         Self {
             initial_pixels: [0, 0],
             resizes: 0,
             limit_reached: false,
+            shm_waits: 0,
+            expired: 0,
             start: Instant::now(),
             cpu_start: cpu_time(false),
-            first_tick: 0,
-            first: Duration::ZERO,
-            last: Duration::ZERO,
-            max_gap: Duration::ZERO,
-            gaps_gt25: 0,
+            sender: Intervals::default(),
+            fresh: filtered.then(Intervals::default),
         }
     }
 
-    pub fn sent(&mut self, tick: u64) {
-        self.record(tick, self.start.elapsed());
+    pub fn tick(&mut self, tick: u64, slot: Duration, period: Duration) {
+        // The first slot is zero. Count deadlines the clock passed over,
+        // including before the first send, separately from adaptive skips.
+        self.expired = (slot.as_nanos() / period.as_nanos()) as u64 + 1 - tick;
     }
 
-    fn record(&mut self, tick: u64, now: Duration) {
-        if self.first_tick == 0 {
-            self.first_tick = tick;
-            self.first = now;
-        } else {
-            let gap = now - self.last;
-            self.max_gap = self.max_gap.max(gap);
-            self.gaps_gt25 += u64::from(gap > Duration::from_millis(25));
-        }
-        self.last = now;
+    pub fn sent(&mut self, tick: u64, resizes: u64, replacement: bool) {
+        self.record(tick, resizes, replacement, self.start.elapsed());
     }
 
-    fn sender_hz(&self, batches: u64) -> f64 {
-        let span = self.last - self.first;
-        if batches < 2 || span.is_zero() {
-            return 0.;
+    fn record(&mut self, tick: u64, resizes: u64, replacement: bool, at: Duration) {
+        let end = Completion {
+            at,
+            tick,
+            resizes,
+            shm_waits: self.shm_waits,
+            expired: self.expired,
+        };
+        self.sender.record(end);
+        // A resize can place the previous image at a new cell size
+        // without a new composite. Do not end a fresh interval there.
+        if replacement && let Some(fresh) = &mut self.fresh {
+            fresh.record(end);
         }
-        (batches - 1) as f64 / span.as_secs_f64()
     }
 }
 
@@ -126,6 +174,17 @@ impl Stats {
             String::new()
         };
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
+        let sender = &summary.sender;
+        let [before, after] = sender.longest;
+        let fresh = summary.fresh.as_ref().map_or_else(String::new, |f| {
+            format!(
+                "fresh_hz={:.2} fresh_max_ms={:.3} fresh_gt25={} fresh_resize_gt25={} ",
+                f.hz(self.skies),
+                ms(f.max_gap()),
+                f.gt25,
+                f.resize_gt25
+            )
+        });
         eprintln!(
             concat!(
                 "ticks={} batches={} uploads={} upload_bytes={} edits={} ",
@@ -134,6 +193,8 @@ impl Stats {
                 "write_ms={:.1} max_write_ms={:.1} elapsed_ms={:.1}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
                 "sender_max_ms={:.3} sender_gt25={} ",
+                "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
+                "gap_resizes={} gap_shm_waits={} expired_ticks={} shm_waits={} {}",
                 "pane_px={}x{} resizes={} limit_reached={} seed={} format={}"
             ),
             self.ticks,
@@ -154,11 +215,19 @@ impl Stats {
             ms(self.max_write),
             ms(elapsed),
             cpu_field,
-            summary.first_tick,
-            ms(summary.first),
-            summary.sender_hz(self.batches),
-            ms(summary.max_gap),
-            summary.gaps_gt25,
+            sender.first.tick,
+            ms(sender.first.at),
+            sender.hz(self.batches),
+            ms(sender.max_gap()),
+            sender.gt25,
+            ms(after.at),
+            (after.tick - before.tick).saturating_sub(1),
+            after.expired - before.expired,
+            after.resizes - before.resizes,
+            after.shm_waits - before.shm_waits,
+            summary.expired,
+            summary.shm_waits,
+            fresh,
             summary.initial_pixels[0],
             summary.initial_pixels[1],
             summary.resizes,
@@ -225,32 +294,81 @@ mod tests {
 
     #[test]
     fn sender_rate_excludes_startup_and_counts_only_completed_intervals() {
-        let mut summary = Summary::start();
-        assert_eq!(summary.sender_hz(0), 0.);
-        summary.record(6, Duration::from_millis(100));
-        assert_eq!(summary.first_tick, 6);
-        assert_eq!(summary.sender_hz(1), 0.);
-        assert!(summary.max_gap.is_zero());
-        summary.record(8, Duration::from_millis(125));
-        summary.record(10, Duration::from_millis(165));
-        summary.record(12, Duration::from_millis(175));
-        assert_eq!(summary.sender_hz(4), 40.);
-        assert_eq!(summary.gaps_gt25, 1);
-        assert_eq!(summary.max_gap, Duration::from_millis(40));
+        let mut summary = Summary::start(false);
+        assert!(summary.fresh.is_none());
+        assert_eq!(summary.sender.hz(0), 0.);
+        summary.record(6, 0, true, Duration::from_millis(100));
+        assert_eq!(summary.sender.first.tick, 6);
+        assert_eq!(summary.sender.hz(1), 0.);
+        assert!(summary.sender.max_gap().is_zero());
+        summary.record(8, 0, true, Duration::from_millis(125));
+        summary.record(10, 0, false, Duration::from_millis(165));
+        summary.record(12, 0, true, Duration::from_millis(175));
+        assert_eq!(summary.sender.hz(4), 40.);
+        assert_eq!(summary.sender.gt25, 1);
+        assert_eq!(summary.sender.max_gap(), Duration::from_millis(40));
+    }
+
+    #[test]
+    fn a_resize_placement_can_hide_a_gap_between_composites() {
+        let mut summary = Summary::start(true);
+        for (tick, changes, replaced, ms) in [
+            (3, 1, true, 40),
+            (4, 2, false, 56),
+            (5, 3, true, 74),
+            (6, 3, true, 90),
+            (7, 4, false, 106),
+        ] {
+            summary.record(tick, changes, replaced, Duration::from_millis(ms));
+        }
+        assert_eq!(summary.sender.gt25, 0);
+        assert_eq!(summary.sender.max_gap(), Duration::from_millis(18));
+        let fresh = summary.fresh.unwrap();
+        assert_eq!(fresh.hz(3), 40.);
+        assert_eq!(fresh.max_gap(), Duration::from_millis(34));
+        assert_eq!(fresh.gt25, 1);
+        assert_eq!(fresh.resize_gt25, 1); // Two changes in one interval.
+    }
+
+    #[test]
+    fn longest_interval_uses_only_the_counters_between_its_endpoints() {
+        let mut summary = Summary::start(true);
+        let period = Duration::from_nanos(16_666_667);
+        // One expired slot before the first batch and two more inside
+        // the longest interval. Three observed ticks sent no update.
+        for (tick, slot, resizes, waits) in
+            [(3, 3, 0, 0), (5, 5, 1, 1), (9, 11, 1, 3), (10, 12, 2, 3)]
+        {
+            summary.tick(tick, slot * period, period);
+            summary.shm_waits = waits;
+            summary.record(tick, resizes, true, slot * period);
+        }
+        assert_eq!(summary.expired, 3);
+        let [start, end] = summary.sender.longest;
+        assert_eq!(end.at, period * 11);
+        assert_eq!(end.tick - start.tick - 1, 3);
+        assert_eq!(end.expired - start.expired, 2);
+        assert_eq!(end.shm_waits - start.shm_waits, 2);
+        assert_eq!(end.resizes - start.resizes, 0);
+        assert_eq!(summary.sender.gt25, 2);
+        assert_eq!(summary.fresh.unwrap().resize_gt25, 1);
     }
 
     #[test]
     fn summary_continues_after_the_trace_limit() {
-        let mut summary = Summary::start();
+        let mut summary = Summary::start(true);
         for i in 1..=LIMIT as u64 {
-            summary.record(i, Duration::from_millis(16 * i));
+            summary.record(i, 0, true, Duration::from_millis(16 * i));
         }
         summary.record(
             LIMIT as u64 + 1,
+            0,
+            true,
             Duration::from_millis(16 * LIMIT as u64 + 45),
         );
-        assert_eq!(summary.gaps_gt25, 1);
-        assert_eq!(summary.max_gap, Duration::from_millis(45));
+        assert_eq!(summary.sender.gt25, 1);
+        assert_eq!(summary.sender.max_gap(), Duration::from_millis(45));
+        assert_eq!(summary.fresh.unwrap().gt25, 1);
     }
 
     #[test]

@@ -38,7 +38,43 @@ LAYERS = {1: "deep", 2: "middle", 3: "near", 4: "pass", 5: "veil", 6: "through",
 GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 FRAME_END = b"\x1b[?2026l"
 LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
-TAIL_SIZE = 1024  # Screen restoration plus the full --stats line.
+TAIL_SIZE = 2048  # Screen restoration plus the full --stats line.
+
+
+def check_gaps(fields, composite, shared):
+    """Check sender counters without treating PTY timestamps as send times."""
+    batches, ticks = int(fields["batches"]), int(fields["ticks"])
+    start = int(fields["first_batch_tick"])
+    empty = ticks - batches - max(start - 1, 0)
+    gap_empty, gap_waits = int(fields["gap_empty_ticks"]), int(fields["gap_shm_waits"])
+    waits, resizes = int(fields["shm_waits"]), int(fields["resizes"])
+    # The first upload can be invalidated by a resize before its placement.
+    # A wait for that image counts in the total but in no completed interval.
+    if not (0 <= gap_waits <= gap_empty <= empty and gap_waits <= waits <= ticks - batches):
+        raise ValueError("empty ticks and shared image waits disagree")
+    if waits and not shared:
+        raise ValueError("shared image waits without shared transfers")
+    if not (0 <= int(fields["gap_resizes"]) <= resizes
+            and 0 <= int(fields["gap_expired"]) <= int(fields["expired_ticks"])):
+        raise ValueError("sender gap counters outside run totals")
+    end, span = float(fields["gap_end_ms"]), float(fields["sender_max_ms"])
+    if batches < 2:
+        if end or gap_empty or int(fields["gap_resizes"]) or int(fields["gap_expired"]):
+            raise ValueError("reported a sender interval without two batches")
+    # Startup and total elapsed time are rounded to tenths of a millisecond.
+    elif not float(fields["first_batch_ms"]) + span - 0.1 <= end <= float(fields["elapsed_ms"]) + 0.1:
+        raise ValueError("longest gap falls outside the sender run")
+    if not composite:
+        if "fresh_hz" in fields:
+            raise ValueError("reported composite timing in a retained mode")
+        return
+    fresh = int(fields["skies"])
+    if not 0 <= int(fields["fresh_resize_gt25"]) <= min(resizes, int(fields["fresh_gt25"])):
+        raise ValueError("invalid count of long intervals spanning a resize")
+    if not 0 <= int(fields["fresh_gt25"]) <= max(0, fresh - 1):
+        raise ValueError("too many long intervals between composites")
+    if fresh == batches and any(fields["fresh_" + k] != fields["sender_" + k] for k in ("hz", "max_ms", "gt25")):
+        raise ValueError("timing disagrees on a run with a new composite in every batch")
 
 
 def report_window(start, end, times, counts, origin):
@@ -489,6 +525,7 @@ if not options.no_graphics and not png_error and not shm_error:
             if fields.get(key) != str(value):
                 problems.append(f"stats {key}={fields.get(key)}, expected {value}")
         try:
+            check_gaps(fields, composite, shared)
             requested_seed = int(settings.get("seed", 0 if field else 3))
             actual_seed = int(fields["seed"])
             if field and requested_seed == 0:

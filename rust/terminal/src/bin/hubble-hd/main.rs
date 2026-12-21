@@ -40,7 +40,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let mut trace = trace::Trace::default();
-    let mut summary = config.stats.then(trace::Summary::start);
+    let mut summary = config
+        .stats
+        .then(|| trace::Summary::start(config.mode == config::Mode::Filtered));
     let result = saver_terminal::run(config.trust, |out| {
         present::run(config, out, &mut trace, summary.as_mut())
     });

@@ -341,6 +341,10 @@ pub fn run(
         let now = elapsed.as_secs_f64();
         let tick = 1. / f64::from(config.fps);
         stats.ticks += 1;
+        let slot = clock.scheduled();
+        if let Some(timing) = &mut summary {
+            timing.tick(stats.ticks, slot, clock.period());
+        }
         if viewport != screen.pixels {
             viewport = screen.pixels;
             if let Some(rate) = &mut cadence {
@@ -354,6 +358,9 @@ pub fn run(
                 Ok(true) => waiting = None,
                 Ok(false) if elapsed < *deadline => {
                     missed_releases += 1;
+                    if let Some(timing) = &mut summary {
+                        timing.shm_waits += 1;
+                    }
                     if let Some(rate) = &mut cadence {
                         stats.rate_changes += u64::from(rate.observe(elapsed, None));
                     }
@@ -412,7 +419,6 @@ pub fn run(
             }
             spare = stale.bytes;
         }
-        let slot = clock.scheduled();
         let following = on_grid.then(|| {
             next_pose(first_pose, slot, clock.period(), pending.is_some()).as_secs_f64()
                 * config.speed
@@ -509,10 +515,11 @@ pub fn run(
                 }
             }
         }
+        let replacement = upload.is_some();
         if display.present(out, upload, at, cells, &mut spare)? {
             stats.batches += 1;
             if let Some(timing) = &mut summary {
-                timing.sent(stats.ticks);
+                timing.sent(stats.ticks, clock.resizes(), replacement);
             }
         }
         if config.trace {
