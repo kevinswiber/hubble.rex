@@ -4,7 +4,7 @@
 #   tests/run.sh
 #
 # The module's tests run under every Lua that is installed: luajit, lua, and Rex's own, through
-# `rex config check`, which loads a file without a server. Python checks the flight trace reader.
+# `rex config check`, which loads a file without a server. Python checks trace and traffic counters.
 # The saver itself runs in a pty that plays the terminal, which needs luajit and python3.
 # Whatever is missing is skipped with a note.
 
@@ -37,6 +37,7 @@ if have rex; then
 fi
 if have python3; then
   python3 tests/test_flight_profile.py || failed=1
+  python3 tests/test_rex_traffic.py || failed=1
   if have luajit; then
     python3 tests/terminal.py || failed=1
     python3 tests/terminal.py --seconds 4 --check-motion --pane 100x25x8x18 --resize 200x50 \
