@@ -82,6 +82,23 @@ Start with `fps=30 scale=0.25` on a connection that struggles with the default. 
 
 For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time.
 
+### Keep both choices in Rex
+
+To leave idle playback in full color, add a separate command for the phone. This is a complete alternative to the setup above on a Mac host. If you already register savers, add just the `hubble-phone` entry to that table before setup.
+
+```lua
+local hd = "/absolute/path/to/hubble.rex/rust/target/release/hubble-hd"
+local hubble = require("hubble").setup({ rust = hd })
+local savers = hubble.savers()
+savers["hubble-phone"] = {
+  title = "Hubble HD (phone)",
+  command = { hd, "scene=field", "fps=30", "scale=0.25", "format=png8" },
+}
+require("screensaver").setup({ saver = hubble.name(), savers = savers })
+```
+
+In **Choose Screensaver…** select **Hubble HD (phone)** to start the lower-traffic version. Both commands use the same executable. The choice applies to the entire pane, including any other viewer. The setup above keeps `hubble-hd` as the idle choice. If you use `saver = "random"`, the extra entry can also be picked at random.
+
 ## What the port costs
 
 The fixed pass missed two costs. A full field continuously paints new large galaxies, and its sky contains small galaxies with their own textures. Measure the field before deciding what to trade for smoothness.
