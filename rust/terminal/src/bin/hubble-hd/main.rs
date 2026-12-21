@@ -7,6 +7,7 @@ mod cost;
 mod field;
 mod galaxy;
 mod paint;
+mod palette;
 mod pass;
 mod present;
 #[cfg(test)]

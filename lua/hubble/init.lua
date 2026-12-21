@@ -246,8 +246,8 @@ local function setting(can, name, value)
     return can == RUST and rust_number(name, n) or tostring(n)
   end
   if name == "format" then
-    if value ~= "auto" and value ~= "shm" and value ~= "png" and value ~= "zlib" then
-      error("hubble: format must be auto, shm, png or zlib", 0)
+    if value ~= "auto" and value ~= "shm" and value ~= "png" and value ~= "png8" and value ~= "zlib" then
+      error("hubble: format must be auto, shm, png, png8 or zlib", 0)
     end
     return value
   end

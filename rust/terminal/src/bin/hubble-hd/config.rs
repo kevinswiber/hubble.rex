@@ -8,7 +8,8 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     dense (default) or retained  Move a crop over a double or regular sky grid
     filtered                    Sample the whole view at fractional positions
     hybrid                      Dense sky, up to 20 spiral poses per simulation second
-  format=zlib|png|shm|auto      Default zlib, row edits always zlib
+  format=zlib|png|png8|shm|auto Default zlib, row edits always zlib
+    png8                        Indexed PNG with 256 fixed colors (filtered only)
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
     auto                        Filtered tries shm, PNG, then zlib at startup
                                 mbps skips shm. trust=1 or other modes use zlib.
@@ -51,6 +52,7 @@ pub enum Mode {
 pub enum Format {
     Zlib,
     Png,
+    Png8,
     Shm,
     Auto,
 }
@@ -60,6 +62,7 @@ impl Format {
         match self {
             Self::Zlib => "zlib",
             Self::Png => "png",
+            Self::Png8 => "png8",
             Self::Shm => "shm",
             Self::Auto => "auto",
         }
@@ -239,6 +242,7 @@ impl Config {
                 ("mode", "hybrid") => c.mode = Mode::Hybrid,
                 ("format", "zlib") => c.format = Format::Zlib,
                 ("format", "png") => c.format = Format::Png,
+                ("format", "png8") => c.format = Format::Png8,
                 ("format", "shm") => c.format = Format::Shm,
                 ("format", "auto") => c.format = Format::Auto,
                 ("scene", "stars") => c.scene = SceneKind::Stars,
@@ -287,6 +291,9 @@ impl Config {
         }
         if (full || c.scene == SceneKind::Pass || c.adaptive) && c.mode != Mode::Filtered {
             return Err("scene=field, scene=pass and adaptive=1 each require mode=filtered".into());
+        }
+        if c.format == Format::Png8 && c.mode != Mode::Filtered {
+            return Err("format=png8 requires mode=filtered".into());
         }
         if c.format == Format::Shm && !c.can_share() {
             return Err(
@@ -421,6 +428,16 @@ mod tests {
             assert!(Config::parse(["scene=field", "scene=pass", scale].into_iter()).is_err());
         }
         assert!(Config::parse(["scene=field", "scale=0.1249"].into_iter()).is_err());
+    }
+
+    #[test]
+    fn indexed_png_needs_an_opaque_composite_and_an_explicit_request() {
+        let c = Config::parse(["scene=field", "format=png8", "mbps=24"].into_iter()).unwrap();
+        assert_eq!(c.format, Format::Png8);
+        assert_eq!(c.format.name(), "png8");
+        for mode in ["mode=dense", "mode=retained", "mode=hybrid"] {
+            assert!(Config::parse([mode, "format=png8"].into_iter()).is_err());
+        }
     }
 
     #[test]

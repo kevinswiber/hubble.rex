@@ -251,6 +251,9 @@ fn select_format(config: Config, out: &mut impl Write) -> io::Result<Format> {
         Format::Png if !config.trust && !saver_terminal::png_supported(out)? => {
             Err(io::Error::other("no Kitty PNG reply (try format=zlib)"))
         }
+        Format::Png8 if !config.trust && !saver_terminal::indexed_png_supported(out)? => Err(
+            io::Error::other("no Kitty PNG reply for indexed color (try format=png)"),
+        ),
         Format::Shm if !saver_terminal::shared_supported(out)? => Err(io::Error::other(
             "no Kitty shared memory confirmation (try format=png or format=zlib)",
         )),

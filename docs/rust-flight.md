@@ -82,6 +82,8 @@ For the fixed fly-through, use `"scene=pass", "mode=filtered", "format=auto", "f
 
 On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
 
+`format=png8` explicitly selects indexed PNG for Filtered mode. It checks an indexed image before the first upload unless you supply `trust=1`. A refusal restores the terminal and exits. Try `format=png` for full color. The [phone comparison](rex-traffic.md#one-minute-on-an-iphone) shows the cost of each choice. Automatic negotiation never reduces the number of colors.
+
 ### Local shared memory experiment
 
 When Hubble and the terminal server share a POSIX memory namespace, use this path for the same Filtered samples with less CPU on the test Mac. The [attached comparison](rex-profile.md#same-pane-both-orders) ran the fly-through below with PNG and shared RGB in both orders.

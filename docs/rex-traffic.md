@@ -33,6 +33,39 @@ This is a calculation using separate flights. For each `start_s`, average the tw
 
 With advance knowledge of every interval and free switches, the smallest volume in this replay was **8.9% below fixed shared RGB** and **3.6% below fixed PNG**. Restricting PNG to four seconds matched the lower peak. But CPU was already higher with PNG in the busy section, 153.4% versus 125.6% across all three processes in seconds 10–19. A live switch could cost more or disrupt a frame. If remote measurements show a bandwidth problem at closest approach, test a paced transfer or a lower update rate before adding another controller. Avoid hard-coding timing for one seed and pane.
 
+## One minute on an iPhone
+
+**The viewer reported smoother motion with indexed PNG.** The Mac's Rex Tailscale helper sent **70.9% fewer bytes** with PNG8. Hubble used another 19.26 percentage points of one CPU core, and the viewer noticed coarser shading in bright galaxies. Both observations used the Rust field, seed 3, Filtered at 30 Hz and 0.25 scale. Both started at 1219 × 2205 with one direct Tailscale app. Run the [phone commands](rust-field.md#viewing-from-a-phone) with `--stats` to see sender timing.
+
+| Measurement | Automatic, shared RGB | First PNG8 palette |
+| --- | ---: | ---: |
+| Hubble timer / measured window | 60.003 / 60.998 s | 60.003 / 61.006 s |
+| Hubble CPU | 17.98% | 37.24% |
+| Batches / new images | 1,799 / 1,799 | 1,799 / 1,797 |
+| Size changes | 0 | 2 |
+| Longest new-image interval | 44.400 ms | 68.328 ms |
+| New-image intervals over 50 ms | 0 | 2, both spanning a resize |
+| Local handoff | 809,809,056 raw bytes | 205,889,809 inline bytes |
+| Whole helper, outbound bytes | 768,942,307 | 224,075,865 |
+| Average / peak outbound Mbit/s | 100.848 / 167.202 | 29.384 / 33.929 |
+| Before / after Mbit/s | 0.098 / 0.111 | 0.149 / 0.129 |
+
+The shared run sent 79.9, 96.2, 111.7, 105.6, 112.5 and 109.1 Mbit/s in successive groups of ten samples. PNG8 sent 26.0, 28.6, 30.9, 30.6 and 31.1 Mbit/s in the first five groups. The sixth reading was truncated. Neither run had a late batch or a missed clock slot. The PNG8 run's longest fresh interval ended just 303 ms after startup.
+
+These were single observations in this order. The helper counts include other traffic. The second pane resized twice. Both scripts reported `data_connects=unknown`. A separate check of the Mac log between the matching client-list records found zero successful Tailscale `data.connect` requests in either window. The earlier [burst of requests](rex-profile.md#an-iphone-viewing-the-full-field) was absent here. An open stream can still stall. We cannot separate network delay, buffering, decoding and display time with these counters.
+
+### Same pixels, two PNG encodings
+
+Compare full-color PNG with PNG8 separately from the live test above. At [nine fixed camera times](phone-palette.csv) the exact same 288 × 521 rasters produced 3,214,503 and 1,023,396 bytes of Kitty image commands respectively, a **68.2% reduction**. The encoder includes a palette in each PNG. The renderer uses the same palette throughout a flight to avoid changing the color of an unrelated star when a new galaxy arrives.
+
+The first palette used black, three dark grays and 21 brightness levels of 12 tints. Error in the bright cloud at 23.5 s reached 5.54 levels RMS per RGB channel. 12.34% of channel values changed by more than eight levels. At 34 s RMS error reached 5.72. `rms_change_error` measures the error in the difference between this frame and the one 1/30 s later. These are 8-bit color differences. They give no direct measure of perceived smoothness.
+
+```fish
+cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd compare_phone_palette -- --ignored --nocapture
+```
+
+Set `HUBBLE_PROFILE_FRAMES` to an existing empty directory to save the exact PNGs from the upload commands. The test completes portrait preparation synchronously so both encoders see the same pixels. It samples nine specific moments. A ratio of these byte counts alone cannot predict network throughput.
+
 ## Measure a remote flight
 
 The viewer liked the motion in the [iPad viewing test](rex-profile.md#a-remote-ipad-and-a-local-viewer) with a shared handoff on the Mac. To measure traffic when using the Mac server's **built-in Tailscale**, run the optional [diagnostic](../tests/rex_traffic.py) from the repository root in the pane the remote app is showing. Use a [release build](rust-flight.md#try-it) with the `seconds` option, Python 3, the Rex CLI and macOS `nettop`. Keep other remote panes quiet.
@@ -51,6 +84,7 @@ For a [phone viewing the full field](rex-profile.md#an-iphone-viewing-the-full-f
 ```fish
 python3 tests/rex_traffic.py --observe --check
 python3 tests/rex_traffic.py --observe scene=field seed=3 fps=30 scale=0.25 seconds=60
+python3 tests/rex_traffic.py --observe scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=60
 ```
 
 `--observe` adds two checks for the pauses reported on the phone. Both run on the Mac and produce their output after the last sample.

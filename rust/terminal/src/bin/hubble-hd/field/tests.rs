@@ -18,6 +18,92 @@ fn change(a: &Raster<3>, b: &Raster<3>) -> u64 {
         .sum()
 }
 
+/// Compare the same pixels in both encodings. Also compare the change
+/// across a 30 Hz step so a small still error cannot conceal a flicker.
+#[test]
+#[ignore = "manual fixed-pose comparison of inline colors and bytes"]
+fn compare_phone_palette() {
+    use crate::{
+        camera::{grid, samples},
+        palette::Palette,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use kitty_graphics::Encoder;
+    use std::{env, fs::File, io::Write, path::PathBuf};
+
+    let size = samples(grid([1219, 2205], 1.), 0.25);
+    let [w, h] = size;
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let mut field = Field::new(3, FieldOptions::default());
+    let mut palette = Palette::new();
+    let mut encoder = Encoder::default();
+    let mut full = Vec::new();
+    let mut indexed = Vec::new();
+    let n = f64::from(w * h * 3);
+    println!("\ncamera_s,png_bytes,png8_bytes,rms_channel,abs_gt_8_pct,rms_change_error");
+    for quarter in 0..240 {
+        let at = f64::from(quarter) / 4.;
+        advance(&mut field, at);
+        while let Some(job) = field.request(at) {
+            let (seed, portrait) = job.paint();
+            field.install(at, seed, portrait);
+        }
+        if !matches!(quarter, 0 | 24 | 43 | 50 | 94 | 136 | 168 | 220 | 239) {
+            continue;
+        }
+        let mut quantize = |rgb: &[u8]| {
+            let mut indices = rgb.to_vec();
+            let ids = palette.indices(&mut indices);
+            let changes: Vec<_> = ids
+                .iter()
+                .flat_map(|&i| palette.colors[usize::from(i)])
+                .zip(rgb)
+                .map(|(a, &b)| i32::from(a) - i32::from(b))
+                .collect();
+            indices.truncate(rgb.len() / 3);
+            (indices, changes)
+        };
+        let rgb = field.render(size, at).pixels.into_flattened();
+        let (ids, first) = quantize(&rgb);
+        let next = at + 1. / 30.;
+        advance(&mut field, next);
+        let (_, second) = quantize(field.render(size, next).pixels.as_flattened());
+        full.clear();
+        indexed.clear();
+        encoder.upload_png(&mut full, 2, w, h, &rgb).unwrap();
+        encoder
+            .upload_indexed_png(&mut indexed, 2, w, h, &ids, &palette.colors)
+            .unwrap();
+        let squares: f64 = first.iter().map(|v| f64::from(v * v)).sum();
+        let over = first.iter().filter(|v| v.abs() > 8).count();
+        let diff: f64 = first
+            .iter()
+            .zip(second)
+            .map(|(a, b)| f64::from((a - b).pow(2)))
+            .sum();
+        println!(
+            "{at:.2},{},{},{:.3},{:.3},{:.3}",
+            full.len(),
+            indexed.len(),
+            (squares / n).sqrt(),
+            100. * over as f64 / n,
+            (diff / n).sqrt()
+        );
+        if let Some(dir) = &frames {
+            for (name, bytes) in [("png", &full), ("png8", &indexed)] {
+                let mut file = File::create_new(dir.join(format!("{name}-{at:.2}.png"))).unwrap();
+                for chunk in std::str::from_utf8(bytes)
+                    .unwrap()
+                    .split_terminator("\x1b\\")
+                {
+                    let encoded = chunk.split_once(';').unwrap().1;
+                    file.write_all(&STANDARD.decode(encoded).unwrap()).unwrap();
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn start_portraits_on_wall_time_and_blend_on_camera_time() {
     for (speed, horizon) in [(0.05, 6.3), (1., 12.), (4., 16.)] {

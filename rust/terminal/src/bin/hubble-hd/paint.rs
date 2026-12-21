@@ -3,6 +3,7 @@
 use crate::{
     camera::{Size, grid, samples},
     config::{Config, Format, Mode},
+    palette::Palette,
     scene::{self, Scene},
     trace::thread_cpu,
 };
@@ -55,6 +56,7 @@ pub struct Painter {
     scene: Scene,
     config: Config,
     encoder: Encoder,
+    palette: Option<Box<Palette>>,
     band_limit: Option<usize>,
 }
 
@@ -64,6 +66,7 @@ impl Painter {
             scene: Scene::new(config.seed, config.scene),
             config,
             encoder: Encoder::default(),
+            palette: (config.format == Format::Png8).then(|| Box::new(Palette::new())),
             band_limit,
         }
     }
@@ -90,13 +93,26 @@ impl Painter {
         bytes.clear();
         let mut ends = VecDeque::new();
         let mut shared = None;
-        let mut encode = |pixels: Vec<u8>| -> io::Result<_> {
+        let mut encode = |mut pixels: Vec<u8>| -> io::Result<_> {
             let paint = start.elapsed();
             let cpu = thread_cpu(self.config.trace);
             if self.config.format == Format::Shm {
                 let (image, frame) =
                     shared::Prepared::upload(&mut bytes, id, size[0], size[1], pixels)?;
                 shared = Some(frame);
+                ends.push_back(bytes.len());
+                return Ok((image, paint, cpu));
+            }
+            if let Some(palette) = &mut self.palette {
+                let indices = palette.indices(&mut pixels);
+                let image = self.encoder.upload_indexed_png(
+                    &mut bytes,
+                    id,
+                    size[0],
+                    size[1],
+                    indices,
+                    &palette.colors,
+                )?;
                 ends.push_back(bytes.len());
                 return Ok((image, paint, cpu));
             }

@@ -170,7 +170,7 @@ test("Rust checks its own settings before opening a pane", function()
   local function check(settings)
     rust.setup({ rust = binary, settings = settings })
   end
-  for _, format in ipairs({ "auto", "shm", "png", "zlib" }) do
+  for _, format in ipairs({ "auto", "shm", "png", "png8", "zlib" }) do
     check({ format = format, trust = 0, mbps = 0 })
   end
   check({ speed = 0.05, fps = 1, scale = 0.125, mbps = 1e6, seed = 0, adaptive = 0, trust = 1 })

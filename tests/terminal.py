@@ -163,9 +163,10 @@ probe_shm = ((requested == "shm" and not options.no_graphics) or
              (negotiate and not mbps and sys.platform in ("darwin", "linux")))
 refused = options.shm_reader in ("reject", "false-ok")
 shared = probe_shm and not refused
-probe_png = ((requested == "png" and not trusted and not options.no_graphics) or
+indexed = requested == "png8"
+probe_png = ((requested in ("png", "png8") and not trusted and not options.no_graphics) or
              (negotiate and not shared))
-png = requested == "png" or (probe_png and not options.no_png)
+png = indexed or requested == "png" or (probe_png and not options.no_png)
 shm_error = options.shm_reader == "stall" or (refused and not auto)
 png_error = options.no_png and not auto
 if options.shm_reader and not probe_shm:
@@ -300,7 +301,7 @@ expected_counts = dict(batches=len(frames))
 
 if probe_shm:
     reader.check_exit()
-if auto and not options.timing_only:
+if (auto or indexed) and not options.timing_only:
     expected = [] if trusted else [31]
     if probe_shm:
         expected.append(33)
@@ -309,6 +310,12 @@ if auto and not options.timing_only:
     queries = [int(re.search(rb"\bi=(\d+)", m[1])[1]) for m in GRAPHICS.finditer(output) if b"a=q" in m[1]]
     if queries != expected:
         problems.append(f"expected queries {expected}, got {queries}")
+    if probe_png:
+        for m in GRAPHICS.finditer(output):
+            if b"i=32," in m[1] and b"a=q" in m[1]:
+                query = base64.b64decode(m[2], validate=True)
+                if query[25] != (3 if indexed else 2):
+                    problems.append("PNG probe color type does not match the requested format")
 if shm_error:
     stall = options.shm_reader == "stall"
     reason = b"did not release shared image" if stall else b"no Kitty shared memory confirmation"
@@ -337,15 +344,17 @@ elif not options.timing_only:
     rows_edited = {}
     needs_edits = set()
     moved = resized = False
+    palettes, index_frames = set(), set()
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
 
     def png_size(data):
-        """Check the encoder's truecolor PNG and read the dimensions from IHDR."""
+        """Check PNG chunks, color model, filters and decoded scanline lengths."""
         if data[:8] != b"\x89PNG\r\n\x1a\n":
             raise ValueError("invalid PNG signature")
         parts = []
         pos = 8
-        for tag in (b"IHDR", b"IDAT", b"IEND"):
+        tags = (b"IHDR", b"PLTE", b"IDAT", b"IEND") if indexed else (b"IHDR", b"IDAT", b"IEND")
+        for tag in tags:
             length, kind = struct.unpack_from(">I4s", data, pos)
             end = pos + 8 + length
             crc, = struct.unpack_from(">I", data, end)
@@ -354,12 +363,18 @@ elif not options.timing_only:
             parts.append(data[pos + 8:end])
             pos = end + 4
         width, height, depth, color, flags = struct.unpack(">IIBB3s", parts[0])
-        if not width or not height or depth != 8 or color not in (2, 6) or flags != bytes(3):
+        if not width or not height or depth != 8 or color not in ((3,) if indexed else (2, 6)) or flags != bytes(3):
             raise ValueError("unexpected PNG dimensions or format")
-        rows = zlib.decompress(parts[1])
-        stride = 1 + width * (3 if color == 2 else 4)
-        if len(rows) != stride * height or rows[::stride] != b"\x01" * height or parts[2] or pos != len(data):
+        rows = zlib.decompress(parts[-2])
+        stride = 1 + width * {2: 3, 3: 1, 6: 4}[color]
+        filters = (b"\x00" if indexed else b"\x01") * height
+        if len(rows) != stride * height or rows[::stride] != filters or parts[-1] or pos != len(data):
             raise ValueError("unexpected PNG scanlines or trailing data")
+        if indexed:
+            if len(parts[1]) != 3 * 256:
+                raise ValueError("expected a full RGB palette")
+            palettes.add(parts[1])
+            index_frames.add(zlib.crc32(rows))
         return width, height
 
     def finish(keys, chunks):
@@ -535,6 +550,8 @@ elif not options.timing_only:
         if images or sent or placements:
             problems.append("the Rust command left images behind")
         if options.check_motion:
+            if indexed and (len(palettes) != 1 or len(index_frames) < 2):
+                problems.append("expected a fixed palette and changing pixels")
             if shared and len(set(reader.frames.values())) < 2:
                 problems.append("identical shared frames")
             if layers.get(max(expected), [0])[0] < 2 or (not composite and not moved):
@@ -554,7 +571,7 @@ if not options.no_graphics and not png_error and not shm_error:
     if options.rust and options.stats:
         report = output[-TAIL_SIZE:].partition(LEFT_ALTERNATE_SCREEN)[2].decode(errors="replace").strip()
         fields = dict(re.findall(r"(\w+)=(\S+)", report))
-        selected = "shm" if shared else "png" if png else "zlib"
+        selected = "shm" if shared else "png8" if indexed else "png" if png else "zlib"
         pane = f"{COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}"
         for key, value in dict(expected_counts, format=selected, pane_px=pane, target_fps=fps,
                                resizes=int(bool(options.resize)), limit_reached=int(options.expect_timer)).items():
