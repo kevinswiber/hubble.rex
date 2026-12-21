@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace]
 
 Rust flights for a Kitty graphics terminal. Press a key or click to exit.
@@ -11,6 +13,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
                                 mbps skips shm. trust=1 or other modes use zlib.
   scene=flight|stars|pass       One spiral, stars only or a fly-through (filtered)
   fps=60                        Target ticks per second (1..60)
+  seconds=24.3                  Optional run time after probes (default unlimited)
   adaptive=0                    1 permits half-rate updates under load (filtered)
   scale=0.5                     Painting resolution (0.25..1)
   speed=1                       Camera speed (0.05..4)
@@ -60,6 +63,7 @@ pub struct Config {
     pub format: Format,
     pub scene: SceneKind,
     pub fps: u32,
+    pub duration: Option<Duration>,
     pub adaptive: bool,
     pub scale: f64,
     pub speed: f64,
@@ -84,6 +88,7 @@ impl Config {
             format: Format::Zlib,
             scene: SceneKind::Flight,
             fps: 60,
+            duration: None,
             adaptive: false,
             scale: 0.5,
             speed: 1.,
@@ -133,6 +138,14 @@ impl Config {
                         .ok_or_else(invalid)?
                 }
                 ("scale", _) => c.scale = number(0.25, 1.)?,
+                ("seconds", _) => {
+                    let seconds = value.parse().map_err(|_| invalid())?;
+                    let limit = Duration::try_from_secs_f64(seconds).map_err(|_| invalid())?;
+                    if limit.is_zero() {
+                        return Err(invalid());
+                    }
+                    c.duration = Some(limit);
+                }
                 ("speed", _) => c.speed = number(0.05, 4.)?,
                 ("seed", _) => c.seed = value.parse().map_err(|_| invalid())?,
                 ("mbps", _) => {
@@ -172,12 +185,22 @@ mod tests {
         assert!(!c.trust && !c.stats && !c.trace && !c.adaptive);
         assert_eq!(c.format, Format::Zlib);
         assert_eq!(c.mbps, 0.);
+        assert_eq!(c.duration, None);
         let c = Config::parse(["mode=retained", "mbps=0.5", "scene=stars"].into_iter()).unwrap();
         assert_eq!(
             (c.mode, c.mbps, c.scene),
             (Mode::Retained, 1., SceneKind::Stars)
         );
         assert!(Config::parse(["scene=pass", "mode=filtered"].into_iter()).is_ok());
+    }
+
+    #[test]
+    fn timed_runs_accept_positive_durations_independent_of_camera_speed() {
+        let c = Config::parse(["seconds=24.3", "speed=4"].into_iter()).unwrap();
+        assert_eq!(c.duration, Some(Duration::from_millis(24_300)));
+        for v in ["0", "-1", "1e-12", "inf", "NaN", "1e40", "1min"] {
+            assert!(Config::parse([format!("seconds={v}").as_str()].into_iter()).is_err());
+        }
     }
 
     #[test]

@@ -310,6 +310,9 @@ pub fn run(
     let mut first_pose = None;
     let mut cadence = config.adaptive.then(|| Cadence::new(clock.period()));
     let mut viewport = clock.current().1.pixels;
+    if let Some(timing) = &mut summary {
+        timing.initial_pixels = viewport;
+    }
     let mut busy = false;
     let mut pending: Option<Upload> = None;
     let mut waiting: Option<(Lease, Duration)> = None;
@@ -325,6 +328,14 @@ pub fn run(
     while let Some((elapsed, screen)) = clock.tick()? {
         #[cfg(unix)]
         if closing.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
+        // Check before waiting for shared data or skipping an adaptive tick.
+        // Follow the normal wake path to release images and restore the TTY.
+        if config.duration.is_some_and(|limit| elapsed >= limit) {
+            if let Some(timing) = &mut summary {
+                timing.limit_reached = true;
+            }
             break;
         }
         let now = elapsed.as_secs_f64();
@@ -518,6 +529,9 @@ pub fn run(
             submit(request, &mut spare)?;
             busy = true;
         }
+    }
+    if let Some(timing) = summary {
+        timing.resizes = clock.resizes();
     }
     drop(waiting);
     if let Some(item) = pending

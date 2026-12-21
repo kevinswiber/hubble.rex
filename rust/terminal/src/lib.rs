@@ -216,6 +216,7 @@ pub struct Clock {
     next: Instant,
     period: Duration,
     screen: Screen,
+    resizes: u64,
 }
 
 impl Clock {
@@ -230,7 +231,15 @@ impl Clock {
             next: start,
             period: Duration::from_secs_f64(1.0 / f64::from(fps)),
             screen,
+            resizes: 0,
         })
+    }
+
+    fn observe_screen(&mut self, screen: Screen) {
+        if screen != self.screen {
+            self.resizes += 1;
+            self.screen = screen;
+        }
     }
 
     fn input(&mut self, timeout: Duration) -> io::Result<bool> {
@@ -238,7 +247,7 @@ impl Clock {
             return Ok(false);
         }
         match event::read()? {
-            Event::Resize(..) => self.screen = Screen::current()?,
+            Event::Resize(..) => self.observe_screen(Screen::current()?),
             Event::Key(_)
             | Event::Mouse(event::MouseEvent {
                 kind: MouseEventKind::Down(_),
@@ -257,6 +266,12 @@ impl Clock {
     /// Recheck time and dimensions after writes that may have blocked.
     pub fn current(&self) -> (Duration, Screen) {
         (self.start.elapsed(), self.screen)
+    }
+
+    /// Observed changes to cell or pixel dimensions, including during writes.
+    /// The terminal or OS can coalesce resize notifications.
+    pub fn resizes(&self) -> u64 {
+        self.resizes
     }
 
     /// Time remaining before the next scheduled tick, zero if already late.
@@ -304,19 +319,43 @@ impl Clock {
 mod tests {
     use super::*;
 
-    #[test]
-    fn nominal_time_ignores_wake_jitter_but_skips_expired_ticks() {
+    fn test_clock() -> Clock {
         let start = Instant::now();
-        let period = Duration::from_secs_f64(1. / 60.);
-        let mut clock = Clock {
+        Clock {
             start,
             next: start,
-            period,
+            period: Duration::from_secs_f64(1. / 60.),
             screen: Screen {
                 cells: [80, 24],
                 pixels: [640, 384],
             },
-        };
+            resizes: 0,
+        }
+    }
+
+    #[test]
+    fn count_distinct_sizes_even_when_restored_before_a_tick() {
+        let mut clock = test_clock();
+        let initial = clock.screen;
+        clock.observe_screen(initial);
+        assert_eq!(clock.resizes(), 0);
+        clock.observe_screen(Screen {
+            cells: [64, 24],
+            ..initial
+        });
+        clock.observe_screen(initial);
+        assert_eq!(clock.resizes(), 2);
+        clock.observe_screen(Screen {
+            pixels: [800, 384],
+            ..initial
+        });
+        assert_eq!(clock.resizes(), 3);
+    }
+
+    #[test]
+    fn nominal_time_ignores_wake_jitter_but_skips_expired_ticks() {
+        let mut clock = test_clock();
+        let (start, period) = (clock.start, clock.period());
         assert_eq!(clock.scheduled(), Duration::ZERO);
         for (tick, late_ms) in [(0, 3), (1, 1), (2, 9), (5, 0), (6, 2)] {
             let elapsed = period * tick + Duration::from_millis(late_ms);

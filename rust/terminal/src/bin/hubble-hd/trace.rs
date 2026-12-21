@@ -59,6 +59,9 @@ pub struct Stats {
 /// One aggregate for the entire --stats run, independent of the trace limit.
 /// Completion means the synchronized update was flushed to the terminal.
 pub struct Summary {
+    pub initial_pixels: [u32; 2],
+    pub resizes: u64,
+    pub limit_reached: bool,
     start: Instant,
     cpu_start: Duration,
     first_tick: u64,
@@ -71,6 +74,9 @@ pub struct Summary {
 impl Summary {
     pub fn start() -> Self {
         Self {
+            initial_pixels: [0, 0],
+            resizes: 0,
+            limit_reached: false,
             start: Instant::now(),
             cpu_start: cpu_time(false),
             first_tick: 0,
@@ -127,7 +133,8 @@ impl Stats {
                 "rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} ",
                 "write_ms={:.1} max_write_ms={:.1} elapsed_ms={:.1}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
-                "sender_max_ms={:.3} sender_gt25={} format={}"
+                "sender_max_ms={:.3} sender_gt25={} ",
+                "pane_px={}x{} resizes={} limit_reached={} format={}"
             ),
             self.ticks,
             self.batches,
@@ -152,6 +159,10 @@ impl Stats {
             summary.sender_hz(self.batches),
             ms(summary.max_gap),
             summary.gaps_gt25,
+            summary.initial_pixels[0],
+            summary.initial_pixels[1],
+            summary.resizes,
+            u8::from(summary.limit_reached),
             format.name()
         );
     }

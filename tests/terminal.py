@@ -7,12 +7,13 @@
     python3 tests/terminal.py --no-graphics        # a terminal that can't show images
     python3 tests/terminal.py --seconds 60 --stats --pane 320x80x8x18 seed=3  # what it costs
     python3 tests/terminal.py --rust --seconds 2 --pane 120x32x8x16 --check-motion mode=dense
+    python3 tests/terminal.py --rust --stats --expect-timer --pane 128x36x8x16 mode=filtered format=auto seconds=1
     python3 tests/terminal.py --rust --timing-only --pane 320x80x8x18 mode=filtered
 
 The pty answers the saver's questions as a terminal with the Kitty graphics protocol would. Every
 graphics command is then checked against a model of that terminal: an image is whole before it is
 placed, and a placement shows a part of its image that exists. The saver has to draw, end on a
-key with status 0, and leave the terminal as it found it. For macOS and Linux.
+key or its own timer with status 0, and leave the terminal as it found it. For macOS and Linux.
 Use --timing-only for a lower-overhead Rust measurement after the payload checks pass.
 """
 
@@ -55,6 +56,7 @@ def report_window(start, end, times, counts, origin):
 
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument("--seconds", type=float, default=8, help="how long to let it draw before the key")
+parser.add_argument("--expect-timer", action="store_true", help="require a timed Rust exit before the key")
 parser.add_argument("--luajit", default="luajit", help="the LuaJIT to run it with")
 parser.add_argument("--rust", action="store_true", help="run the standalone Rust release build")
 parser.add_argument("--click", action="store_true", help="dismiss with a mouse click instead of q")
@@ -126,6 +128,9 @@ if options.timing_only:
     if not options.rust or options.no_graphics or options.check_motion or options.resize:
         parser.error("--timing-only requires --rust and cannot check motion, resize or missing graphics")
     options.stats = True
+if options.expect_timer and not (options.rust and options.stats and not (options.no_graphics or png_error or shm_error)
+                                 and 0 < float(settings.get("seconds", 0)) < options.seconds):
+    parser.error("--expect-timer requires --rust --stats, a successful run and seconds= below --seconds")
 program = [options.luajit, script, *options.settings]
 if options.rust:
     program = [os.path.join(os.path.dirname(script), "rust/target/release/hubble-hd"), *options.settings]
@@ -476,7 +481,9 @@ if not options.no_graphics and not png_error and not shm_error:
         report = output[-TAIL_SIZE:].partition(LEFT_ALTERNATE_SCREEN)[2].decode(errors="replace").strip()
         fields = dict(re.findall(r"(\w+)=(\S+)", report))
         selected = "shm" if shared else "png" if png else "zlib"
-        for key, value in dict(expected_counts, format=selected).items():
+        pane = f"{COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}"
+        for key, value in dict(expected_counts, format=selected, pane_px=pane,
+                               resizes=int(bool(options.resize)), limit_reached=int(options.expect_timer)).items():
             if fields.get(key) != str(value):
                 problems.append(f"stats {key}={fields.get(key)}, expected {value}")
         try:
@@ -484,6 +491,8 @@ if not options.no_graphics and not png_error and not shm_error:
                 problems.append("no row edits recorded")
             first_tick, ticks = int(fields["first_batch_tick"]), int(fields["ticks"])
             first_ms, elapsed_ms = float(fields["first_batch_ms"]), float(fields["elapsed_ms"])
+            if options.expect_timer and elapsed_ms + 0.1 < float(settings["seconds"]) * 1000:
+                problems.append("the saver reported an early timer exit")
             if frames and not (1 <= first_tick <= ticks - len(frames) + 1 and 0 <= first_ms <= elapsed_ms):
                 problems.append("first batch timing disagrees with the run totals")
             hz = float(fields["sender_hz"])
@@ -547,12 +556,16 @@ if not options.no_graphics and not png_error and not shm_error:
             print(report)
     if closed_at is None:
         problems.append("it was still running six seconds after the key")
-    elif key_at is None:
+    elif options.expect_timer and key_at is not None:
+        problems.append("the timer did not end the flight before the key")
+    elif not options.expect_timer and key_at is None:
         problems.append(f"exited before the key with status {status}: {output[-200:]!r}")
     elif status != 0:
         problems.append(f"it left with status {status}")
     elif LEFT_ALTERNATE_SCREEN not in output[-TAIL_SIZE:]:
         problems.append("it didn't put the terminal back")
+    elif options.expect_timer:
+        print("closed on the timer without a key")
     else:
         print(f"closed {closed_at - key_at:.3f} s after dismissal")
 
