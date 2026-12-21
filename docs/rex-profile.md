@@ -69,6 +69,20 @@ A private server with an empty configuration, no attached viewers and a directly
 
 The last two runs cost about 82% and 101% of a core across the saver and server. A smaller upload can cost more to consume. This comparison does not identify the server routine responsible or measure the app's zlib cost. We kept the visual reference and launcher unchanged.
 
+### What did the original LuaJIT saver cost Rex?
+
+The [original 60-second benchmark](performance.md#by-the-size-of-the-pane) reported 55% of one core at 2916 × 1705 for LuaJIT alone. A Python pseudo-terminal played the terminal. We measured the server separately on 21 December 2026 using the same Mac and private Rex setup as above.
+
+| Phase | Duration | LuaJIT CPU | Rex server CPU |
+| --- | ---: | ---: | ---: |
+| Idle before launch | 3 s | — | 0.1% |
+| Original Hubble HD | 24.3 s | 59.7% | 6.2% |
+| Idle after exit | 3 s | — | 0.1% |
+
+We ran `luajit hubble-hd.lua seed=3` with LuaJIT 2.1.1795877850 and the script at `135144e`, identical to `1fa9f25`. The pane had 108 × 31 cells of 27 × 55 pixels. We sampled both processes about every 100 ms and checked LuaJIT's CPU against its exit usage. Server CPU ranged from 2.0% to 13.2% across the first 24 one-second intervals, using the sample nearest each boundary. The saver entered the alternate screen and returned on a key. No viewer was attached, so the Mac app's cost for displaying those layers remains unknown.
+
+**A 60 Hz clock can produce very different workloads.** LuaJIT moves crops over retained images, replacing individual layers as needed. The [earlier 2560 × 1440 runs](performance.md#what-it-sends) sent about 22 images per second across all layers. Filtered sends a fresh composite nearly 60 times per second. The scenes also differ. To see the effect of encoding alone, compare the two 2916 × 1705 Rust rows above. The same Filtered flight used 26.9% server CPU with zlib and 59.3% with PNG.
+
 ## Does running first matter?
 
 The first two seconds of Filtered 60 in the app were relatively cheap. The distant galaxy needed just 13.2 MB/s of image commands. During seconds 2–24 the rate rose to 27.1 MB/s. Dropping startup leaves the CPU gap intact.

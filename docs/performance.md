@@ -110,6 +110,8 @@ This one can't be measured from the repo as it stands. A copy of the saver with 
 
 ## Not measured
 
+The [later Rex server check](rex-profile.md#what-did-the-original-luajit-saver-cost-rex) measured the same LuaJIT script in an isolated Rex pane. The figures above cover the saver alone.
+
 - What the terminal spends on decoding and showing the images. For Rex that is a different program, and it may well be the larger cost. One look at a Windows virtual machine that was showing the saver in Rex found it using about three of the Mac's cores, while the saver in it used 40% of one. That is a single reading with other things running, not a measurement.
 - Windows and Linux.
 - `hubble`, the saver in characters, which runs in Rex's own Lua.
