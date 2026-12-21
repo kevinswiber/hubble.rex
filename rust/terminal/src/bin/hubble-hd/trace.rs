@@ -61,6 +61,10 @@ pub struct Stats {
 struct Completion {
     at: Duration,
     tick: u64,
+    // Elapsed on this tick through the placement flush. The image
+    // transfer is a subset and can be zero for a placement alone.
+    work: Duration,
+    write: Duration,
     resizes: u64,
     shm_waits: u64,
     expired: u64,
@@ -71,6 +75,7 @@ struct Intervals {
     first: Completion,
     last: Completion,
     longest: [Completion; 2],
+    following: Option<Duration>,
     gt25: u64,
     resize_gt25: u64,
     late: u64,
@@ -83,8 +88,11 @@ impl Intervals {
             self.first = end;
         } else {
             let gap = end.at - self.last.at;
-            if gap > self.max_gap() {
+            if self.longest[1].tick == 0 || gap > self.max_gap() {
                 self.longest = [self.last, end];
+                self.following = None;
+            } else if self.last.tick == self.longest[1].tick {
+                self.following = Some(gap);
             }
             let resized = u64::from(self.last.resizes != end.resizes);
             if gap > Duration::from_millis(25) {
@@ -123,6 +131,7 @@ pub struct Summary {
     expired: u64,
     target_fps: u32,
     start: Instant,
+    tick_start: Duration,
     cpu_start: Duration,
     sender: Intervals,
     fresh: Option<Intervals>,
@@ -138,6 +147,7 @@ impl Summary {
             expired: 0,
             target_fps,
             start: Instant::now(),
+            tick_start: Duration::ZERO,
             cpu_start: cpu_time(false),
             sender: Intervals::default(),
             fresh: filtered.then(Intervals::default),
@@ -145,19 +155,29 @@ impl Summary {
     }
 
     pub fn tick(&mut self, tick: u64, slot: Duration, period: Duration) {
+        self.tick_start = self.start.elapsed();
         // The first slot is zero. Count deadlines the clock passed over,
         // including before the first send, separately from adaptive skips.
         self.expired = (slot.as_nanos() / period.as_nanos()) as u64 + 1 - tick;
     }
 
-    pub fn sent(&mut self, tick: u64, resizes: u64, replacement: bool) {
-        self.record(tick, resizes, replacement, self.start.elapsed());
+    pub fn sent(&mut self, tick: u64, resizes: u64, replacement: bool, write: Duration) {
+        self.sent_at(tick, resizes, replacement, self.start.elapsed(), write);
     }
 
-    fn record(&mut self, tick: u64, resizes: u64, replacement: bool, at: Duration) {
+    fn sent_at(
+        &mut self,
+        tick: u64,
+        resizes: u64,
+        replacement: bool,
+        at: Duration,
+        write: Duration,
+    ) {
         let end = Completion {
             at,
             tick,
+            work: at - self.tick_start,
+            write,
             resizes,
             shm_waits: self.shm_waits,
             expired: self.expired,
@@ -187,6 +207,9 @@ impl Stats {
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
         let sender = &summary.sender;
         let [before, after] = sender.longest;
+        let following = sender
+            .following
+            .map_or_else(|| "none".to_owned(), |gap| format!("{:.3}", ms(gap)));
         let fresh = summary.fresh.as_ref().map_or_else(String::new, |f| {
             let [start, end] = f.longest;
             format!(
@@ -213,6 +236,7 @@ impl Stats {
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
                 "sender_max_ms={:.3} sender_gt25={} target_fps={} sender_late={} ",
                 "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
+                "gap_work_ms={:.3} gap_write_ms={:.3} gap_next_ms={} ",
                 "gap_resizes={} gap_shm_waits={} expired_ticks={} shm_waits={} {}",
                 "pane_px={}x{} resizes={} limit_reached={} seed={} format={}"
             ),
@@ -244,6 +268,9 @@ impl Stats {
             ms(after.at),
             (after.tick - before.tick).saturating_sub(1),
             after.expired - before.expired,
+            ms(after.work),
+            ms(after.write),
+            following,
             after.resizes - before.resizes,
             after.shm_waits - before.shm_waits,
             summary.expired,
@@ -312,6 +339,14 @@ impl Trace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Summary {
+        // Simulate an instantaneous placement for tests of the intervals alone.
+        fn record(&mut self, tick: u64, resizes: u64, replacement: bool, at: Duration) {
+            self.tick_start = at;
+            self.sent_at(tick, resizes, replacement, at, Duration::ZERO);
+        }
+    }
 
     #[test]
     fn sender_rate_excludes_startup_and_counts_only_completed_intervals() {
@@ -398,6 +433,32 @@ mod tests {
         assert_eq!(end.resizes - start.resizes, 0);
         assert_eq!(summary.sender.gt25, 2);
         assert_eq!(summary.fresh.unwrap().resize_gt25, 1);
+    }
+
+    #[test]
+    fn longest_gap_tracks_its_own_ending_tick_and_immediate_successor() {
+        let mut summary = Summary::start(true, 30);
+        let ms = Duration::from_millis;
+        let mut send = |tick, start, write, at, replaced| {
+            summary.tick_start = ms(start);
+            summary.sent_at(tick, 0, replaced, ms(at), ms(write));
+            let end = summary.sender.longest[1];
+            (end.tick, end.work, end.write, summary.sender.following)
+        };
+        // A slow first upload is not part of an interval.
+        assert_eq!(send(2, 33, 40, 74, true), (0, ms(0), ms(0), None));
+        assert_eq!(send(3, 75, 3, 79, true), (3, ms(4), ms(3), None));
+        // A long gap ending with a 35 ms upload, then a fast recovery.
+        assert_eq!(send(4, 110, 35, 146, true), (4, ms(36), ms(35), None));
+        let first = (4, ms(36), ms(35), Some(ms(3)));
+        assert_eq!(send(5, 147, 1, 149, true), first);
+        assert_eq!(send(6, 200, 8, 216, true), first); // Tie keeps the first.
+        // Empty ticks before a placement are outside its own work time.
+        assert_eq!(send(9, 300, 0, 301, false), (9, ms(1), ms(0), None));
+        assert_eq!(send(11, 365, 1, 367, true), (9, ms(1), ms(0), Some(ms(66))));
+        let fresh = summary.fresh.unwrap();
+        assert_eq!(fresh.max_gap(), ms(151));
+        assert_eq!(fresh.following, None);
     }
 
     #[test]

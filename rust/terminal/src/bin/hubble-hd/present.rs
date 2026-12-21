@@ -448,6 +448,7 @@ pub fn run(
                 * config.speed
         });
         let mut upload = None;
+        let mut transfer = Duration::ZERO;
         if now >= display.next_upload
             && let Some(mut item) = pending.take()
         {
@@ -490,10 +491,10 @@ pub fn run(
                 }
             }
             let delivery = send(out, item, &mut clock, &mut stats)?;
-            let cost = start.elapsed();
+            transfer = start.elapsed();
             stats.write_cpu += thread_cpu(config.trace).saturating_sub(cpu);
-            stats.write += cost;
-            stats.max_write = stats.max_write.max(cost);
+            stats.write += transfer;
+            stats.max_write = stats.max_write.max(transfer);
             if config.mbps > 0. {
                 display.next_upload =
                     now + 8. * (stats.bytes - before) as f64 / (config.mbps * 1e6);
@@ -504,7 +505,7 @@ pub fn run(
                         && stats.batches > 0
                     {
                         let worker = item.paint + item.encode;
-                        let changed = rate.observe(clock.current().0, Some(worker.max(cost)));
+                        let changed = rate.observe(clock.current().0, Some(worker.max(transfer)));
                         stats.rate_changes += u64::from(changed);
                     }
                     upload = Some(item);
@@ -543,7 +544,7 @@ pub fn run(
         if display.present(out, upload, at, cells, &mut spare)? {
             stats.batches += 1;
             if let Some(timing) = &mut summary {
-                timing.sent(stats.ticks, clock.resizes(), replacement);
+                timing.sent(stats.ticks, clock.resizes(), replacement, transfer);
             }
         }
         if config.trace {

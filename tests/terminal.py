@@ -77,6 +77,14 @@ def check_gaps(fields, composite, shared, fps):
             and 0 <= int(fields["gap_expired"]) <= int(fields["expired_ticks"])):
         raise ValueError("sender gap counters outside run totals")
     end, span = float(fields["gap_end_ms"]), float(fields["sender_max_ms"])
+    work, write = float(fields["gap_work_ms"]), float(fields["gap_write_ms"])
+    following = fields["gap_next_ms"]
+    if not 0 <= write <= work <= span or not write <= float(fields["max_write_ms"]) + 0.051:
+        raise ValueError("ending tick or its transfer exceeds the reported sender gap or write maximum")
+    if following != "none":
+        delay = float(following)
+        if batches < 3 or not 0 <= delay <= span or not end + delay <= float(fields["elapsed_ms"]) + 0.1:
+            raise ValueError("invalid interval after the longest sender gap")
     if batches < 2:
         if end or gap_empty or int(fields["gap_resizes"]) or int(fields["gap_expired"]):
             raise ValueError("reported a sender interval without two batches")
