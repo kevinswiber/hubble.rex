@@ -1,6 +1,7 @@
 """Offline checks for the optional Mac network diagnostic."""
 import io
 import json
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,67 @@ import rex_traffic as meter
 
 
 class Traffic(unittest.TestCase):
+    def test_only_successful_tailscale_requests_between_local_markers(self):
+        header = '2026/12/21 15:10:02 INFO  control request complete command="rex server run" '
+        a, b = [header + f'listener=unix request_id={i} netapi_method=client.list rpc_status=200' for i in (1, 2)]
+        data = (header + 'node="private phone" listener=tailscale request_id=3 '
+                'netapi_method=data.connect block_id=block:one rpc_status=200')
+        records = [data, a, data, data.replace("one ", "two "), data.replace("private", "other"),
+                   data.replace("200", "400"), data.replace("tailscale", "unix"),
+                   data.replace("id=3", "id=4"), b, data]
+        self.assertEqual(meter.stream_counts(a, records), (4, 2))
+        self.assertEqual(meter.stream_counts(a, [a, b]), (0, 0))
+        for invalid in ([], [b], [a], [a, a, b], [a, data.replace("block_id", "unknown"), b],
+                        [a, data.replace("rpc_status", "unknown"), b]):
+            with self.assertRaises(ValueError):
+                meter.stream_counts(a, invalid)
+
+    def test_observed_rates_use_elapsed_time_and_only_complete_groups(self):
+        rows = iter((0.9 * i, 0, (i + max(i - 10, 0)) * 900_000) for i in range(1, 23))
+        windows = meter.flight_intervals(rows.__next__, (0, 0, 0), 18.2, observe=True)
+        self.assertEqual(windows[-1], ("out_mbps_per_10_samples", "8.0 16.0"))
+        self.assertIn("seconds=18.900", windows[0][1])
+
+    def test_optional_log_failures_keep_the_counters_and_never_report_zero(self):
+        target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket")
+        first = "INFO  control request complete listener=unix request_id=1 netapi_method=client.list rpc_status=200"
+        error = subprocess.CalledProcessError(1, ["rex", "server", "logs", "--lines", "64"])
+        for logs in ([error], [first, error], [first, "rotated"]):
+            output = io.StringIO()
+            with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", ["meter", "--observe", "--check"]), \
+                    patch.object(sys, "stdout", output), patch.object(meter, "samples") as samples, \
+                    patch.object(meter, "helper", return_value=target), patch.object(meter, "read", side_effect=logs) as read:
+                samples.return_value.__enter__.return_value.side_effect = [(1, 0, 1), (2, 0, 5)]
+                meter.main()
+                self.assertEqual(read.call_args_list[0].args[-6:], ("-S", target.endpoint, "server", "logs", "--lines", "64"))
+            self.assertIn("data_connects=unknown", output.getvalue())
+            self.assertIn("bytes_out=4", output.getvalue())
+            self.assertNotIn("private", output.getvalue())
+
+    def test_observe_retains_resized_flight_as_anonymous_diagnostic_only(self):
+        target = meter.Helper("server", 42, "now", frozenset({"private-client"}))
+        base = "2026/12/21 03:30:20 INFO  control request complete rpc_status=200 request_id="
+        a, b = [base + str(i) + " listener=unix netapi_method=client.list" for i in (1, 2)]
+        event = base + "3 listener=tailscale node=private-phone block_id=private-block netapi_method=data.connect"
+        output = io.StringIO()
+        with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", ["meter", "--observe"]), \
+                patch.object(sys, "stdout", output), patch.object(output, "isatty", return_value=True), \
+                patch.object(sys, "stdin") as stdin, patch.object(sys, "stderr") as stderr, \
+                patch.object(meter, "samples") as samples, patch.object(meter, "helper", return_value=target), \
+                patch.object(meter, "server_log", side_effect=[[a], [a, event, b]]), \
+                patch.object(meter.time, "monotonic", return_value=2.8), patch.object(meter.subprocess, "run") as run:
+            stdin.isatty.return_value = True
+            samples.return_value.__enter__.return_value.side_effect = [(1, 0, 0), (2, 0, 1), (3, 0, 5), (4, 0, 6)]
+            run.return_value.returncode = 0
+            run.return_value.stderr = b"batches=9 limit_reached=1 resizes=2\n"
+            meter.main()
+            stderr.buffer.write.assert_called_once_with(run.return_value.stderr)
+        text = output.getvalue()
+        self.assertIn("data_connects=1 max_per_node_block=1", text)
+        self.assertIn("Observation only", text)
+        self.assertIn("flight seconds=1.000 bytes_in=0 bytes_out=4", text)
+        self.assertNotIn("private-", text)
+
     def test_process_columns_and_exact_pid(self):
         raw = (",bytes_in,bytes_out,\n"
                "rex-net-tailsca.123,111,222,\n"
@@ -83,10 +145,16 @@ class Traffic(unittest.TestCase):
     def test_only_compare_complete_stable_flights(self):
         report = b"batches=101 resizes=0 limit_reached=1 format=shm\n"
         meter.check_report(report)
-        for bad in (b"", report.replace(b"101", b"0"), report.replace(b"resizes=0", b"resizes=2"),
+        resized = report.replace(b"resizes=0", b"resizes=2")
+        self.assertEqual(meter.check_report(resized, observe=True), 2)
+        with self.assertRaises(ValueError):
+            meter.check_report(resized)
+        for bad in (b"", report.replace(b"101", b"0"), report.replace(b"resizes=0", b""),
                     report.replace(b"limit_reached=1", b"limit_reached=0")):
             with self.assertRaises(ValueError):
                 meter.check_report(bad)
+            with self.assertRaises(ValueError):
+                meter.check_report(bad, observe=True)
 
     def test_idle_check_rejects_a_replaced_connection_without_running_the_saver(self):
         a = meter.Helper("id", 42, "now", frozenset({"a"}))

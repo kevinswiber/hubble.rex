@@ -5,6 +5,7 @@ Run in the pane you are viewing. The 24.3-second flight ends on its own or on a 
 The counters cover the entire network helper. The script writes no log files.
 """
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 import csv
 from dataclasses import dataclass
@@ -12,10 +13,13 @@ import json
 import os
 from pathlib import Path
 import queue
+import shlex
 import subprocess
 import sys
 import threading
 import time
+
+REX = ("rex", "--autostart=false", "--timeout=3s")
 
 
 def read(*args):
@@ -28,11 +32,11 @@ class Helper:
     pid: int
     started: str
     apps: frozenset
+    endpoint: str = ""
 
 
 def helper():
-    rex = ("rex", "--autostart=false", "--timeout=3s")
-    status = json.loads(read(*rex, "server", "status", "--json"))
+    status = json.loads(read(*REX, "server", "status", "--json"))
     if status["you"]["transport"] != "unix" or (status.get("tailscale") or {}).get("state") != "running":
         raise ValueError("use the local Mac server with built-in Tailscale running")
     parent = str(int(status["pid"]))
@@ -43,11 +47,77 @@ def helper():
     started = read("/bin/ps", "-p", str(pid), "-o", "ppid=,lstart=").strip()
     if not started or started.split()[0] != parent:
         raise ValueError("could not confirm the Tailscale helper's parent")
-    clients = json.loads(read(*rex, "client", "ls", "--json"))
+    clients = json.loads(read(*REX, "client", "ls", "--json"))
     apps = frozenset(c["client_id"] for c in clients.get("clients") or []
                      if c.get("connection_state") == "connected" and (c.get("info") or {}).get("kind") == "app"
                      and (c.get("principal") or {}).get("transport") == "tailscale")
-    return Helper(status["instance_id"], pid, started, apps)
+    return Helper(status["instance_id"], pid, started, apps, status.get("endpoint") or "")
+
+
+def server_log(endpoint, limit):
+    # Local only. Never write a log or include identifiers in a report.
+    if not endpoint.startswith("unix://"):
+        raise ValueError("missing local server address")
+    return read(*REX, "-S", endpoint, "server", "logs", "--lines", str(limit)).splitlines()
+
+
+def request(line, method):
+    if "control request complete " not in line or f" netapi_method={method}" not in line:
+        return {}
+    # Rex can quote values containing spaces, including node names.
+    fields = dict(word.split("=", 1) for word in shlex.split(line) if "=" in word)
+    if fields.get("netapi_method") != method:
+        return {}
+    if not all(fields.get(key) for key in ("listener", "rpc_status", "request_id")):
+        raise ValueError("unrecognized Rex control request record")
+    return fields
+
+
+def marker(lines):
+    # helper() ends with a local client.list. Bracket by full records so an
+    # event in the same second as launch or dismissal is still unambiguous.
+    for index in reversed(range(len(lines))):
+        event = request(lines[index], "client.list")
+        if event.get("listener") == "unix" and event["rpc_status"] == "200":
+            return index
+    raise ValueError("no local client.list marker in the Rex server log")
+
+
+def stream_counts(start, lines):
+    end = marker(lines)
+    if lines.count(start) != 1:
+        raise ValueError("cannot bracket the flight in the Rex log, possibly rotated or truncated")
+    begin = lines.index(start)
+    if begin >= end:
+        raise ValueError("missing final marker in Rex server log")
+    pairs = Counter()
+    for line in lines[begin + 1:end]:
+        event = request(line, "data.connect")
+        if event.get("listener") != "tailscale" or event["rpc_status"] != "200":
+            continue
+        if not event.get("node") or not event.get("block_id"):
+            raise ValueError("missing node or block in Rex stream request")
+        pairs[event["node"], event["block_id"]] += 1
+    return sum(pairs.values()), max(pairs.values(), default=0)
+
+
+def stream_start(target):
+    try:
+        lines = server_log(target.endpoint, 64)
+        return lines[marker(lines)]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        # The helper counters are independent of the detached server log.
+        return None
+
+
+def stream_report(target, start):
+    if start is not None:
+        try:
+            total, most = stream_counts(start, server_log(target.endpoint, 4096))
+            return f"Tailscale data_connects={total} max_per_node_block={most}", total == 0
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    return "Tailscale data_connects=unknown (Rex log unavailable or incomplete)", False
 
 
 def counters(text, pid):
@@ -128,21 +198,29 @@ def step(first, last):
     return 8 * sent / seconds / 1e6
 
 
-def flight_intervals(take, start, finished):
+def flight_intervals(take, start, finished, observe=False):
     # The first sample after exit brackets the whole flight. A final sample
     # shows any traffic still flowing after the terminal has been restored.
     previous = start
     peak = 0.
+    first, count, rates = start, 0, []
     while True:
         current = take()
         peak = max(peak, step(previous, current))
+        count += 1
+        if observe and count % 10 == 0:
+            rates.append(8 * (current[2] - first[2]) / (current[0] - first[0]) / 1e6)
+            first = current
         if current[0] >= finished:
             break
         previous = current
     tail = take()
     step(current, tail)
-    return [("flight", interval(start, current) + f" peak_out_mbps={peak:.3f}"),
-            ("after ", interval(current, tail))]
+    result = [("flight", interval(start, current) + f" peak_out_mbps={peak:.3f}"),
+              ("after ", interval(current, tail))]
+    if rates:
+        result.append(("out_mbps_per_10_samples", " ".join(f"{rate:.1f}" for rate in rates)))
+    return result
 
 
 def flight(settings):
@@ -156,19 +234,25 @@ def flight(settings):
     return [str(binary), *(f"{k}={v}" for k, v in options.items()), "--stats"]
 
 
-def check_report(report):
+def check_report(report, observe=False):
     # At low fps a short timer can expire before the painter's first result.
     # A successful exit alone does not prove we sent any images.
     fields = dict(word.split(b"=", 1) for word in report.split() if b"=" in word)
     if int(fields.get(b"batches", b"0")) <= 0:
         raise ValueError("no completed Hubble updates in the exit report")
-    if fields.get(b"limit_reached") != b"1" or fields.get(b"resizes") != b"0":
-        raise ValueError("flight ended early or changed size. Keep the same pane until the timer ends")
+    if fields.get(b"limit_reached") != b"1":
+        raise ValueError("flight ended early. Keep the same pane until the timer ends")
+    count = int(fields.get(b"resizes", b"-1"))
+    if count < 0 or (count and not observe):
+        raise ValueError("expected a flight with a stable pane size")
+    return count
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="check the counters without launching Hubble")
+    parser.add_argument("--observe", action="store_true",
+                        help="include local Rex stream-request counts and traffic over time, even with resizes")
     parser.add_argument("settings", nargs="*", metavar="key=value", help="override the Filtered fly-through settings")
     args = parser.parse_args()
     if sys.platform != "darwin":
@@ -179,6 +263,8 @@ def main():
         parser.error("run inside a terminal or use --check")
     cmd = flight(args.settings)
     target = helper()
+    if args.observe:
+        start_record = stream_start(target)
     print(f"Whole Rex Tailscale helper on this Mac. Direct Tailscale apps connected = {len(target.apps)}", flush=True)
     if not target.apps:
         print("No direct Tailscale viewer reported. Traffic could be unrelated to this pane.", flush=True)
@@ -198,13 +284,18 @@ def main():
             try:
                 if result.returncode:
                     return result.returncode
-                check_report(result.stderr)
-                intervals.extend(flight_intervals(take, start, finished))
+                resizes = check_report(result.stderr, args.observe)
+                intervals.extend(flight_intervals(take, start, finished, args.observe))
             finally:
                 sys.stderr.buffer.write(result.stderr)
                 sys.stderr.buffer.flush()
     if helper() != target:
         raise ValueError("server, helper or connected Tailscale apps changed during the check")
+    if args.observe:
+        message, quiet = stream_report(target, start_record)
+        print(message)
+        if not quiet or (not args.check and resizes):
+            print("Observation only. Could not confirm a stable stream and pane size.")
     for label, values in intervals:
         print(label, values)
 

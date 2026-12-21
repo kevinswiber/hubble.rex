@@ -21,7 +21,7 @@ The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex ser
 | Longest gap between updates | 83.717 ms | 45.237 ms |
 | Longest gap between new images | Unavailable | 66.088 ms |
 
-These are two manual observations. The second used a newer binary with more counters. Duration, starting height and the part of the flight visited differed. Both used `format=shm`. The **77.6% drop in raw bytes per second** is `1 - (1241713920 / 92.524) / (7431176868 / 124.146)`. Rex still had to send images to the phone. Neither run measured network traffic or iOS presentation time.
+These are the first two manual observations. The second used a newer binary with more counters. Duration, starting height and the part of the flight visited differed. Both used `format=shm`. The **77.6% drop in raw bytes per second** is `1 - (1241713920 / 92.524) / (7431176868 / 124.146)`. Rex still had to send images to the phone. Neither run measured network traffic or iOS presentation time.
 
 **What the server saw.** In the time window matching the first run, Rex logged 14 successful `data.connect` requests from one Tailscale iPhone for the same block in 107 seconds. The 13 intervals were 8, 7, 7, 8, 7, 6, 9, 10, 9, 8, 11, 8 and 9 seconds. The median was 8 seconds. The same phone's `/api/data` streams ended shortly before the requests while its control connection stayed open. Those end records lack a block ID. The pattern fits repeated interruptions but cannot identify who closed a stream, why, or the exact time of any flash. We saw no similar burst around the second run. These are approximate matches by time, without a shared start marker.
 
@@ -60,6 +60,31 @@ pane_px=1219x2205 resizes=2 limit_reached=0 seed=3 format=shm
 **What changed at 30 Hz.** From tick 2 through 2,776 every tick completed a batch. The clock missed no scheduled slots and the local shared reader held up no ticks. Two batches only resized the existing picture. The longest fresh gap (66.088 ms) exceeded every batch interval (maximum 45.237 ms), so it necessarily included a resize placement. This accounts for a hold at the sender. It cannot explain which pauses the viewer saw.
 
 At 30 Hz a regular interval already takes 33.3 ms. The 2,773 intervals over 25 ms are a poor indicator of hitches. The updated [exit summary](rust-flight.md#read-the-exit-summary) counts gaps over 1.5 requested periods. None of the second run's batch intervals exceeded 50 ms. At least one interval between new images did.
+
+### Did 0.1875 help the phone?
+
+**Keep 0.25 for now.** The viewer described the third run as mostly smooth with sub-second stalls that sometimes became more frequent over time. The same 30 Hz target and initial pane at 0.1875 sent 7.54 MB/s of local shared RGB, another 43.8% reduction. Hubble used 26.10% of a core, up from 19.64%. This was a longer trip through the field. The difference does not isolate the cost of changing scale. The smaller image loses detail without a clear gain in playback.
+
+Of 3,275 gaps between new images, three exceeded 50 ms. Two spanned resizes. The longest ended 169 ms into the flight and lasted 66.663 ms. The only batch gap above 50 ms ended at 7.92 seconds and lasted 50.369 ms. The log showed no repeat iPhone stream requests around this run. Neither the late sender intervals nor the earlier pattern of stream requests accounts for a growing series of visible pauses. A sender at 30 Hz can still feed a queue faster than a receiver drains it. Test that hypothesis with [traffic over time](rex-traffic.md#measure-a-remote-flight) and viewer observations.
+
+<details>
+<summary>Third phone run, 30 Hz at 0.1875</summary>
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.1875 --stats
+```
+
+```text
+ticks=3279 batches=3278 uploads=3276 upload_bytes=285012 edits=0 skies=3276 spirals=3276 shared_bytes=823846464
+paint_waits=0 paint_arrivals=0 rate_changes=0 skipped_ticks=0
+paint_ms=25176.3 encode_ms=249.8 write_ms=913.0 max_write_ms=16.2 elapsed_ms=109285.2 saver_cpu_pct=26.10
+first_batch_tick=2 first_batch_ms=35.8 sender_hz=30.00 sender_max_ms=50.369 sender_gt25=3271 target_fps=30 sender_late=1
+gap_end_ms=7920.283 gap_empty_ticks=0 gap_expired=0 gap_resizes=0 gap_shm_waits=0 expired_ticks=0 shm_waits=0
+fresh_hz=29.98 fresh_max_ms=66.663 fresh_gt25=3269 fresh_resize_gt25=2 fresh_late=3 fresh_resize_late=2
+fresh_gap_end_ms=169.319 fresh_gap_resizes=1 pane_px=1219x2205 resizes=2 limit_reached=0 seed=3 format=shm
+```
+
+</details>
 
 ### Smaller images at the same rate
 

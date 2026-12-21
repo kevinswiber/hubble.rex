@@ -46,13 +46,23 @@ python3 tests/rex_traffic.py
 
 Run the commands one at a time. The first only checks the counters. Look for one direct Tailscale app and little idle traffic. The next three use `scene=pass mode=filtered scale=0.375 fps=60 seconds=24.3 --stats`, with PNG between two automatic trials. Hubble runs directly on the terminal and stops on its own. A key can still end it early. Allow up to two more seconds for the last traffic samples.
 
-To measure the [full field viewed on a phone](rex-profile.md#an-iphone-viewing-the-full-field), use a fixed seed and hold the pane at one size. Keep these results separate from the shorter pass above.
+For a [phone viewing the full field](rex-profile.md#an-iphone-viewing-the-full-field), start at 30 Hz. Use an unmetered link. Keep the phone in the same orientation and leave the pane visible. Keep these results separate from the shorter pass above.
 
 ```fish
-python3 tests/rex_traffic.py scene=field seed=3 seconds=45
+python3 tests/rex_traffic.py --observe --check
+python3 tests/rex_traffic.py --observe scene=field seed=3 fps=30 scale=0.25 seconds=60
 ```
 
-- **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates, ends early or observes a resize. A short or resized flight can look cheaper simply because it did less work.
+`--observe` adds two checks for the pauses reported on the phone. Both run on the Mac and produce their output after the last sample.
+
+- **Did Rex see a new stream request?** `data_connects` counts successful Tailscale `data.connect` requests across the server. `max_per_node_block` gives the largest count from one device name for one block. Normal pane changes can request streams too. Neither value proves a stream failure or confirms a presented frame. A viewer can pause with both values at zero.
+- **Did traffic change over time?** `out_mbps_per_10_samples` reports the outbound rate over each full group of ten intervals, in order. Each uses the actual elapsed time. The flight total includes the final partial group. Look for changes near a reported stall and traffic that continues after the flight. The scene itself changes how well the images compress.
+
+The optional check reads `rex server logs` twice, using the two local client-list records as boundaries. It keeps no logs or identifiers on disk. With Rex 1.1.0-snapshot.3518, applying the parser to the first phone interval with synthetic boundaries returned 14 requests and 14 for the busiest pair. The live idle check found both boundaries. The observation covers the before and after samples too. The Rust renderer does not read server logs.
+
+In the first phone attempt the CLI returned exit status 1 while reading the first 64 lines of the log tail. The same call succeeded outside the pane. The error alone gives no cause. The script now passes the local Unix endpoint from `server status` explicitly. An unavailable log, an unrecognized record, or a missing or ambiguous marker in the last 4,096 lines yields `data_connects=unknown`. This still permits a traffic observation. A zero requires both markers and means no matching successful requests were found between them.
+
+- **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates or ends early. The default also rejects resizes. `--observe` retains traffic after a resize and labels any run with resizes or new stream requests as unsuitable for a stable comparison.
 - **Read the intervals.** `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for this command. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
 - **Scope.** These are OS totals for the server's entire `rex-net-tailscale` process. They include protocol traffic and other users of the helper. They exclude an SSH tunnel or system Tailscale path that bypasses this helper. An app connection alone cannot establish that it is displaying this pane.
 - **Checks.** The diagnostic compares server identity, helper PID and start time, and the set of direct Tailscale apps at the endpoints. Each sample uses its receipt time on a monotonic clock. The script rejects decreasing counters and gaps outside 0.5–1.5 seconds. Changes between snapshots can still escape detection. It never reads packet contents. For presentation timing, collect viewer-side timestamps independently.

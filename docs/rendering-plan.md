@@ -80,9 +80,9 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 ## 8. Keep the phone stream continuous
 
-1. Use Filtered at 30 Hz and 0.25 as the phone reference. [Smaller images](rex-profile.md#smaller-images-at-the-same-rate) at 0.1875 saved another 37.6% in a local PNG test with the same number of updates. Confirm fine detail and stalls on a real device. Keep the local default.
+1. Use Filtered at 30 Hz and 0.25 as the phone reference. [Smaller images](rex-profile.md#smaller-images-at-the-same-rate) at 0.1875 saved another 37.6% in a local PNG test with the same number of updates. The [third phone run](rex-profile.md#did-01875-help-the-phone) still had short stalls. Keep the local default.
 2. Separate visible holds around a resize from interruptions at a steady size. Test a rows-only resize and a delayed shared reader independently. Try preparing the new dimensions before the next tick without stretching an obsolete upload or restarting the camera.
-3. Include an optional check for repeat stream requests in the [traffic diagnostic](rex-traffic.md#measure-a-remote-flight). Compare the two 30 Hz scales at a stable size with the same seed. Collect the viewer's report separately. Hubble's local completion clock cannot trigger a reliable remote quality change on its own.
+3. Use `--observe` in the [traffic diagnostic](rex-traffic.md#measure-a-remote-flight) to check for repeat stream requests and changing throughput. Collect the viewer's report separately. Hubble's local completion clock cannot trigger a reliable remote quality change on its own.
 
 ## Next comparison
 
