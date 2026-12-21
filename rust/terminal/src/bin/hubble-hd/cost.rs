@@ -19,7 +19,7 @@ fn profile_filtered_paint() {
     for scale in [0.375, 0.5] {
         let size = samples(grid([2916, 1705], 1.), scale);
         for (name, kind) in [("stars", SceneKind::Stars), ("pass", SceneKind::Pass)] {
-            let scene = Scene::new(3, kind);
+            let mut scene = Scene::new(3, kind);
             black_box(scene.filtered(size, 7.));
             for i in 0..96 {
                 let at = 0.125 + 0.25 * f64::from(i);
@@ -185,7 +185,7 @@ fn compare_minification() {
 fn compare_frame_costs() {
     const N: usize = 48;
     let size = [1032, 580];
-    let scene = Scene::new(3, crate::config::SceneKind::Flight);
+    let mut scene = Scene::new(3, crate::config::SceneKind::Flight);
     let mut encoders = [Encoder::default(), Encoder::default()];
     let mut out = Vec::new();
     let mut painting = [0.; 2];

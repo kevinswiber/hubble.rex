@@ -1,0 +1,233 @@
+//! Small galaxies share portraits. Each population advances at its own
+//! rate, with a smooth overlap between the oldest and youngest cohorts.
+use super::{Course, light, stream};
+use crate::{
+    camera::DEEP_SECONDS,
+    catalog::{self, Kind},
+    config::FieldOptions,
+    galaxy::{self, Random, glow, smooth},
+    raster::{Mipmaps, Raster},
+    scene::{Pose, pixel_filter},
+};
+use std::f32::consts::{PI, TAU};
+
+pub(super) type Color = [f32; 3];
+pub(super) const WHITE: Color = [1.; 3];
+pub(super) const GOLD: Color = [1.1, 0.94, 0.72];
+pub(super) const BLUE: Color = [0.70, 0.92, 1.3];
+pub(super) const ORANGE: Color = [1.2, 0.8, 0.5];
+const RED: Color = [1.25, 0.5, 0.3];
+const DEEP: [Color; 9] = [WHITE, GOLD, GOLD, ORANGE, ORANGE, RED, RED, BLUE, BLUE];
+const MIDDLE: [Color; 9] = [WHITE, WHITE, WHITE, GOLD, GOLD, ORANGE, RED, BLUE, BLUE];
+
+pub(super) struct Sky {
+    small: Vec<Mipmaps>,
+    pub ball: Mipmaps,
+    pub nova: Mipmaps,
+    pub veil: Vec<Raster<4>>,
+    seed: u64,
+}
+
+impl Sky {
+    pub fn new(seed: u64, opt: &FieldOptions) -> Self {
+        // Also supplies a fallback for a close encounter after a skipped
+        // interval, even with both distant galaxies and companions off.
+        let small = catalog::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, k)| Mipmaps::new(k.paint(stream(seed, i as u64), 96, opt.relief)))
+            .collect();
+        let count = if opt.gas > 0. && opt.through > 0. {
+            3
+        } else {
+            0
+        };
+        Self {
+            seed,
+            small,
+            ball: Mipmaps::new(catalog::light::ball(128)),
+            nova: Mipmaps::new(catalog::light::nova(128)),
+            veil: (0..count)
+                .map(|i| galaxy::veil(stream(seed ^ 0x917e, i), 192))
+                .collect(),
+        }
+    }
+
+    pub fn preview(&self, kind: Kind) -> &Mipmaps {
+        &self.small[kind as usize]
+    }
+
+    pub fn draw(&self, view: &mut Raster<3>, course: &Course, at: f64, opt: &FieldOptions) {
+        if opt.crowd > 0. {
+            self.specks(view, course, at, opt.crowd, true);
+            self.specks(view, course, at, opt.crowd, false);
+        }
+    }
+
+    fn specks(&self, view: &mut Raster<3>, course: &Course, at: f64, crowd: f32, deep: bool) {
+        let [w, h] = view.size.map(|n| n as f32);
+        let (period, amount, colors, seed) = if deep {
+            (DEEP_SECONDS, 5760., DEEP, self.seed ^ 0x65f1)
+        } else {
+            (11., 326., MIDDLE, self.seed ^ 0x25ab)
+        };
+        let count = (amount * crowd * std::f32::consts::LN_2).round() as u32;
+        // Stagger births every half doubling. Choose the same relative
+        // positions and angular sizes when the terminal is resized.
+        let latest = (at * 2. / period).floor() as i64;
+        for id in latest - 7..=latest {
+            let born = id as f64 * period * 0.5;
+            let age = ((at - born) / period) as f32;
+            let fade = smooth(0., if deep { 0.7 } else { 1.2 }, age) * (1. - smooth(3.4, 4., age));
+            if fade == 0. {
+                continue;
+            }
+            let motion = course.layer(born, at, period);
+            let mut rng = Random(stream(seed, id as u64));
+            let scale = motion.zoom * h / if deep { 1184. } else { 1058. };
+            for _ in 0..count {
+                let [x, y] = motion.project([rng.unit(), rng.unit()], view.size);
+                let mass = rng.unit();
+                // Derive each galaxy's traits from its own draw. Culling
+                // one at the edge must never move any other one.
+                let traits = rng.0;
+                let max_size = if deep { 20. } else { 34. } * scale + 6.;
+                if x < -max_size || y < -max_size || x >= w + max_size || y >= h + max_size {
+                    continue;
+                }
+                let radius = scale
+                    * if deep {
+                        (0.52 / (mass + 0.0015).powf(0.64)).min(20.)
+                    } else {
+                        (2.2 / (mass + 0.008).powf(0.62)).min(34.)
+                    };
+                if x < -radius - 5.
+                    || y < -radius - 5.
+                    || x > w + radius + 5.
+                    || y > h + radius + 5.
+                {
+                    continue;
+                }
+                let mut local = Random(stream(traits, 0x835));
+                let mut color = colors[(local.unit() * 9.) as usize];
+                let roll = local.unit();
+                let kind = if roll < 0.46 {
+                    catalog::ALL[(local.unit() * 7.) as usize]
+                } else if roll < 0.66 {
+                    color = if roll < 0.56 { GOLD } else { ORANGE };
+                    Kind::Giant
+                } else if roll < 0.76 {
+                    Kind::Edge
+                } else if roll < 0.84 {
+                    Kind::Irregular
+                } else if roll < 0.92 {
+                    Kind::Lenticular
+                } else if roll < 0.985 {
+                    Kind::Pair
+                } else {
+                    Kind::Ring
+                };
+                let flat = if matches!(kind, Kind::Pair | Kind::Edge) {
+                    1.
+                } else {
+                    0.25 + 0.75 * local.unit().sqrt()
+                };
+                let brightness = fade * (0.75 + 0.7 * local.unit());
+                let pose = Pose {
+                    center: [x, y],
+                    radius,
+                    flat,
+                    angle: PI * local.unit(),
+                    spin: TAU * local.unit(),
+                };
+                self.small(view, pose, kind, color, brightness);
+            }
+        }
+    }
+
+    pub fn small(
+        &self,
+        view: &mut Raster<3>,
+        pose: Pose,
+        kind: Kind,
+        color: Color,
+        brightness: f32,
+    ) {
+        // At less than a few pixels a bilinear sample of a tiny disk can
+        // alternate between its nucleus and empty space. Integrate its light
+        // into a smooth spot until there are enough samples for the arms.
+        let blend = smooth(2.5, 6.5, pose.radius);
+        if blend < 1. {
+            let [x, y] = pose.center;
+            let r = 0.33 * pose.radius * pose.flat.abs().sqrt();
+            let (r, peak) = pixel_filter(
+                (r * r + 0.18).sqrt(),
+                brightness * 175. * (1. - blend) * (pose.radius * 1.65).min(1.),
+            );
+            glow(view, x, y, r, color.map(|c| c * peak));
+        }
+        if blend > 0. {
+            light(view, pose, self.preview(kind), color, brightness * blend);
+        }
+    }
+
+    pub fn stars(&self, view: &mut Raster<3>, course: &Course, at: f64, opt: &FieldOptions) {
+        let [w, h] = view.size.map(|n| n as f32);
+        for i in 0..opt.stars {
+            let seed = stream(self.seed ^ 0x4f61, i as u64);
+            let mut rng = Random(seed);
+            let life = 18. + 12. * f64::from(rng.unit());
+            let epoch = at / life + f64::from(rng.unit());
+            let age = epoch.fract() * life;
+            let mut rng = Random(stream(seed, epoch.floor() as u64));
+            let (s, c) = (TAU * rng.unit()).sin_cos();
+            let far = 0.09 + 0.38 * rng.unit();
+            let center = course
+                .layer(at - age, at, 15.)
+                .project([0.5 + far * c, 0.5 + far * s], view.size);
+            let seconds = (age / opt.speed) as f32;
+            let fade = smooth(0., 2., seconds) * smooth(0., 2., ((life - age) / opt.speed) as f32);
+            let reach = (h
+                * 0.05
+                * ((0.35 + 0.65 * rng.unit().powi(2)) * (seconds / 8.).min(1.)).powf(1.2))
+            .max(2.);
+            let color = if rng.unit() < 0.7 {
+                [0.72, 0.85, 1.]
+            } else {
+                [1., 0.8, 0.55]
+            };
+            let [x, y] = center;
+            if x >= -reach && y >= -reach && x < w + reach && y < h + reach {
+                star(view, center, reach, color, fade);
+            }
+        }
+    }
+}
+
+/// The four diffraction spikes share the telescope's angle even as the
+/// galaxies rotate. Keep subpixel centers instead of rounding to a sprite.
+fn star(view: &mut Raster<3>, [cx, cy]: [f32; 2], reach: f32, color: Color, fade: f32) {
+    let [w, h] = view.size;
+    let (s, c) = 0.21_f32.sin_cos();
+    let core = 0.55 + reach * 0.034;
+    let thin = 0.5 + reach * 0.006;
+    for y in (cy - reach) as u32..((cy + reach).ceil() as u32).min(h) {
+        for x in (cx - reach) as u32..((cx + reach).ceil() as u32).min(w) {
+            let (dx, dy) = (x as f32 - cx, y as f32 - cy);
+            let r = (dx * dx + dy * dy).sqrt();
+            let left = (1. - r / reach).max(0.);
+            let a = (dx * c + dy * s) / thin;
+            let b = (dy * c - dx * s) / thin;
+            let intensity = 2.6 * (-(r / core).powi(2)).exp()
+                + 0.34 * (-r / (core * 2.1)).exp() * left
+                + ((-a * a).exp() + (-b * b).exp()) * 0.9 * left.powi(3);
+            let alpha = fade * (1. - (-1.5 * intensity).exp());
+            let white = (intensity * 0.55).min(1.);
+            let dst = &mut view.pixels[(y * w + x) as usize];
+            for (v, tint) in dst.iter_mut().zip(color) {
+                let light = 255. * (tint + (1. - tint) * white);
+                *v = (f32::from(*v) * (1. - alpha) + alpha * light + 0.5) as u8;
+            }
+        }
+    }
+}

@@ -3,6 +3,7 @@
 use crate::{
     camera::{DEEP_SECONDS, FOCUS, NEAR_SECONDS, Size},
     config::{Mode, SceneKind},
+    field::Field,
     galaxy::{self, Random, glow, smooth},
     pass::Pass,
     raster::{Raster, Texture},
@@ -11,7 +12,7 @@ use crate::{
 /// Approximate the footprint of a unit pixel by a Gaussian with the same
 /// variance (1/12 per axis). glow() uses exp(-d²/r²), whose variance is r²/2.
 /// Keep the integral of the spot constant as its peak gets wider and dimmer.
-fn pixel_filter(radius: f32, light: f32) -> (f32, f32) {
+pub fn pixel_filter(radius: f32, light: f32) -> (f32, f32) {
     let area = radius * radius;
     let filtered = area + 1. / 6.;
     (filtered.sqrt(), light * area / filtered)
@@ -86,6 +87,7 @@ enum Foreground {
     Empty,
     Spiral(Raster<3>),
     Passage(Box<Pass>),
+    Field(Box<Field>),
 }
 
 /// All distances are in samples. Incline the spinning face-on texture, then
@@ -124,6 +126,7 @@ impl Scene {
                 SceneKind::Stars => Foreground::Empty,
                 SceneKind::Flight => Foreground::Spiral(galaxy::spiral(seed, 1024)),
                 SceneKind::Pass => Foreground::Passage(Box::new(Pass::new(seed))),
+                SceneKind::Field(opt) => Foreground::Field(Box::new(Field::new(seed, opt))),
             },
         }
     }
@@ -131,17 +134,23 @@ impl Scene {
     /// Project each star at the requested time. Zooming a cached sky
     /// changes its sampling grid every 10% of growth, making the stars
     /// snap back to sharp points together on the replacement frame.
-    pub fn filtered(&self, size: Size, at: f64) -> Raster<3> {
-        let mut view = stars(size, self.seed, at, Mode::Filtered);
-        match &self.foreground {
-            Foreground::Empty => {}
+    pub fn filtered(&mut self, size: Size, at: f64) -> Raster<3> {
+        let sky = || stars(size, self.seed, at, Mode::Filtered);
+        match &mut self.foreground {
+            Foreground::Field(field) => field.draw(size, at),
+            Foreground::Empty => sky(),
             Foreground::Spiral(disk) => {
+                let mut view = sky();
                 let (pose, opacity) = Pose::flight(size, at);
                 pose.draw(&mut view, disk, opacity);
+                view
             }
-            Foreground::Passage(pass) => pass.draw(&mut view, at),
+            Foreground::Passage(pass) => {
+                let mut view = sky();
+                pass.draw(&mut view, at);
+                view
+            }
         }
-        view
     }
 
     /// Transparent pane-sized layer. Kitty composites this over the sky.
@@ -158,6 +167,19 @@ impl Scene {
 }
 
 impl Pose {
+    /// Project a fixed place in the face-on disk. This is the forward
+    /// transform corresponding to sample(), including the mirrored cases.
+    pub fn point(self, [u, v]: [f32; 2]) -> [f32; 2] {
+        let (s, c) = self.angle.sin_cos();
+        let (sn, cs) = self.spin.sin_cos();
+        let x = self.radius * (u * cs - v * sn);
+        let y = self.radius * self.flat * (v * cs + u * sn);
+        [
+            self.center[0] + c * x - s * y,
+            self.center[1] + s * x + c * y,
+        ]
+    }
+
     fn flight([w, h]: Size, at: f64) -> (Self, f32) {
         let age = (at + 4.) % 24.;
         let gain = (age / NEAR_SECONDS).exp2() as f32;
@@ -260,6 +282,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_flash_projects_to_the_same_pixel_as_its_inclined_disk() {
+        let mut texture = Raster::<3>::new([128, 128]);
+        for (i, pixel) in texture.pixels.iter_mut().enumerate() {
+            *pixel = [(i % 128) as u8, (i / 128) as u8, 255];
+        }
+        for flat in [-0.4, 0.75, 1.] {
+            let mut pose = Pose {
+                center: [0.; 2],
+                radius: 72.,
+                flat,
+                angle: 0.82,
+                spin: 1.36,
+            };
+            let spot = [0.5, -0.25];
+            pose.center = pose.point(spot).map(|c| 75. - c);
+            let mut rgb = None;
+            pose.sample(&texture, [150, 150], |i, p| {
+                if i == 75 * 150 + 75 {
+                    rgb = Some(p);
+                }
+            });
+            assert_eq!(rgb, Some([96, 48, 255]));
+        }
+    }
+
+    #[test]
     fn a_small_star_keeps_its_light_and_tracks_the_camera() {
         // Move diagonally across a pixel. Point sampling makes the star
         // brighten at integer coordinates and dim between them.
@@ -291,8 +339,8 @@ mod tests {
     fn a_wide_halo_leaves_the_view_gradually() {
         // At this time a bright seed 3 star crosses 16 samples beyond the
         // right edge. Its halo still reaches row 222 in the last column.
-        let sky = Scene::new(3, SceneKind::Stars);
-        let red = |at| sky.filtered([1024, 1240], at).pixels[222 * 1024 + 1023][0];
+        let mut sky = Scene::new(3, SceneKind::Stars);
+        let mut red = |at| sky.filtered([1024, 1240], at).pixels[222 * 1024 + 1023][0];
         let before = red(11.4315);
         let after = red(11.4325);
         assert!(
@@ -313,8 +361,8 @@ mod tests {
 
     #[test]
     fn successive_hybrid_poses_are_visible_and_match_filtered_composition() {
-        let flight = Scene::new(3, SceneKind::Flight);
-        let background = Scene::new(3, SceneKind::Stars);
+        let mut flight = Scene::new(3, SceneKind::Flight);
+        let mut background = Scene::new(3, SceneKind::Stars);
         let size = [260, 146];
         let mut previous = Vec::new();
         for t in [1., 1.05, 13., 17.5] {
@@ -337,7 +385,7 @@ mod tests {
 
     #[test]
     fn stars_are_stable_and_time_addressable() {
-        let scene = Scene::new(3, SceneKind::Stars);
+        let mut scene = Scene::new(3, SceneKind::Stars);
         let size = [176, 100];
         let first = scene.filtered(size, 0.);
         assert_eq!(first.pixels, stars(size, 3, 0., Mode::Filtered).pixels);

@@ -1,4 +1,5 @@
-use std::time::Duration;
+use crate::catalog::Selection;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace]
 
@@ -11,15 +12,30 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
     auto                        Filtered tries shm, PNG, then zlib at startup
                                 mbps skips shm. trust=1 or other modes use zlib.
-  scene=flight|stars|pass       One spiral, stars only or a fly-through (filtered)
+  scene=field                   Endless Hubble field (filtered, auto, 0.375, seed=0)
+  scene=flight|stars|pass       Study one spiral (default), stars or a fixed pass
   fps=60                        Target ticks per second (1..60)
   seconds=24.3                  Optional run time after probes (default unlimited)
   adaptive=0                    1 permits half-rate updates under load (filtered)
   scale=0.5                     Painting resolution (0.25..1)
   speed=1                       Camera speed (0.05..4)
-  seed=3                        Unsigned scene seed
+  seed=3                        Unsigned seed for the study scenes
   mbps=0                        Pace image data in megabits/s (0 off, minimum 1)
   trust=0                       1 skips the probe (required outside Unix)
+  Field settings (scene=field):
+    seed=0                      New seed on each run. Set a positive number to replay
+    only=pair,ring              Big galaxy kinds (default all)
+      spiral                    grand, pinwheel, barred, woolly, golden, ringed, pale
+      other kinds               pair, edge, lenticular, giant, irregular, sombrero,
+                                ring, cluster, dwarf, stripped
+    space=1 group=3             Interval multiplier and maximum group size
+    pass_near=0.5 pass_far=0.6  Closest approach in galaxy radii
+    wander=0.5 hold=30 swing=10 Heading range and average durations in seconds
+    turn=1 turn_at=0.07         Rotation and starting radius in pane heights
+    through=1 enter=0.42        Nearby stars, entry radius. through=0 skips passage
+    gas=1.8 relief=1 detail=2   Gas, light on dust lanes and texture detail (0..2)
+    companions=1 novae=10       Satellites and supernova rate per minute
+    crowd=1 stars=5             Distant galaxies and foreground stars
   --stats                       Print transfer, sender cadence and timing totals on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)";
 
@@ -50,11 +66,106 @@ impl Format {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Parameters of the continuously populated field. The controlled flights
+/// reject these settings at parse time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FieldOptions {
+    /// Camera seconds per elapsed second. Star lifetimes and rotation
+    /// rates are measured on the elapsed clock even during slow flight.
+    pub speed: f64,
+    pub space: f64,
+    pub group: usize,
+    pub pass_near: f32,
+    pub pass_far: f32,
+    pub wander: f64,
+    pub hold: f64,
+    pub swing: f64,
+    pub turn: f32,
+    pub turn_at: f32,
+    pub through: f32,
+    pub enter: f32,
+    pub gas: f32,
+    pub relief: f32,
+    pub companions: f32,
+    pub novae: f64,
+    pub detail: usize,
+    pub crowd: f32,
+    pub stars: usize,
+    pub only: Selection,
+}
+
+impl Default for FieldOptions {
+    fn default() -> Self {
+        Self {
+            speed: 1.,
+            space: 1.,
+            group: 3,
+            pass_near: 0.5,
+            pass_far: 0.6,
+            wander: 0.5,
+            hold: 30.,
+            swing: 10.,
+            turn: 1.,
+            turn_at: 0.07,
+            through: 1.,
+            enter: 0.42,
+            gas: 1.8,
+            relief: 1.,
+            companions: 1.,
+            novae: 10.,
+            detail: 2,
+            crowd: 1.,
+            stars: 5,
+            only: Selection::default(),
+        }
+    }
+}
+
+impl FieldOptions {
+    fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        if key == "only" {
+            self.only = Selection::parse(value)?;
+            return Ok(());
+        }
+        let bad = || format!("invalid field setting {key}={value} (see --help)");
+        let n = value
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(bad)?;
+        // As in Lua, clamp user settings. Also bound the working set for
+        // extreme inputs before turning density or duration into a count.
+        match key {
+            "space" => self.space = n.clamp(0.05, 1e6),
+            "group" => self.group = n.clamp(1., 12.) as usize,
+            "pass_near" => self.pass_near = n.clamp(0., 1e3) as f32,
+            "pass_far" => self.pass_far = n.clamp(0., 1e3) as f32,
+            "wander" => self.wander = n.clamp(0., 0.9),
+            "hold" => self.hold = n.clamp(1., 1e6),
+            "swing" => self.swing = n.clamp(1., 1e6),
+            "turn" => self.turn = n.clamp(0., 1e3) as f32,
+            "turn_at" => self.turn_at = n.clamp(0.001, 1e3) as f32,
+            "through" => self.through = n.clamp(0., 12.) as f32,
+            "enter" => self.enter = n.clamp(0.2, 0.8) as f32,
+            "gas" => self.gas = n.clamp(0., 20.) as f32,
+            "relief" => self.relief = n.clamp(0., 100.) as f32,
+            "companions" => self.companions = n.clamp(0., 10.) as f32,
+            "novae" => self.novae = n.clamp(0., 600.),
+            "detail" => self.detail = n.round().clamp(0., 2.) as usize,
+            "crowd" => self.crowd = n.clamp(0., 8.) as f32,
+            "stars" => self.stars = n.clamp(0., 256.) as usize,
+            _ => return Err(bad()),
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SceneKind {
     Flight,
     Stars,
     Pass,
+    Field(FieldOptions),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -83,16 +194,21 @@ impl Config {
     }
 
     pub fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Self, String> {
+        // Choose scene defaults first so explicit overrides work on either
+        // side of scene=field. As elsewhere the last occurrence wins.
+        let args: Vec<_> = args.collect();
+        let full = args.iter().rev().find_map(|s| s.strip_prefix("scene=")) == Some("field");
+        let mut field = FieldOptions::default();
         let mut c = Self {
-            mode: Mode::Dense,
-            format: Format::Zlib,
+            mode: if full { Mode::Filtered } else { Mode::Dense },
+            format: if full { Format::Auto } else { Format::Zlib },
             scene: SceneKind::Flight,
             fps: 60,
             duration: None,
             adaptive: false,
-            scale: 0.5,
+            scale: if full { 0.375 } else { 0.5 },
             speed: 1.,
-            seed: 3,
+            seed: if full { 0 } else { 3 },
             mbps: 0.,
             trust: false,
             stats: false,
@@ -128,6 +244,7 @@ impl Config {
                 ("scene", "stars") => c.scene = SceneKind::Stars,
                 ("scene", "flight") => c.scene = SceneKind::Flight,
                 ("scene", "pass") => c.scene = SceneKind::Pass,
+                ("scene", "field") => c.scene = SceneKind::Field(field),
                 ("trust", "0" | "1") => c.trust = value == "1",
                 ("adaptive", "0" | "1") => c.adaptive = value == "1",
                 ("fps", _) => {
@@ -152,11 +269,24 @@ impl Config {
                     let rate = number(0., 1e6)?;
                     c.mbps = if rate == 0. { 0. } else { rate.max(1.) };
                 }
+                _ if full => field.set(key, value)?,
                 _ => return Err(invalid()),
             }
         }
-        if (c.scene == SceneKind::Pass || c.adaptive) && c.mode != Mode::Filtered {
-            return Err("scene=pass and adaptive=1 each require mode=filtered".into());
+        if full {
+            field.speed = c.speed;
+            field.pass_far = field.pass_far.max(field.pass_near);
+            c.scene = SceneKind::Field(field);
+            if c.seed == 0 {
+                let nanos = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                c.seed = ((nanos as u64) ^ (u64::from(std::process::id()) << 32)).max(1);
+            }
+        }
+        if (full || c.scene == SceneKind::Pass || c.adaptive) && c.mode != Mode::Filtered {
+            return Err("scene=field, scene=pass and adaptive=1 each require mode=filtered".into());
         }
         if c.format == Format::Shm && !c.can_share() {
             return Err(
@@ -192,6 +322,65 @@ mod tests {
             (Mode::Retained, 1., SceneKind::Stars)
         );
         assert!(Config::parse(["scene=pass", "mode=filtered"].into_iter()).is_ok());
+    }
+
+    #[test]
+    fn field_is_filtered_and_explicit_overrides_are_order_independent() {
+        let field = Config::parse(["scene=field"].into_iter()).unwrap();
+        assert_eq!(field.scene, SceneKind::Field(FieldOptions::default()));
+        assert_eq!(
+            (field.mode, field.format, field.scale, field.fps),
+            (Mode::Filtered, Format::Auto, 0.375, 60)
+        );
+        assert_ne!(field.seed, 0);
+        let settings = [
+            "seed=3",
+            "format=png",
+            "pass_far=0.2",
+            "speed=0.05",
+            "only=ring,pair",
+            "scale=0.5",
+            "scene=field",
+            "detail=3",
+            "group=-1",
+            "through=0",
+            "pass_near=0.55",
+        ];
+        let a = Config::parse(settings.into_iter()).unwrap();
+        let b = Config::parse(settings.into_iter().rev()).unwrap();
+        for c in [a, b] {
+            assert_eq!((c.seed, c.format, c.scale), (3, Format::Png, 0.5));
+            let SceneKind::Field(opts) = c.scene else {
+                panic!()
+            };
+            assert_eq!(
+                (
+                    opts.pass_near,
+                    opts.pass_far,
+                    opts.detail,
+                    opts.group,
+                    opts.through
+                ),
+                (0.55, 0.55, 2, 1, 0.)
+            );
+            assert_eq!(opts.only, Selection::parse("pair ring").unwrap());
+            assert_eq!(opts.speed, 0.05);
+        }
+        for arg in [
+            "through=inf",
+            "detail=NaN",
+            "only=bogus",
+            "mode=retained",
+            "group=",
+            "encoder=test",
+            "turns=2",
+        ] {
+            assert!(
+                Config::parse(["scene=field", arg].into_iter()).is_err(),
+                "{arg}"
+            );
+        }
+        assert!(Config::parse(["only=grand", "scene=pass", "mode=filtered"].into_iter()).is_err());
     }
 
     #[test]

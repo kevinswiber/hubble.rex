@@ -113,7 +113,7 @@ impl Summary {
 }
 
 impl Stats {
-    pub fn report(&self, format: crate::config::Format, summary: &Summary) {
+    pub fn report(&self, format: crate::config::Format, summary: &Summary, seed: u64) {
         let elapsed = summary.start.elapsed();
         let cpu = cpu_time(false).saturating_sub(summary.cpu_start);
         let cpu_field = if cfg!(any(target_os = "macos", target_os = "linux")) && !elapsed.is_zero()
@@ -134,7 +134,7 @@ impl Stats {
                 "write_ms={:.1} max_write_ms={:.1} elapsed_ms={:.1}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
                 "sender_max_ms={:.3} sender_gt25={} ",
-                "pane_px={}x{} resizes={} limit_reached={} format={}"
+                "pane_px={}x{} resizes={} limit_reached={} seed={} format={}"
             ),
             self.ticks,
             self.batches,
@@ -163,6 +163,7 @@ impl Stats {
             summary.initial_pixels[1],
             summary.resizes,
             u8::from(summary.limit_reached),
+            seed,
             format.name()
         );
     }

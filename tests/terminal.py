@@ -89,9 +89,11 @@ if options.resume_after is not None and (not options.read_mbps or not 0 < option
 trusted = float(settings.get("trust", 0)) > 0
 # Separate expected probes from the format of the actual uploads. A rejected
 # probe must be cleaned up even when the rest of the flight uses another path.
-requested = settings.get("format", "zlib") if options.rust else None
+field = options.rust and settings.get("scene") == "field"
+composite = settings.get("mode", "filtered" if field else "dense") == "filtered"
+requested = settings.get("format", "auto" if field else "zlib") if options.rust else None
 auto = requested == "auto"
-negotiate = auto and settings.get("mode") == "filtered" and not trusted and not options.no_graphics
+negotiate = auto and composite and not trusted and not options.no_graphics
 probe_shm = ((requested == "shm" and not options.no_graphics) or
              (negotiate and not mbps and sys.platform in ("darwin", "linux")))
 refused = options.shm_reader in ("reject", "false-ok")
@@ -419,7 +421,6 @@ elif not options.timing_only:
     if options.frame_edits and not edited_images:
         problems.append("no image was replaced in bands")
     if options.rust:
-        composite = settings.get("mode") == "filtered"
         if options.resize_in_flight and not resize_aborted:
             problems.append("the resize did not interrupt an upload")
         skies = layers.get(1, [0])[0]

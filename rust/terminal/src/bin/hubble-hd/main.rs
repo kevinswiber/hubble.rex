@@ -1,8 +1,10 @@
-//! Compare ways of presenting one Hubble flight on a Kitty terminal.
+//! Hubble HD and its controlled flights for a Kitty graphics terminal.
 mod camera;
+mod catalog;
 mod config;
 #[cfg(test)]
 mod cost;
+mod field;
 mod galaxy;
 mod paint;
 mod pass;
@@ -45,7 +47,7 @@ fn main() -> ExitCode {
     match result {
         Ok((stats, format)) => {
             if let Some(summary) = summary {
-                stats.report(format, &summary)
+                stats.report(format, &summary, config.seed)
             }
             // A diagnostic on the same failed stream could panic.
             if config.trace && trace.write(io::stderr().lock()).is_err() {

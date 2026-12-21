@@ -11,12 +11,12 @@ use std::f32::consts::TAU;
 const PERIOD: f64 = 24.;
 const ENTRY: f64 = 11.;
 const RATE: f64 = std::f64::consts::LN_2 / NEAR_SECONDS;
-const EXIT: f64 = 0.9 / RATE;
+pub(crate) const EXIT: f64 = 0.9 / RATE;
 
 /// Integrate Field:rate from hubble-hd.lua. Each layer starts at its own
 /// doubling rate. When the accelerating disk overtakes it, integrate a
 /// multiple of RATE / (1 - RATE * t) up to the tenfold zoom at exit.
-fn growth(t: f64, doubling: f64, multiple: f64) -> f32 {
+pub(crate) fn growth(t: f64, doubling: f64, multiple: f64) -> f32 {
     let rate = std::f64::consts::LN_2 / doubling;
     let turn = (1. - multiple * RATE / rate) / RATE;
     let before = t.min(turn);
