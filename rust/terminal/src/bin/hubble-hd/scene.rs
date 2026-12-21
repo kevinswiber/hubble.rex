@@ -19,6 +19,7 @@ fn pixel_filter(radius: f32, light: f32) -> (f32, f32) {
 
 /// Each cohort repeats the same random draws as it grows and moves offscreen.
 pub fn stars(size: Size, seed: u64, at: f64, mode: Mode) -> Raster<3> {
+    const HALO: f32 = 3.1;
     let mut sky = Raster::new(size);
     let [w, h] = size.map(|n| n as f32);
     let scale = (h / 620.).clamp(0.65, 2.0);
@@ -28,6 +29,13 @@ pub fn stars(size: Size, seed: u64, at: f64, mode: Mode) -> Raster<3> {
         let z = epoch.fract() as f32 + age as f32;
         let growth = z.exp2();
         let fade = smooth(0., 0.55, z) * (1. - smooth(2.5, 4., z));
+        // At large sizes glow() can reach the pane from farther away than
+        // the retained sky's 16-pixel margin. Bound the whole cohort once.
+        let margin = if mode == Mode::Filtered {
+            (2.5 * HALO * scale * (0.48 + 0.38) * growth.sqrt()).max(16.)
+        } else {
+            16.
+        };
         for _ in 0..7500 {
             let mut projected = |axis: f64, extent: f32| {
                 let focus = axis as f32;
@@ -41,7 +49,7 @@ pub fn stars(size: Size, seed: u64, at: f64, mode: Mode) -> Raster<3> {
                 u if u < 0.58 => [0.63, 0.78, 1.],
                 _ => [1., 0.94, 0.83],
             };
-            if x < -16. || y < -16. || x >= w + 16. || y >= h + 16. {
+            if x < -margin || y < -margin || x >= w + margin || y >= h + margin {
                 continue;
             }
             let light = (13. + 180. * mass) * fade * growth.sqrt();
@@ -51,7 +59,7 @@ pub fn stars(size: Size, seed: u64, at: f64, mode: Mode) -> Raster<3> {
                     &mut sky,
                     x,
                     y,
-                    radius * 3.1,
+                    radius * HALO,
                     color.map(|c| c * light * 0.085),
                 );
             }
@@ -277,6 +285,20 @@ mod tests {
         assert!((50.0..56.).contains(&mean), "average light {mean}");
         assert!(variation < 0.05, "relative light variation {variation}");
         assert!(drift < 0.04, "centroid error {drift} pixels");
+    }
+
+    #[test]
+    fn a_wide_halo_leaves_the_view_gradually() {
+        // At this time a bright seed 3 star crosses 16 samples beyond the
+        // right edge. Its halo still reaches row 222 in the last column.
+        let sky = Scene::new(3, SceneKind::Stars);
+        let red = |at| sky.filtered([1024, 1240], at).pixels[222 * 1024 + 1023][0];
+        let before = red(11.4315);
+        let after = red(11.4325);
+        assert!(
+            before >= 4 && before.abs_diff(after) <= 1,
+            "{before} -> {after}"
+        );
     }
 
     #[test]
