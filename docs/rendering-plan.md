@@ -80,14 +80,15 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 **Decision.** Use the full field for performance decisions. Keep detail 2 for quality and try 0 to reduce memory. Keep the texture level fixed while the camera moves.
 
-## 8. Keep the phone stream continuous · first phone comparison complete
+## 8. Keep the phone stream continuous · phone reference chosen
 
 1. Use Filtered at 30 Hz and 0.25 as the phone reference. [Smaller images](rex-profile.md#smaller-images-at-the-same-rate) at 0.1875 saved another 37.6% in a local PNG test with the same number of updates. The [third phone run](rex-profile.md#did-01875-help-the-phone) still had short stalls. Keep the local default.
 2. The [traffic diagnostic](rex-traffic.md#one-minute-on-an-iphone) measured 100.85 Mbit/s with shared RGB and 29.38 Mbit/s with the first PNG8 palette. The viewer reported smoother motion and coarser shading in bright galaxies. Hubble CPU rose from 17.98% to 37.24% of a core. Neither one-minute log window showed a repeat stream request in the separate host check.
 3. [Preparing a new size before the next tick](rex-profile.md#can-we-avoid-a-held-pose-on-resize) avoided a held pose in two simulated shared RGB height changes. In the first PNG8 phone run both late fresh frames spanned resizes. We extended early repaint to inline transfers and verified it in a simulated terminal. It cannot fix a stalled reader.
-4. [Revising the fixed palette](rex-traffic.md#keeping-color-in-bright-galaxies) cut RMS error 46% in highlights and 20% overall on the five views outside the fit. Their total upload size increased 0.13%. The new colors and inline resize behavior still need a phone viewing check.
+4. [Revising the fixed palette](rex-traffic.md#keeping-color-in-bright-galaxies) cut RMS error 46% in highlights and 20% overall on the five views outside the fit. Their total upload size increased 0.13%.
+5. The [iPhone follow-up](rex-profile.md#iphone-follow-up-with-png8) had a few small stutters in 106.7 seconds. Hubble placed 3,200 new images in 3,200 batches. Two intervals exceeded 50 ms and neither spanned a resize. The report could not associate the longest write with the longest gap. [Three new counters](rex-profile.md#reading-the-gap-timings) now measure work on the closing tick, its upload and the next interval.
 
-**Decision.** Keep PNG8 explicit and preserve the full-color default. For the next phone observation keep the seed, 30 Hz and 0.25 scale fixed. Look for lost pink and steps in the bright clouds near 23.5 and 34 seconds. Record any freezes, flashes or changes in sharpness separately from sender timing and helper traffic. A successful local upload cannot tell a controller when the phone fell behind.
+**Decision.** Keep the [phone option](rust-field.md#keep-both-choices-in-rex) at 30 Hz, 0.25 scale and PNG8. Preserve the full-color default. Avoid reducing the rate or the image quality again based on two sender gaps. If pauses recur, compare their timing with the next sender report. We still need viewer timestamps to tell which frames arrived late on screen.
 
 ## Next comparison
 

@@ -73,7 +73,9 @@ Use `format=png`, `format=png8`, `format=zlib` or `format=shm` to force a transf
 
 ### Viewing from a phone
 
-Start with `fps=30 scale=0.25` on a connection that struggles with the default. Add `format=png8` to save bandwidth. The [iPhone viewer](rex-traffic.md#one-minute-on-an-iphone) reported smoother motion with the first 256-color palette. Hubble used more CPU on the Mac. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more of the color in bright areas, though some bands remain. Leave the format on automatic for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. All three choices keep Filtered sampling and normal camera speed.
+Try `fps=30 scale=0.25 format=png8` on a phone that struggles with the default. The [first iPhone comparison](rex-traffic.md#one-minute-on-an-iphone) showed smoother motion and lower traffic at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain. The viewer reported a few small stutters in the [106.7-second follow-up](rex-profile.md#iphone-follow-up-with-png8).
+
+Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. All three choices keep Filtered sampling and normal camera speed.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 --stats

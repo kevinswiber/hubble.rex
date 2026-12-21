@@ -2,7 +2,7 @@
 
 **For the fixed pass on the Mac, keep Filtered, 0.375 scale, 60 Hz and `format=auto`.** Hubble sent the same 1,454 poses in each trial with the Mac app attached. We measured 17.8% less combined Hubble and Rex CPU with shared RGB than with inline PNG. Full-color PNG reduced the bytes reaching the app by 5.1% overall and 21.3% in the busiest second.
 
-**For the [full field on a phone](#one-minute-on-an-iphone) that stalls, try 30 Hz, 0.25 scale and `format=png8`.** The first indexed palette improved perceived motion and reduced traffic in one comparison. We then [revised the colors](#keeping-color-in-bright-galaxies) to recover more of the shading in bright galaxies. The new palette has offline measurements only.
+**For the [full field on a phone](#one-minute-on-an-iphone) that stalls, try 30 Hz, 0.25 scale and `format=png8`.** The first indexed palette improved perceived motion and reduced traffic in one comparison. We then [revised the colors](#keeping-color-in-bright-galaxies) to recover more of the shading in bright galaxies. The [106.7-second follow-up](rex-profile.md#iphone-follow-up-with-png8) had a few small stutters. That run measured only the sender.
 
 ## From the saver to the Mac app
 
@@ -84,7 +84,7 @@ The updated palette reduced overall error on each of the five views. Together th
 
 To reproduce the scores, subtract the original RGB value from the indexed result in each channel on a 0–255 scale. Take the square root of the mean squared error across channels and pixels. For `rms_change_error` subtract the errors of corresponding channels 1/30 s apart before taking the RMS. For highlights, include all three channels of each pixel with `R + G + B >= 576` in the original. We checked this subset after seeing the whole-frame results. There were 34,381 such pixels across the five views. Pool sums and counts before taking the square root, especially when the bright areas differ in size.
 
-These views share one seed and camera path. They cannot predict every galaxy, perceived smoothness or network throughput. The [iPhone numbers](#one-minute-on-an-iphone) belong to the first palette at `3839961`. Use that revision to regenerate the old comparison.
+These views share one seed and camera path. They cannot predict every galaxy, perceived smoothness or network throughput. The [iPhone traffic numbers](#one-minute-on-an-iphone) belong to the first palette at `3839961`. Use that revision to regenerate the old comparison.
 
 ```fish
 cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd fit_phone_palette -- --ignored

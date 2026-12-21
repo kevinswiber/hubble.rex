@@ -10,7 +10,7 @@ The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex ser
 
 **Start this phone at 30 Hz and 0.25 scale.** On 21 December 2026 the viewer reported frequent pauses, a flash and a catch-up at the default rate. Lowering both the rate and the scale left a few short stalls. We initially recommended keeping 60 Hz because Hubble reported just one gap over 25 ms. The viewing report and the Rex log changed that recommendation.
 
-In [two later one-minute observations](rex-traffic.md#one-minute-on-an-iphone), `format=png8` looked smoother and cut outbound traffic by 70.9% compared with automatic shared RGB. It also used more saver CPU and lost color in bright galaxies. We [updated the palette](rex-traffic.md#keeping-color-in-bright-galaxies) and extended [early repaint](#can-we-avoid-a-held-pose-on-resize) to inline images after those observations.
+In [two later one-minute observations](rex-traffic.md#one-minute-on-an-iphone), `format=png8` looked smoother and cut outbound traffic by 70.9% compared with automatic shared RGB. It also used more saver CPU and lost color in bright galaxies. After we [updated the palette](rex-traffic.md#keeping-color-in-bright-galaxies) and extended [early repaint](#can-we-avoid-a-held-pose-on-resize) to inline images, the [phone follow-up](#iphone-follow-up-with-png8) had a few small stutters.
 
 | [Rust field](rust-field.md), seed 3 | 60 Hz · 0.375 | 30 Hz · 0.25 |
 | --- | ---: | ---: |
@@ -154,6 +154,48 @@ $test --stats --seconds 1.45 --pane 53x53x23x45 --resize 53x49 $flight scale=0.1
 $test --stats --seconds 1.52 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25
 $test --check-trace --seconds 1.52 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25
 $test --stats --seconds 1.55 --pane 53x49x23x45 --resize 53x53 $flight scale=0.25 format=png8
+```
+
+### iPhone follow-up with PNG8
+
+**Keep 30 Hz, 0.25 scale and PNG8 as the phone reference.** The viewer reported a few small stutters and was otherwise happy with the flight. They did not report separately on shading in the bright galaxies. The command used the same worktree path after the palette and resize changes. This version of `--stats` identified the transfer format but did not identify the palette.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 --stats
+```
+
+Over 106.704 seconds Hubble flushed 3,200 batches at 29.99 Hz. **Every batch placed a new composite.** Both resizes fell in intervals between 25 and 50 ms. In the [first PNG8 phone observation](rex-traffic.md#one-minute-on-an-iphone), two placements reused the previous image and both gaps above 50 ms spanned resizes. The timing of the resizes was uncontrolled. We cannot attribute the difference to early repaint alone.
+
+- **Two of 3,199 intervals exceeded 50 ms** (0.063%). Neither included a resize. The longest went from 38.536 to 38.603 seconds after startup. Its 66.945 ms duration exceeded two frame periods. The endpoints were consecutive ticks with no expired slots, so the next update was already due when the flush finished.
+- **One tick after startup had no batch.** Subtract the single startup tick and 3,200 batches from 3,202 ticks. The empty tick was outside the longest interval. It could have occurred during dismissal. The report cannot locate it or match either interval to a visible stutter.
+- **The largest image write took 35.0 ms**, against a mean of 2.43 ms. The maximum could have fallen elsewhere. We added [timings for the closing tick, its upload and the next batch](rust-flight.md#read-the-exit-summary) after this run to distinguish those cases.
+- **Hubble used 39.58% of one core** on the host. The 351,740,213 bytes of inline Kitty uploads averaged 26.37 Mbit/s to the local terminal. This run had no Tailscale counter or iOS presentation timestamps. Keep the earlier network result with its own palette, duration and scene coverage.
+
+<details>
+<summary>Sender report from the 106.7-second phone run</summary>
+
+```text
+ticks=3202 batches=3200 uploads=3200 upload_bytes=351740213 edits=0 skies=3200 spirals=3200 shared_bytes=0
+paint_waits=1 paint_arrivals=1 rate_changes=0 skipped_ticks=0 paint_ms=34970.4 encode_ms=3524.8
+write_ms=7766.3 max_write_ms=35.0 elapsed_ms=106704.3 saver_cpu_pct=39.58 first_batch_tick=2 first_batch_ms=35.2
+sender_hz=29.99 sender_max_ms=66.945 sender_gt25=3166 target_fps=30 sender_late=2 gap_end_ms=38603.120
+gap_empty_ticks=0 gap_expired=0 gap_resizes=0 gap_shm_waits=0 expired_ticks=0 shm_waits=0
+fresh_hz=29.99 fresh_max_ms=66.945 fresh_gt25=3166 fresh_resize_gt25=2 fresh_late=2 fresh_resize_late=0
+fresh_gap_end_ms=38603.120 fresh_gap_resizes=0 pane_px=1219x2205 resizes=2 limit_reached=0 seed=3 format=png8
+```
+
+</details>
+
+### Reading the gap timings
+
+Two short tests with a simulated terminal checked that the new fields distinguish delay inside the transfer from time spent before the closing tick. Slowing the inline reader to about 9 Mbit/s produced an 80.179 ms interval. The closing tick took 80.163 ms including 80.132 ms in the transfer. The next interval was 52.095 ms. Delaying release of a shared image produced a 133.381 ms interval, yet the closing tick took just 0.161 ms including a 0.143 ms transfer. The interval included three empty ticks and two waits for release. The next interval was 33.395 ms.
+
+These deliberately different stalls check the counters. Neither reproduces the phone's delivery path. For another run, check the relationships between the timings. The exact durations depend on the scheduler and reader.
+
+```fish
+set test python3 tests/terminal.py --rust --stats --seconds 1.52 --check-motion
+$test --read-mbps 9 --resume-after 0.92 --pane 53x49x23x45 scene=field seed=3 fps=30 scale=0.25 format=png8
+$test --shm-reader delay --pane 108x32x9x16 scene=pass mode=filtered fps=30 format=shm
 ```
 
 ## A remote iPad and a local viewer
