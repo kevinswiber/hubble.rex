@@ -1,6 +1,6 @@
 # hubble.rex
 
-An endless zoom through a deep field of galaxies, after the Hubble Space Telescope's pictures of one. It is drawn in your terminal in real pixels, 60 times a second. Every big galaxy is painted when it comes, so no two are the same, and the view goes right through them.
+An endless zoom through a deep field of galaxies, after the Hubble Space Telescope's pictures of one. It is drawn in your terminal in real pixels, at up to 60 frames a second. Every big galaxy is painted when it comes, so no two are the same, and the view goes right through them.
 
 https://github.com/user-attachments/assets/d5ec4b44-ccb5-47f8-8c08-d1fa2e3316df
 
@@ -35,7 +35,7 @@ Tested on 2026-12-20:
 | macOS on Apple silicon | 2.1, from Homebrew | Server 1.1.0-snapshot.3518 |
 | Windows 11 on ARM64 | 2.1, from Scoop | Server 1.1.0-snapshot.3539, Rex for Windows 0.1.1-snapshot.897 |
 
-It held 60 frames a second on both at full detail. Linux, and other terminals with the protocol such as Kitty and Ghostty, should work and haven't been tried.
+The original LuaJIT version held about 60 frames a second on both at full detail. The [new measurements](docs/rendering.md) cover macOS only. Linux, and other terminals with the protocol such as Kitty and Ghostty, should work and haven't been tried.
 
 ## Installing LuaJIT
 
@@ -68,9 +68,23 @@ A key or a click ends it. [Settings](#settings) follow the command as `name=valu
 luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 ```
 
+### Over a slower connection
+
+Try smaller images and pace their replacements. The flight keeps its usual speed.
+
+```fish
+luajit hubble-hd.lua fps=24 scale=0.5 detail=0 mbps=8
+```
+
+The same settings work in `hubble.setup({ settings = { fps = 24, scale = 0.5, detail = 0, mbps = 8 } })`. They affect every viewer of the pane. Smaller sheets are softer. If a replacement has to wait, the old sheet keeps zooming and the next change can be more visible. Leave out `mbps` if smooth fades matter more.
+
+Lowering `fps` alone mostly saves small commands that move images. [What the measurements show](docs/rendering.md) explains why, how the budget works and when the optional Rust encoder helps.
+
 ## As a Rex screensaver
 
 Install it on the machine you sit at, which is where screensaver.rex runs.
+
+A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs its script and LuaJIT at the configured paths there.
 
 On Windows, read `%APPDATA%\rex` wherever this page says `~/.config/rex`.
 
@@ -161,10 +175,14 @@ Left to itself, the module looks for LuaJIT in every directory on the Rex server
 
 ## Settings
 
-These are `hubble-hd`'s. All but `only` take a number.
+These are `hubble-hd`'s. All but `only` and `encoder` take a number.
 
 | Setting | Default | Description |
 | --- | --- | --- |
+| `fps` | `60` | Target frames per second, rounded down and limited to 1 through 60. |
+| `scale` | `1` | Fraction of each sheet's width and height to draw, limited to 0.25 through 1. At 0.5 the sheet has a quarter as many pixels. |
+| `mbps` | `0` | Pace replacement images in decimal megabits per second. Zero or less turns pacing off. Positive values below 1 use 1. The first field, stars and placement commands are outside this budget. A whole image can go at once. |
+| `encoder` | `""` | Absolute path of a trusted [Rust encoder built for LuaJIT](rust/README.md#use-the-optional-luajit-bridge). Empty uses the built-in packer. |
 | `speed` | `1` | How fast the view moves in. `2` is twice as fast. |
 | `space` | `1` | How long the wait is between one lot of big galaxies and the next. `2` is twice as long. |
 | `group` | `3` | How many big galaxies come together, at the most. |
@@ -199,11 +217,11 @@ The `hubble` saver has no settings. The numbers at the top of [savers/hubble.lua
 
 ## How it draws
 
-There are three sheets of galaxies, one behind another, and the nearer ones grow faster. A sheet is an image that the terminal keeps. Every frame only says which part of each sheet to show, a little less each time, which is the zoom. That takes a few bytes, so 60 frames a second is easy on the terminal. Before a sheet starts to look soft, a sharp one painted for where the zoom has got to takes its place.
+There are three sheets of galaxies, one behind another, and the nearer ones grow faster. A sheet is an image that the terminal keeps. Between uploads the saver tells the terminal which part of each sheet to show, a little less each time, which is the zoom. A crop that hasn't moved a whole pixel can be left alone. Before a sheet starts to look soft, a sharp one painted for where the zoom has got to takes its place.
 
 Three more sheets in front are for going through a big galaxy. The galaxy moves on to one of them when it is near, and that one speeds up, as anything does that you are about to pass. The other two have the galaxy's glowing gas and its stars, which go by faster still.
 
-The painting is the slow part. It runs a little at a time between frames, which is why this needs LuaJIT. Rex's own Lua is many times too slow for it.
+Painting a new galaxy takes time. It runs a little at a time between frames, which is why this needs LuaJIT. Rex's own Lua is many times too slow for it.
 
 ## Development
 
@@ -213,6 +231,7 @@ stylua --check . && luacheck .
 ```
 
 - `tests/module_spec.lua` tests the module under LuaJIT, Lua, and Rex's own Lua.
+- `tests/render_spec.lua` checks scaling, empty layers and buffer sizes without starting a terminal.
 - `tests/terminal.py` runs `hubble-hd.lua` in a pty that plays the terminal. It checks every graphics command the saver sends, that it ends on a key, and that it leaves the terminal as it found it. It needs macOS or Linux. With `--stats` it also says what the saver cost, which is how the numbers in [What `hubble-hd` costs](docs/performance.md) were made.
 
 | Path | What's there |
@@ -221,6 +240,8 @@ stylua --check . && luacheck .
 | `savers/hubble.lua` | The saver in characters, for screensaver.rex |
 | `lua/hubble/init.lua` | The module that tells screensaver.rex about both |
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
+| `rust/` | Optional Kitty graphics library, LuaJIT bridge and standalone Dusk example |
+| `docs/rendering.md` | [Performance comparisons and notes on Rex and Zellij](docs/rendering.md) |
 | `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |
 
 ## License

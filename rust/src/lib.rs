@@ -1,0 +1,127 @@
+//! Upload a raster once, then animate by moving a crop over it. The caller owns
+//! the terminal, chooses nonzero image IDs and serializes access to its writer.
+//! Direct transfers work without a shared filesystem or a Rex-specific API.
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use libdeflater::{CompressionLvl, Compressor};
+use std::io::{self, Write};
+
+#[cfg(feature = "luajit")]
+mod luajit;
+
+/// Reuse across images to keep the compression workspace warm.
+pub struct Encoder {
+    compressor: Compressor,
+    scratch: Vec<u8>,
+}
+
+/// A transmitted image. Drop does no I/O. Call [Image::delete] when done.
+#[derive(Debug)]
+pub struct Image {
+    id: u32,
+    width: u32,
+    height: u32,
+}
+
+fn invalid() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "invalid Kitty image or placement",
+    )
+}
+
+impl Default for Encoder {
+    fn default() -> Self {
+        Self {
+            // Level zero stores the input uncompressed.
+            compressor: Compressor::new(CompressionLvl::new(1).unwrap()),
+            scratch: Vec::new(),
+        }
+    }
+}
+
+impl Encoder {
+    /// Send tightly packed, row-major RGB or RGBA. The byte count determines
+    /// the format. Use a buffered writer or a Vec and flush before displaying.
+    pub fn upload(
+        &mut self,
+        out: &mut impl Write,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> io::Result<Image> {
+        let area = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(invalid)?;
+        if id == 0 || area == 0 || !pixels.len().is_multiple_of(area) {
+            return Err(invalid());
+        }
+        let bits = match pixels.len() / area {
+            3 => 24,
+            4 => 32,
+            _ => return Err(invalid()),
+        };
+        let bound = self.compressor.zlib_compress_bound(pixels.len());
+        if self.scratch.len() < bound {
+            self.scratch.resize(bound, 0);
+        }
+        let size = self
+            .compressor
+            .zlib_compress(pixels, &mut self.scratch)
+            .map_err(|_| io::Error::other("zlib compression failed"))?;
+
+        // 3072 raw bytes give 4096 base64 characters, the limit per command.
+        let mut chunk = [0; 4096];
+        let mut pieces = self.scratch[..size].chunks(3072).peekable();
+        write!(
+            out,
+            "\x1b_Ga=t,t=d,f={bits},o=z,s={width},v={height},i={id},"
+        )?;
+        while let Some(piece) = pieces.next() {
+            let more = pieces.peek().is_some();
+            let n = STANDARD.encode_slice(piece, &mut chunk).unwrap();
+            write!(out, "q=2,m={};", u8::from(more))?;
+            out.write_all(&chunk[..n])?;
+            out.write_all(b"\x1b\\")?;
+            if more {
+                out.write_all(b"\x1b_G")?;
+            }
+        }
+        Ok(Image { id, width, height })
+    }
+}
+
+impl Image {
+    /// Put a pixel crop at the cursor, stretched to a rectangle of cells.
+    /// Reuse a placement ID to replace it in place without moving the cursor.
+    pub fn place(
+        &self,
+        out: &mut impl Write,
+        placement: u32,
+        [x, y, w, h]: [u32; 4],
+        [cols, rows]: [u16; 2],
+        z: i32,
+    ) -> io::Result<()> {
+        if placement == 0
+            || cols == 0
+            || rows == 0
+            || w == 0
+            || h == 0
+            || w > self.width.saturating_sub(x)
+            || h > self.height.saturating_sub(y)
+        {
+            return Err(invalid());
+        }
+        write!(
+            out,
+            "\x1b_Ga=p,i={},p={placement},x={x},y={y},w={w},h={h},c={cols},r={rows},C=1,z={z},q=2\x1b\\",
+            self.id
+        )
+    }
+
+    /// Release this image and its placements, leaving unrelated images alone.
+    pub fn delete(self, out: &mut impl Write) -> io::Result<()> {
+        write!(out, "\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.id)
+    }
+}

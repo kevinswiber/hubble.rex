@@ -20,7 +20,10 @@ have() {
   return 1
 }
 
-have luajit && { luajit tests/module_spec.lua || failed=1; }
+if have luajit; then
+  luajit tests/module_spec.lua || failed=1
+  luajit tests/render_spec.lua || failed=1
+fi
 have lua && { lua tests/module_spec.lua || failed=1; }
 if have rex; then
   # `rex config check` prints a report of the config after the file's own output. Show it only
@@ -34,6 +37,8 @@ if have rex; then
 fi
 if have luajit && have python3; then
   python3 tests/terminal.py || failed=1
+  python3 tests/terminal.py --seconds 4 --check-motion --pane 100x25x8x18 --resize 200x50 \
+    seed=3 fps=20 scale=0.5 mbps=2 detail=0 || failed=1
   python3 tests/terminal.py --no-graphics || failed=1
 fi
 

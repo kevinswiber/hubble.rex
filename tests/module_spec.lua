@@ -85,8 +85,14 @@ test("adds to the savers it is given", function()
 end)
 
 test("passes settings on in order, as the script takes them", function()
-  hubble.setup({ luajit = "luajit", settings = { speed = 2, only = { "pair", "ring" }, gas = "0.5", novae = 0 } })
-  eq(table.concat(hubble.savers()["hubble-hd"].command, " ", 3), "gas=0.5 novae=0 only=pair,ring speed=2")
+  hubble.setup({
+    luajit = "luajit",
+    settings = { speed = 2, fps = 24, mbps = 8, scale = 0.5, only = { "pair", "ring" }, gas = "0.5", novae = 0 },
+  })
+  eq(
+    table.concat(hubble.savers()["hubble-hd"].command, " ", 3),
+    "fps=24 gas=0.5 mbps=8 novae=0 only=pair,ring scale=0.5 speed=2"
+  )
   hubble.setup({ luajit = "luajit", settings = { only = "spiral, edge" } })
   eq(table.concat(hubble.savers()["hubble-hd"].command, " ", 3), "only=spiral,edge")
 end)
@@ -110,6 +116,14 @@ test("says what is wrong with an option or a setting", function()
   raises(function()
     hubble.setup({ settings = { only = 3 } })
   end, "the only setting takes kinds of galaxy")
+  for _, bad in ipairs({ "nan", 0 / 0, math.huge, -math.huge }) do
+    raises(function()
+      hubble.setup({ settings = { fps = bad } })
+    end, "the fps setting takes a number")
+  end
+  raises(function()
+    hubble.setup({ settings = { encoder = "./relative" } })
+  end, "encoder needs the absolute path")
   raises(function()
     hubble.setup({ luajit = true })
   end, "`luajit` is the path of a LuaJIT")
@@ -143,13 +157,13 @@ if jit then
     for kind in source:gmatch('\n  { name = "(%a+)", odds = ') do
       kinds[#kinds + 1] = kind
     end
-    eq(#settings, 22)
+    eq(#settings, 26)
     eq(#kinds, 18)
     -- Every one of them at once, which the module checks and the script then takes.
     local wanted = {}
     for _, each in ipairs(settings) do
       local name, value = each:match("^(.-)=(.*)$")
-      wanted[name] = name == "only" and kinds or tonumber(value)
+      wanted[name] = name == "only" and kinds or name == "encoder" and "" or tonumber(value)
     end
     hubble.setup({ luajit = "luajit", settings = wanted })
     local command = hubble.savers()["hubble-hd"].command

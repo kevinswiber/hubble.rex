@@ -1,0 +1,96 @@
+# What to change on a slow connection
+
+Start with `fps=24 scale=0.5 detail=0`. Add `mbps=8` to spend less bandwidth on replacement images. Use the normal settings for the sharpest picture. Neither choice requires a Rust build.
+
+## Why a frame limit isn't enough
+
+Moving six sheets usually takes a few hundred bytes. Replacing just one took up to 4.18 MB in the measurements below. At 16 megabits per second, that much data would take over two seconds to transfer without further compression. Reducing frame rate does little about that cost.
+
+- **Movement.** `fps` sets the target for changing the visible rectangles. The clock keeps going during stalls. Missed ticks are skipped, and a crop or star that rounds to the same placement is left alone. New images and resizes invalidate the remembered placement. Input gets a chance between slices of drawing even at 1 fps.
+- **Pixels.** `scale` multiplies both dimensions after Hubble chooses the size of a sheet. The simulation keeps its original coordinates. The terminal stretches the smaller crop. `detail` also changes the size of the pictures painted for big galaxies. The two settings work together. The foreground stars keep their own resolution.
+- **Replacements.** With `mbps` set, Hubble sends at most one complete replacement per frame, choosing the earliest due unsent sheet. At 8 Mbps the saver waits at least 80 ms between starting an 80,000-byte image and starting the next one. Time spent writing counts. There is no saved credit after an idle stretch. Even overdue replacements wait. The old images stay visible and keep moving. When a galaxy changes sheets, the writer must finish both replacements before placing either.
+
+The budget counts encoded upload bytes including the escape sequences. It excludes the initial field, the star atlas and placement commands. Allow one entire replacement beyond the time budget. Changing the aspect ratio by more than 4% starts a fresh field. A single write can still stall the whole loop, including input. If a big jump between images is distracting, lower `scale` or raise `mbps`. For a very slow link, use the character saver.
+
+## Measurements
+
+Local diagnostics on 20 December 2026, Apple M4 Max, macOS 27.2.1, LuaJIT 2.1.1795877850. Each row is a separate 60-second run at 2560×1440 with `seed=3`. The original is [135144e](https://github.com/kevinswiber/hubble.rex/commit/135144e58d07d95daf7df3ed082b97ae9bd9e766) with the same test reader. The [earlier baseline](performance.md) has three more original runs. CPU is a share of one core across the saver process, including any worker. Memory is peak RSS in MiB. MB/s counts **all bytes read from the pseudo-terminal**. FPS counts synchronized output batches, including ticks that leave placements unchanged.
+
+| Settings | FPS | Placements | Images | MB/s | Largest replacement | CPU | MiB | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 59.7 | 30,216 | 1,392 | 7.93 | 4.17 MB | 67% | 317 | 36 ms |
+| New defaults | 59.2 | 20,834 | 1,415 | 8.06 | 4.17 MB | 90% | 285 | 51 ms |
+| New defaults, repeat | 59.5 | 21,340 | 1,302 | 7.69 | 3.86 MB | 61% | 377 | 49 ms |
+| Only `fps=24` | 24.0 | 10,415 | 1,301 | 7.57 | 4.18 MB | 70% | 307 | 71 ms |
+| 24 fps, half scale, detail 0 | 24.0 | 9,654 | 1,177 | 1.73 | 0.67 MB | 34% | 182 | 59 ms |
+| Same with `mbps=8` | 24.0 | 9,800 | 581 | 0.74 | 0.62 MB | 41% | 182 | 46 ms |
+| Rust encoder, full size | 59.2 | 21,678 | 1,341 | 6.78 | 3.67 MB | 60% | 346 | 177 ms |
+| Rust encoder, repeat | 59.6 | 21,487 | 1,332 | 6.59 | 3.29 MB | 58% | 339 | 64 ms |
+
+The first default run sent 31% fewer placements than the original but consumed more CPU. I repeated the Rust and default runs in reverse order. The default CPU figure dropped from 90% to 61%, while the Rust runs used 60% and 58%. The longest gap with Rust was 177 ms once and 64 ms on repeat. These runs support keeping the encoder optional. They do not establish a default CPU improvement or consistently smoother animation.
+
+Reducing FPS alone still left nearly all the upload traffic. Half scale and lower detail together saved much more. With pacing too, the saver wrote 44 MB in a minute instead of 475 MB, about 91% less. For that comparison the loss of sharpness and fewer fade steps are intentional. Pacing trades freshness for traffic and can leave more time for painting. It is a poor way to set a CPU limit.
+
+Even with the same seed, a real-time run can consume random numbers in a different order as background painting and drawing interleave. A separate fixed-step check sampled nonempty near and pass sheets every 150 ms of simulated time from 0 through 18 seconds after painting the initial pictures. Both Lua versions produced 173 images totaling 116,925,779 encoded bytes and the same running pixel CRC32 (`b7124639`). Drawing and packing took 4.78 and 4.01 CPU seconds respectively, while painting took 7.78 and 9.58 seconds. The picture painters themselves did not change. This small check cannot explain the full real-time CPU difference.
+
+### A slow reader
+
+Two separate 20-second trials used `--read-mbps 16`. This delays reads from the pseudo-terminal, so a large write can block. There was no Rex client, SSH, congestion control or network in this test.
+
+| Settings | Output FPS | MB/s | Largest replacement | Longest gap |
+| --- | ---: | ---: | ---: | ---: |
+| New defaults | 26.5 | 1.50 | 2.66 MB | 1,336 ms |
+| 24 fps, half scale, detail 0, 8 Mbps | 21.1 | 0.66 | 0.41 MB | 207 ms |
+
+The second run had a lower frame rate but much shorter stalls. Sending a 0.41 MB image at 16 Mbps alone takes about 205 ms. A strict bound on latency would need a bound on individual image size, a faster consumer, or a different transport. An average byte budget cannot provide that guarantee.
+
+## Where Rust helps
+
+[The Rust crate](../rust/) contains the producer side of Kitty graphics. It uploads packed RGB or RGBA in chunks, places a crop and deletes an image. Dusk uses it directly. The optional LuaJIT bridge takes over compression, base64 and chunk framing for Hubble. The flight, painters, scheduling and terminal stay in LuaJIT. Hubble has a single writer, with one encoding job at a time. No unbounded queue of old frames accumulates.
+
+[The same-input comparison](../tests/encode.lua) timed the two packers on the same 53 near and pass rasters in one process, alternating which went first. It includes crossing the LuaJIT boundary, waiting for the worker and copying the result back. It excludes painting, terminal writes and display.
+
+| Encoder | Time to pack | Encoded bytes |
+| --- | ---: | ---: |
+| LuaJIT and system zlib, level 1 | 858 ms | 36.09 MB |
+| Rust and libdeflate, level 1 | 449 ms | 31.66 MB |
+
+The Rust encoder took about 48% less time and produced 12% fewer bytes in this test. An earlier development build took 1,067 and 562 ms respectively with the same encoded sizes. This comparison changes the compression library as well as the language. Translating the painters could give quite different results. The bridge also needs extra buffers, a C compiler at build time and a native binary for each platform. Keep it optional. For another Rust experiment, compare a single painter on a fixed set of galaxies with the same pixel inputs and a check on visual fidelity before porting all 17.
+
+## How Rex and Zellij fit
+
+Hubble is a producer. [Zellij #5428](https://github.com/zellij-org/zellij/pull/5428) taught the multiplexer to receive Kitty images and send them on. Its [original placement cache](https://github.com/zellij-org/zellij/blob/0e6e4404027a187f1399a43bf91bdbd13d9636e1/zellij-server/src/output/mod.rs#L544-L615) skips unchanged geometry for the same image. Hubble now does that at the source. [Outbound zlib](https://github.com/zellij-org/zellij/pull/5608) came later in Zellij. Hubble already used it.
+
+A small crop command can turn into a big transfer farther along. Zellij at `ffc52e2` [builds a scaled variant for a source rectangle](https://github.com/zellij-org/zellij/blob/ffc52e2e4ddb7896b264f5b4b91566d6d7e6fbd9/zellij-server/src/panes/kitty_graphics/grid_state.rs#L307-L389) and [caches transmissions by variant](https://github.com/zellij-org/zellij/blob/ffc52e2e4ddb7896b264f5b4b91566d6d7e6fbd9/zellij-server/src/output/mod.rs#L1295-L1359). Changing a crop can therefore require a new raster on that path. Zellij also [coalesces redraw requests](https://github.com/zellij-org/zellij/blob/ffc52e2e4ddb7896b264f5b4b91566d6d7e6fbd9/zellij-server/src/background_jobs.rs#L189-L239) and [paces structured client frames](https://github.com/zellij-org/zellij/blob/ffc52e2e4ddb7896b264f5b4b91566d6d7e6fbd9/zellij-server/src/screen.rs#L3735-L3862). None of that establishes what Rex sends.
+
+[Rex for Windows preview.53](https://www.superlogical.com/rex/changelog#windows-0.1.1-preview.53) added a client Max FPS setting under Settings → Interface → Rendering. A client drawing less often can still receive a busy stream. Rex also documents [compression over SSH](https://www.superlogical.com/rex/changelog#mac-0.1.0-preview.35). I found no documented way for this terminal program to read a viewer's actual presentation rate. Kitty's [image and placement responses](https://sw.kovidgoyal.net/kitty/graphics-protocol/#suppressing-responses-from-the-terminal) do not give it a display clock, and Hubble suppresses responses with `q=2`. The controls here apply to the whole pane. Actual network bytes, terminal decode cost and visible FPS need measurements with a connected client.
+
+The existing [command interface](https://github.com/kevinswiber/screensaver.rex#any-terminal-program) is enough for Rust. On a temporary local Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45` and its watcher off, Hubble with the Rust library and Dusk each opened a floating pane, entered the alternate screen, exited on a key and returned focus. This checked manual launch and dismissal. No app was attached. Remote idle selection [prefers Lua savers](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts) because a command needs to exist where it runs.
+
+## Repeat the measurements
+
+On macOS, [build the library](../rust/README.md#use-the-optional-luajit-bridge), then run these commands from the repository root.
+
+```fish
+set encoder "$PWD/rust/target/release/librex_saver.dylib"
+set bench --pane 320x80x8x18 --stats --check-motion
+set small fps=24 scale=0.5 detail=0
+python3 tests/terminal.py $bench --seconds 60 seed=3
+python3 tests/terminal.py $bench --seconds 60 seed=3 fps=24
+python3 tests/terminal.py $bench --seconds 60 seed=3 $small
+python3 tests/terminal.py $bench --seconds 60 seed=3 $small mbps=8
+python3 tests/terminal.py $bench --seconds 60 seed=3 encoder="$encoder"
+python3 tests/terminal.py $bench --seconds 20 --read-mbps 16 seed=3
+python3 tests/terminal.py $bench --seconds 20 --read-mbps 16 seed=3 $small mbps=8
+luajit tests/encode.lua "$encoder"
+```
+
+For the original, copy the current reader alongside the old script in a temporary directory. The harness keeps the terminal stream in memory for the protocol checks, so run one at a time.
+
+```fish
+set original (mktemp -d)
+mkdir "$original/tests"
+git show 135144e:hubble-hd.lua > "$original/hubble-hd.lua"
+cp tests/terminal.py "$original/tests/"
+python3 "$original/tests/terminal.py" $bench --seconds 60 seed=3
+```

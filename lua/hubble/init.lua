@@ -161,10 +161,22 @@ local function setting(can, name, value)
     error(("hubble: %s is not a setting. The settings are %s."):format(tostring(name), listed(can.settings)), 0)
   end
   if kind == "number" then
-    if not tonumber(value) then
+    local n = tonumber(value)
+    if not n or n ~= n or math.abs(n) == math.huge then
       error(("hubble: the %s setting takes a number, not %s"):format(name, tostring(value)), 0)
     end
-    return tostring(tonumber(value))
+    return tostring(n)
+  end
+  if name == "encoder" then
+    if value == "" then
+      return value
+    end
+    local absolute = type(value) == "string"
+      and (WINDOWS and value:match("^%a:[\\/]") or not WINDOWS and value:sub(1, 1) == "/")
+    if not absolute or value:find("%z") or not readable(value) then
+      error("hubble: encoder needs the absolute path of a readable library", 0)
+    end
+    return value
   end
   -- `only`, which is kinds of galaxy: a list of them, or text with commas between.
   local wanted = {}

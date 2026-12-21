@@ -1,0 +1,77 @@
+# rex-saver
+
+A small Rust library for sending retained images to a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). The example is a standalone saver for Rex. The same encoder can run behind [Hubble HD](../README.md).
+
+## Try Dusk
+
+With Rust, Cargo and a C compiler installed, run Dusk from this repository’s root in a pane that supports Kitty graphics.
+
+```fish
+cargo run --locked --release --manifest-path rust/Cargo.toml --example dusk
+```
+
+Press a key or click to quit after the first half second. Dusk assumes graphics support. It uploads a landscape once and pans over it at 24 fps. Only the crop changes. Compare this with Hubble, where the galaxies also turn, brighten and fade, so it needs fresh pixels.
+
+For [screensaver.rex](https://github.com/kevinswiber/screensaver.rex#any-terminal-program), add a command to the existing saver table on the host that runs it. Use the absolute path of the built example on that host.
+
+```lua
+opts.savers.dusk = {
+  title = "Dusk",
+  command = { "/path/to/hubble.rex/rust/target/release/examples/dusk" },
+}
+```
+
+Dusk uses Crossterm for the alternate screen, raw input, resize and mouse events. That dependency is just for the example. A command saver owns its terminal and handles its own keys. The plugin's watcher can also close its pane.
+
+## Use it from another Rust saver
+
+This crate is local and unpublished. If the two checkouts are siblings, use this path dependency.
+
+```toml
+[dependencies]
+rex-saver = { path = "../hubble.rex/rust" }
+```
+
+```rust
+use rex_saver::Encoder;
+use std::io::{self, Write};
+
+fn draw(out: &mut impl Write, rgb: &[u8]) -> io::Result<()> {
+    let mut encoder = Encoder::default();
+    let image = encoder.upload(out, 42, 640, 360, rgb)?;
+    // Display a crop at the cursor. Later frames can reuse placement 1.
+    image.place(out, 1, [40, 20, 560, 320], [80, 24], 1)?;
+    out.flush()?;
+    // In a saver, keep the image until it leaves the scene.
+    image.delete(out)?;
+    out.flush()
+}
+```
+
+Pass packed RGB or RGBA rows without padding. One writer must finish the whole upload before another graphics command. Choose unique nonzero image IDs and reuse a placement ID to move a crop. `delete` frees the named image and its placements. A write error can leave a partial transfer. The caller handles terminal capability checks, input, cleanup, time and backpressure.
+
+## Use the optional LuaJIT bridge
+
+On macOS, build and try the library from the repository root.
+
+```fish
+cargo build --locked --release --manifest-path rust/Cargo.toml --features luajit
+set encoder "$PWD/rust/target/release/librex_saver.dylib"
+luajit hubble-hd.lua encoder="$encoder"
+```
+
+The same absolute path goes in `settings.encoder` in Hubble's Lua module. Only load a library you built or trust. With this setting absent, Hubble uses its usual LuaJIT packer. A bad path or incompatible library raises an error. There is no automatic library search. The expected Linux and Windows filenames are `librex_saver.so` and `rex_saver.dll`. Those builds have not been tested here.
+
+The bridge copies a single raster into a reusable buffer. One worker runs the same Rust encoder as Dusk. Lua can wait up to its next drawing deadline, move the visible sheets and check input while the worker is busy. It copies the completed command into the waiting sheet's buffer before the worker can reuse it. The worker never calls Lua or writes to the terminal. Shutdown joins it even if a frame was in progress.
+
+## Check it
+
+```fish
+cargo test --locked --manifest-path rust/Cargo.toml --all-features
+cargo clippy --locked --manifest-path rust/Cargo.toml --all-targets --all-features -- -D warnings
+cargo fmt --manifest-path rust/Cargo.toml --check
+luajit tests/encode.lua "$encoder"
+python3 tests/terminal.py --check-motion --stats seed=3 encoder="$encoder"
+```
+
+The last two commands use the built library above. See [the measurements](../docs/rendering.md) for the difference between encoding the same images and running a live animation.
