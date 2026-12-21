@@ -6,6 +6,8 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
+**On a phone that stalls**, keep the field and try `fps=30 scale=0.25 format=png8`. The [first phone comparison](rex-traffic.md#one-minute-on-an-iphone) favored this option for motion and traffic. The [new palette](rex-traffic.md#keeping-color-in-bright-galaxies) improved bright areas offline. Keep automatic transfer for full color and lower saver CPU on this Mac.
+
 ## 1. Establish the visual reference · complete
 
 Use **Filtered, PNG, scale 0.375, 60 Hz** as the local quality target. Keep the 24-second seed 3 flight, normal speed, a 2560 × 1440 pane and the same camera path for comparisons. Follow a star during the slow zoom, watch for jumps at sky replacement and check the rotating dust lanes at closest approach. Include a slower camera when testing motion.
@@ -78,11 +80,14 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 **Decision.** Use the full field for performance decisions. Keep detail 2 for quality and try 0 to reduce memory. Keep the texture level fixed while the camera moves.
 
-## 8. Keep the phone stream continuous
+## 8. Keep the phone stream continuous · first phone comparison complete
 
 1. Use Filtered at 30 Hz and 0.25 as the phone reference. [Smaller images](rex-profile.md#smaller-images-at-the-same-rate) at 0.1875 saved another 37.6% in a local PNG test with the same number of updates. The [third phone run](rex-profile.md#did-01875-help-the-phone) still had short stalls. Keep the local default.
-2. [Preparing a new size before the next tick](rex-profile.md#can-we-avoid-a-held-pose-on-resize) avoided a held pose in both simulated height changes at 30 Hz. The delayed reader still produced a separate gap. Check the new behavior with an actual phone when a resize occurs.
-3. Use `--observe` in the [traffic diagnostic](rex-traffic.md#measure-a-remote-flight) to check for repeat stream requests and changing throughput. Collect the viewer's report separately. Hubble's local completion clock cannot trigger a reliable remote quality change on its own.
+2. The [traffic diagnostic](rex-traffic.md#one-minute-on-an-iphone) measured 100.85 Mbit/s with shared RGB and 29.38 Mbit/s with the first PNG8 palette. The viewer reported smoother motion and coarser shading in bright galaxies. Hubble CPU rose from 17.98% to 37.24% of a core. Neither one-minute log window showed a repeat stream request in the separate host check.
+3. [Preparing a new size before the next tick](rex-profile.md#can-we-avoid-a-held-pose-on-resize) avoided a held pose in two simulated shared RGB height changes. In the first PNG8 phone run both late fresh frames spanned resizes. We extended early repaint to inline transfers and verified it in a simulated terminal. It cannot fix a stalled reader.
+4. [Revising the fixed palette](rex-traffic.md#keeping-color-in-bright-galaxies) cut RMS error 46% in highlights and 20% overall on the five views outside the fit. Their total upload size increased 0.13%. The new colors and inline resize behavior still need a phone viewing check.
+
+**Decision.** Keep PNG8 explicit and preserve the full-color default. For the next phone observation keep the seed, 30 Hz and 0.25 scale fixed. Look for lost pink and steps in the bright clouds near 23.5 and 34 seconds. Record any freezes, flashes or changes in sharpness separately from sender timing and helper traffic. A successful local upload cannot tell a controller when the phone fell behind.
 
 ## Next comparison
 
