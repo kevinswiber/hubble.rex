@@ -56,7 +56,7 @@ pub struct Painter {
     scene: Scene,
     config: Config,
     encoder: Encoder,
-    palette: Option<Box<Palette>>,
+    palette: Option<Palette>,
     band_limit: Option<usize>,
 }
 
@@ -66,7 +66,7 @@ impl Painter {
             scene: Scene::new(config.seed, config.scene),
             config,
             encoder: Encoder::default(),
-            palette: (config.format == Format::Png8).then(|| Box::new(Palette::new())),
+            palette: (config.format == Format::Png8).then(Palette::new),
             band_limit,
         }
     }
@@ -111,7 +111,7 @@ impl Painter {
                     size[0],
                     size[1],
                     indices,
-                    &palette.colors,
+                    Palette::COLORS,
                 )?;
                 ends.push_back(bytes.len());
                 return Ok((image, paint, cpu));

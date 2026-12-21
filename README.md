@@ -81,6 +81,12 @@ luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 
 ### Over a slower connection
 
+For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), try `fps=30 scale=0.25`. Add `format=png8` to trade some color precision and host CPU for lower traffic. Omit it for full color.
+
+```fish
+./rust/target/release/hubble-hd scene=field fps=30 scale=0.25 format=png8
+```
+
 For the LuaJIT script, try `scale=0.5` first. It keeps the usual 60 fps target and the same zoom steps. The image is softer. To limit traffic further, pace the replacement images and lower the frame rate.
 
 ```fish

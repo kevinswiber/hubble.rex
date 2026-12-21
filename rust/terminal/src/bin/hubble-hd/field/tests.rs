@@ -18,30 +18,11 @@ fn change(a: &Raster<3>, b: &Raster<3>) -> u64 {
         .sum()
 }
 
-/// Compare the same pixels in both encodings. Also compare the change
-/// across a 30 Hz step so a small still error cannot conceal a flicker.
-#[test]
-#[ignore = "manual fixed-pose comparison of inline colors and bytes"]
-fn compare_phone_palette() {
-    use crate::{
-        camera::{grid, samples},
-        palette::Palette,
-    };
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use kitty_graphics::Encoder;
-    use std::{env, fs::File, io::Write, path::PathBuf};
-
+fn phone_samples() -> impl Iterator<Item = (u32, Raster<3>, Raster<3>)> {
+    use crate::camera::{grid, samples};
     let size = samples(grid([1219, 2205], 1.), 0.25);
-    let [w, h] = size;
-    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
     let mut field = Field::new(3, FieldOptions::default());
-    let mut palette = Palette::new();
-    let mut encoder = Encoder::default();
-    let mut full = Vec::new();
-    let mut indexed = Vec::new();
-    let n = f64::from(w * h * 3);
-    println!("\ncamera_s,png_bytes,png8_bytes,rms_channel,abs_gt_8_pct,rms_change_error");
-    for quarter in 0..240 {
+    (0..240).filter_map(move |quarter| {
         let at = f64::from(quarter) / 4.;
         advance(&mut field, at);
         while let Some(job) = field.request(at) {
@@ -49,30 +30,74 @@ fn compare_phone_palette() {
             field.install(at, seed, portrait);
         }
         if !matches!(quarter, 0 | 24 | 43 | 50 | 94 | 136 | 168 | 220 | 239) {
-            continue;
+            return None;
         }
+        let original = field.render(size, at);
+        let next = at + 1. / 30.;
+        advance(&mut field, next);
+        Some((quarter, original, field.render(size, next)))
+    })
+}
+
+/// The palette stays fixed at runtime. Refit it offline on just four poses,
+/// leaving the other five and all neighboring frames for evaluation.
+#[test]
+#[ignore = "offline palette calibration from the phone field"]
+fn fit_phone_palette() {
+    use std::{env, fs::File, io::Write};
+    let samples = phone_samples()
+        .filter(|(q, _, _)| matches!(q, 0 | 50 | 94 | 168))
+        .flat_map(|(_, view, _)| view.pixels);
+    let colors = crate::palette::fit(samples);
+    if let Some(path) = env::var_os("HUBBLE_PALETTE_FILE") {
+        File::create_new(path)
+            .unwrap()
+            .write_all(colors.as_flattened())
+            .unwrap();
+    } else {
+        assert_eq!(colors, crate::palette::Palette::COLORS);
+    }
+}
+
+/// Compare the same pixels in both encodings. Also compare the change
+/// across a 30 Hz step so a small still error cannot conceal a flicker.
+#[test]
+#[ignore = "manual fixed-pose comparison of inline colors and bytes"]
+fn compare_phone_palette() {
+    use crate::palette::Palette;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use kitty_graphics::Encoder;
+    use std::{env, fs::File, io::Write, path::PathBuf};
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let mut palette = Palette::new();
+    let mut encoder = Encoder::default();
+    let mut full = Vec::new();
+    let mut indexed = Vec::new();
+    println!("\ncamera_s,png_bytes,png8_bytes,rms_channel,abs_gt_8_pct,rms_change_error");
+    for (quarter, view, neighbor) in phone_samples() {
+        let [w, h] = view.size;
+        let n = f64::from(w * h * 3);
+        let at = f64::from(quarter) / 4.;
         let mut quantize = |rgb: &[u8]| {
             let mut indices = rgb.to_vec();
             let ids = palette.indices(&mut indices);
             let changes: Vec<_> = ids
                 .iter()
-                .flat_map(|&i| palette.colors[usize::from(i)])
+                .flat_map(|&i| Palette::COLORS[usize::from(i)])
                 .zip(rgb)
                 .map(|(a, &b)| i32::from(a) - i32::from(b))
                 .collect();
             indices.truncate(rgb.len() / 3);
             (indices, changes)
         };
-        let rgb = field.render(size, at).pixels.into_flattened();
+        let rgb = view.pixels.into_flattened();
         let (ids, first) = quantize(&rgb);
-        let next = at + 1. / 30.;
-        advance(&mut field, next);
-        let (_, second) = quantize(field.render(size, next).pixels.as_flattened());
+        let (_, second) = quantize(neighbor.pixels.as_flattened());
         full.clear();
         indexed.clear();
         encoder.upload_png(&mut full, 2, w, h, &rgb).unwrap();
         encoder
-            .upload_indexed_png(&mut indexed, 2, w, h, &ids, &palette.colors)
+            .upload_indexed_png(&mut indexed, 2, w, h, &ids, Palette::COLORS)
             .unwrap();
         let squares: f64 = first.iter().map(|v| f64::from(v * v)).sum();
         let over = first.iter().filter(|v| v.abs() > 8).count();

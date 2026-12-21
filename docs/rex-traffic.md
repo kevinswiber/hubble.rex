@@ -1,6 +1,8 @@
 # What reaches the Rex viewer?
 
-**Keep Filtered, 0.375 scale, 60 Hz and `format=auto` for the tested flight.** Hubble sent the same 1,454 poses in each trial with the Mac app attached. We measured 17.8% less combined Hubble and Rex CPU with shared RGB than with inline PNG. PNG reduced the bytes reaching the app by 5.1% overall and 21.3% in the busiest second. Measure the actual connection before switching a remote viewer to PNG.
+**For the fixed pass on the Mac, keep Filtered, 0.375 scale, 60 Hz and `format=auto`.** Hubble sent the same 1,454 poses in each trial with the Mac app attached. We measured 17.8% less combined Hubble and Rex CPU with shared RGB than with inline PNG. Full-color PNG reduced the bytes reaching the app by 5.1% overall and 21.3% in the busiest second.
+
+**For the [full field on a phone](#one-minute-on-an-iphone) that stalls, try 30 Hz, 0.25 scale and `format=png8`.** The first indexed palette improved perceived motion and reduced traffic in one comparison. We then [revised the colors](#keeping-color-in-bright-galaxies) to recover more of the shading in bright galaxies. The new palette has offline measurements only.
 
 ## From the saver to the Mac app
 
@@ -56,15 +58,40 @@ These were single observations in this order. The helper counts include other tr
 
 ### Same pixels, two PNG encodings
 
-Compare full-color PNG with PNG8 separately from the live test above. At [nine fixed camera times](phone-palette.csv) the exact same 288 × 521 rasters produced 3,214,503 and 1,023,396 bytes of Kitty image commands respectively, a **68.2% reduction**. The encoder includes a palette in each PNG. The renderer uses the same palette throughout a flight to avoid changing the color of an unrelated star when a new galaxy arrives.
+The phone comparison changed both the handoff and the number of colors. To isolate the encoding, we used the same 288 × 521 rasters for full-color PNG and both versions of PNG8. The counts include Base64, Kitty commands and, for PNG8, a palette in each image. Hubble keeps the same colors throughout a flight so that a new galaxy cannot change the palette under a distant star.
 
-The first palette used black, three dark grays and 21 brightness levels of 12 tints. Error in the bright cloud at 23.5 s reached 5.54 levels RMS per RGB channel. 12.34% of channel values changed by more than eight levels. At 34 s RMS error reached 5.72. `rms_change_error` measures the error in the difference between this frame and the one 1/30 s later. These are 8-bit color differences. They give no direct measure of perceived smoothness.
+| Nine camera times, seed 3 | Kitty upload bytes | Reduction from full color | RMS error per channel | Channels off by more than 8 | RMS error in change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full-color PNG | 3,214,503 | — | 0 | 0% | 0 |
+| [First PNG8 palette](phone-palette.csv) | 1,023,396 | 68.2% | 4.434 | 6.71% | 4.409 |
+| [Updated PNG8 palette](phone-palette-refined.csv) | 1,045,776 | 67.5% | 3.384 | 2.98% | 3.643 |
+
+### Keeping color in bright galaxies
+
+**The updated palette reduced color error in bright areas by 46% on five views held back from fitting.** The first palette divided 12 tints into 21 brightness steps and reserved four colors for black and dark grays. At 23.5 seconds some pink clouds turned gray. We kept the 256-color limit and let the actual colors in the field determine how to spend it.
+
+The [offline fit](../rust/terminal/src/bin/hubble-hd/palette.rs) used the first image of each pair at 0, 12.5, 23.5 and 42 seconds. It groups colors by the top six bits of each channel and uses weighted k-means with fixed black and white. The resulting [768 bytes](../rust/terminal/src/bin/hubble-hd/palette.rgb) ship inside the executable. Only PNG8 uses the 512 KiB cache that maps those groups to indices. Fitting never runs during playback.
+
+| Five other views at 6, 10.75, 34, 55 and 59.75 s | First | Updated |
+| --- | ---: | ---: |
+| Kitty upload bytes | 582,446 | 583,201 |
+| RMS error per channel | 4.442 | 3.542 |
+| RMS error in change over 1/30 s | 4.378 | 3.702 |
+| [Bright pixels](phone-highlights.csv) only, RMS error per channel | 10.335 | 5.571 |
+| Bright channels off by more than 8 | 36.37% | 11.75% |
+
+The updated palette reduced overall error on each of the five views. Together their uploads grew **0.13%**. Across all nine they grew **2.19%**. The cost varies by scene. At 23.5 s it rose from 115,739 to 133,583 bytes. At 34 s, a view outside the fit, the share of bright channels off by more than eight fell from 36.72% to 12.59%. At 59.75 s it still reached 19.36%. Use full color if the remaining bands are distracting.
+
+To reproduce the scores, subtract the original RGB value from the indexed result in each channel on a 0–255 scale. Take the square root of the mean squared error across channels and pixels. For `rms_change_error` subtract the errors of corresponding channels 1/30 s apart before taking the RMS. For highlights, include all three channels of each pixel with `R + G + B >= 576` in the original. We checked this subset after seeing the whole-frame results. There were 34,381 such pixels across the five views. Pool sums and counts before taking the square root, especially when the bright areas differ in size.
+
+These views share one seed and camera path. They cannot predict every galaxy, perceived smoothness or network throughput. The [iPhone numbers](#one-minute-on-an-iphone) belong to the first palette at `3839961`. Use that revision to regenerate the old comparison.
 
 ```fish
+cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd fit_phone_palette -- --ignored
 cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd compare_phone_palette -- --ignored --nocapture
 ```
 
-Set `HUBBLE_PROFILE_FRAMES` to an existing empty directory to save the exact PNGs from the upload commands. The test completes portrait preparation synchronously so both encoders see the same pixels. It samples nine specific moments. A ratio of these byte counts alone cannot predict network throughput.
+The first command checks that the fit reproduces the embedded table. Set `HUBBLE_PALETTE_FILE` to a new file path to save a candidate instead. The second prints the per-frame results. Set `HUBBLE_PROFILE_FRAMES` to an existing empty directory to save the PNGs from the upload commands. The test completes portrait preparation synchronously so both encoders see the same pixels.
 
 ## Measure a remote flight
 
