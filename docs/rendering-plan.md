@@ -10,7 +10,9 @@ Use **Filtered, PNG, scale 0.375, 60 Hz** as the local quality target. Keep the 
 
 The [first comparison](rendering-decisions.md#what-the-extra-cpu-buys) found a clear preference for this motion. It used about a quarter of a core more than Dense on the test Mac. Dense remains the lower-cost control and the binary's default. The installed Lua savers stay separate.
 
-## 2. Profile the whole path · next
+## 2. Profile the whole path · measured on Mac
+
+The [Rex profile](rex-profile.md) found the largest CPU difference in the server. The foreground measurement also confirmed more regular window changes with Filtered 60. The [measurements](rex-measurements.csv) include an unattached server control.
 
 Compare the reference with Filtered 30 at the same scale and Dense 60 at half scale. Hold the pane, seed, speed, scene and upload budget fixed. Include the full pass and report seconds 10–19 separately.
 
@@ -20,7 +22,7 @@ Compare the reference with Filtered 30 at the same scale and Dense 60 at half sc
 
 **Decision.** Identify which component accounts for the extra work. Start there. If a component cannot be measured, preserve the results for the others and document the missing observation.
 
-## 3. Reduce the cost of Filtered
+## 3. Reduce the cost of Filtered · in progress
 
 Keep the reference motion and image quality fixed. Use the profile to choose a change, compare identical poses and verify decoded pixels. Check the whole flight again with the same controls. Count completed frames and fresh poses so skipped work cannot masquerade as a saving. If the terminal dominates, investigate transfer and decode costs before tuning the painter.
 

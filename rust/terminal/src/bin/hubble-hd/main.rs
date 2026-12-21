@@ -8,9 +8,14 @@ mod paint;
 mod present;
 mod raster;
 mod scene;
+mod trace;
 
 use config::{Config, HELP};
-use std::{env, process::ExitCode};
+use std::{
+    env,
+    io::{self, IsTerminal},
+    process::ExitCode,
+};
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
@@ -25,11 +30,20 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let result = saver_terminal::run(config.trust, |out| present::run(config, out));
+    if config.trace && io::stderr().is_terminal() {
+        eprintln!("hubble-hd: redirect the trace to a file with --trace 2>flight.csv");
+        return ExitCode::from(2);
+    }
+    let mut trace = trace::Trace::default();
+    let result = saver_terminal::run(config.trust, |out| present::run(config, out, &mut trace));
     match result {
         Ok(stats) => {
             if config.stats {
                 stats.report()
+            }
+            // A diagnostic on the same failed stream could panic.
+            if config.trace && trace.write(io::stderr().lock()).is_err() {
+                return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS
         }

@@ -164,4 +164,4 @@ In the [CSV](flight-measurements.csv), `972c395` is the original three-mode bina
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
 
-The next open question is what the preferred motion costs across the whole Rex session. Compare Filtered 0.375 at 60 and 30 Hz on the same client and pane, with Dense 60 as a control. Watch one bright star during the slow zoom and one dust lane during the close pass. Record the client version, display refresh rate and visible stalls. Measure saver, server and client CPU separately. If the connection is remote, measure bytes on that link as well.
+The [Rex profile](rex-profile.md) followed up on the cost across a whole local session. It found the largest CPU difference in the server and confirmed why the representation that saves the most bytes may cost more CPU overall. A remote connection still needs its own link measurements.

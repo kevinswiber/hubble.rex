@@ -3,6 +3,7 @@ use crate::{
     config::{Config, Mode},
     paint::{Layer, Painter, Request, Upload},
     scene::sky_time,
+    trace::{Stats, Trace, thread_cpu},
 };
 use kitty_graphics::Image;
 use saver_terminal::{Clock, Screen};
@@ -10,43 +11,8 @@ use std::{
     io::{self, Write},
     sync::mpsc::{self, TryRecvError},
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
-
-#[derive(Default)]
-pub struct Stats {
-    ticks: u64,
-    batches: u64,
-    skies: u64,
-    spirals: u64,
-    uploads: u64,
-    edits: u64,
-    bytes: u64,
-    paint: Duration,
-    encode: Duration,
-    write: Duration,
-    max_write: Duration,
-}
-
-impl Stats {
-    pub fn report(&self) {
-        let ms = |d: Duration| d.as_secs_f64() * 1000.;
-        eprintln!(
-            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
-            self.ticks,
-            self.batches,
-            self.uploads,
-            self.bytes,
-            self.edits,
-            self.skies,
-            self.spirals,
-            ms(self.paint),
-            ms(self.encode),
-            ms(self.write),
-            ms(self.max_write)
-        );
-    }
-}
 
 struct Visible {
     request: Request,
@@ -224,7 +190,7 @@ fn send(
     }
 }
 
-pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
+pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Result<Stats> {
     if config.png && !config.trust && !saver_terminal::png_supported(out)? {
         return Err(io::Error::other("no Kitty PNG reply (try format=zlib)"));
     }
@@ -295,6 +261,8 @@ pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
             if item.sent == 0 {
                 stats.paint += item.paint;
                 stats.encode += item.encode;
+                stats.paint_cpu += item.paint_cpu;
+                stats.encode_cpu += item.encode_cpu;
             }
             // A filtered frame has no retained state to update. Let the
             // painter start the opposite ID while we write this frame.
@@ -312,9 +280,11 @@ pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
                 busy = true;
             }
             let before = stats.bytes;
+            let cpu = thread_cpu(config.trace);
             let start = Instant::now();
             let delivery = send(out, item, &mut clock, &mut stats)?;
             let cost = start.elapsed();
+            stats.write_cpu += thread_cpu(config.trace).saturating_sub(cpu);
             stats.write += cost;
             stats.max_write = stats.max_write.max(cost);
             if config.mbps > 0. {
@@ -324,7 +294,13 @@ pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
             match delivery {
                 Delivery::Show(item) => upload = Some(item),
                 Delivery::More(item) => pending = Some(item),
-                Delivery::Wake => break,
+                Delivery::Wake => {
+                    if config.trace {
+                        let (elapsed, screen) = clock.current();
+                        trace.record(elapsed, screen, stats);
+                    }
+                    break;
+                }
                 Delivery::Resized => {}
             }
         }
@@ -346,6 +322,10 @@ pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
             }
         }
         stats.batches += u64::from(display.present(out, upload, at, cells, &mut spare)?);
+        if config.trace {
+            let (elapsed, screen) = clock.current();
+            trace.record(elapsed, screen, stats);
+        }
         if !busy
             && pending.is_none()
             && now + tick >= display.next_upload

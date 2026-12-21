@@ -4,6 +4,7 @@ use crate::{
     camera::{Size, grid, samples},
     config::{Config, Mode},
     scene::{self, Scene},
+    trace::thread_cpu,
 };
 use kitty_graphics::{Encoder, Image};
 use std::{
@@ -45,6 +46,8 @@ pub struct Upload {
     pub sent: usize,
     pub paint: Duration,
     pub encode: Duration,
+    pub paint_cpu: Duration,
+    pub encode_cpu: Duration,
 }
 
 pub struct Painter {
@@ -66,6 +69,7 @@ impl Painter {
 
     pub fn prepare(&mut self, request: Request, mut bytes: Vec<u8>) -> io::Result<Upload> {
         let start = Instant::now();
+        let cpu_start = thread_cpu(self.config.trace);
         let Request {
             layer,
             at,
@@ -86,6 +90,7 @@ impl Painter {
         let mut ends = VecDeque::new();
         let mut encode = |pixels: &[u8]| -> io::Result<_> {
             let paint = start.elapsed();
+            let cpu = thread_cpu(self.config.trace);
             let mut image = if self.config.png {
                 self.encoder
                     .upload_png(&mut bytes, id, size[0], size[1], pixels)?
@@ -139,9 +144,9 @@ impl Painter {
             } else {
                 ends.push_back(full);
             }
-            Ok((image, paint))
+            Ok((image, paint, cpu))
         };
-        let (image, paint) = match layer {
+        let (image, paint, cpu) = match layer {
             Layer::Sky => {
                 let sky = scene::stars(source, self.config.seed, at);
                 let sky = if source == size {
@@ -171,6 +176,8 @@ impl Painter {
             sent: 0,
             paint,
             encode: start.elapsed() - paint,
+            paint_cpu: cpu.saturating_sub(cpu_start),
+            encode_cpu: thread_cpu(self.config.trace).saturating_sub(cpu),
         })
     }
 }

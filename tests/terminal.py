@@ -26,6 +26,7 @@ import re
 import select
 import struct
 import sys
+import tempfile
 import termios
 import time
 import zlib
@@ -60,6 +61,7 @@ parser.add_argument("--no-png", action="store_true", help="accept raw RGB but re
 parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WIDTHxCELL_HEIGHT, in cells and pixels")
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
+parser.add_argument("--check-trace", action="store_true", help="verify a short Rust CPU trace against the actual transfers")
 parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
                     help="also report rates between these seconds with --timing-only (repeatable)")
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
@@ -78,6 +80,9 @@ trusted = float(settings.get("trust", 0)) > 0
 png = options.rust and settings.get("format") == "png"
 if options.no_png and (not png or trusted or options.no_graphics or options.timing_only):
     parser.error("--no-png requires --rust format=png and normal graphics probes")
+if options.check_trace and (not options.rust or options.no_graphics or options.no_png or options.timing_only
+                            or options.stats or options.seconds * fps >= 3600):
+    parser.error("--check-trace requires a short --rust payload check without --stats")
 if options.window and (not options.timing_only or any(not 0 <= a < b <= options.seconds for a, b in options.window)):
     parser.error("--window needs --timing-only and 0 <= START < END <= --seconds")
 COLUMNS, ROWS, CELL_WIDTH, CELL_HEIGHT = (int(number) for number in options.pane.split("x"))
@@ -101,8 +106,12 @@ if options.resize:
         parser.error("--resize must change size and keep the same aspect ratio")
     resize = struct.pack("HHHH", rows, cols, cols * CELL_WIDTH, rows * CELL_HEIGHT)
 
+trace = tempfile.TemporaryFile(mode="w+") if options.check_trace else None
 child, terminal = pty.fork()
 if child == 0:
+    if trace:
+        os.dup2(trace.fileno(), 2)
+        program.append("--trace")
     time.sleep(0.2)  # Until the size below is set.
     os.execvp(program[0], program)
 size = struct.pack("HHHH", ROWS, COLUMNS, COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT)
@@ -341,13 +350,29 @@ elif not options.timing_only:
         composite = settings.get("mode") == "filtered"
         if options.resize_in_flight and not resize_aborted:
             problems.append("the resize did not interrupt an upload")
+        skies = layers.get(1, [0])[0]
+        spirals = (skies if settings.get("scene") != "stars" else 0) if composite else layers.get(2, [0])[0]
+        if trace:
+            from flight_profile import read_trace, summarize
+
+            with trace:
+                trace.seek(0)
+                rows = read_trace(trace)
+            result = summarize(rows)
+            counts = rows[-1]
+            expected_counts = dict(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
+                                   batches=len(frames), skies=skies, spirals=spirals)
+            for key, expected_count in expected_counts.items():
+                if counts[key] != expected_count:
+                    problems.append(f"trace {key}={counts[key]}, measured {expected_count}")
+            if any(result[s + "_cpu_pct"] <= 0 for s in ("process", "paint", "encode", "write")):
+                problems.append("missing CPU samples")
+            print(f"checked {len(rows)} trace ticks against the terminal stream")
         if options.stats:
             totals = re.search(rb" uploads=(\d+) upload_bytes=(\d+) edits=(\d+) ", output[-512:])
             if not totals or tuple(map(int, totals.groups())) != (uploads - partial_bases, transmitted, edits):
                 problems.append("Rust transfer counters disagree with the received bytes")
             poses = re.search(rb" skies=(\d+) spirals=(\d+) ", output[-512:])
-            skies = layers.get(1, [0])[0]
-            spirals = (skies if settings.get("scene") != "stars" else 0) if composite else layers.get(2, [0])[0]
             if not poses or tuple(map(int, poses.groups())) != (skies, spirals):
                 problems.append("Rust replacement counters disagree with placed images")
         expected = {1} if composite or settings.get("scene") == "stars" else {1, 2}

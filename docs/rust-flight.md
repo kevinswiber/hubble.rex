@@ -99,6 +99,8 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 
 ## Check the output
 
+For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
+
 After building, run these checks from the repository root on macOS or Linux. The [test terminal](../tests/terminal.py) retains the stream in memory and validates the images, crops, edits and cleanup.
 
 ```fish

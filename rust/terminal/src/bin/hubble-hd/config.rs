@@ -1,4 +1,4 @@
-pub const HELP: &str = "hubble-hd [key=value ...] [--stats]
+pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace]
 
 One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
   mode=dense|retained|filtered|hybrid
@@ -13,7 +13,8 @@ One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
   seed=3                        Unsigned scene seed
   mbps=0                        Pace image data in megabits/s (0 off, minimum 1)
   trust=0                       1 skips the probe (required outside Unix)
-  --stats                       Print producer timings on exit";
+  --stats                       Print producer timings on exit
+  --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -35,6 +36,7 @@ pub struct Config {
     pub mbps: f64,
     pub trust: bool,
     pub stats: bool,
+    pub trace: bool,
 }
 
 impl Config {
@@ -50,10 +52,15 @@ impl Config {
             mbps: 0.,
             trust: false,
             stats: false,
+            trace: false,
         };
         for arg in args {
             if arg == "--stats" {
                 c.stats = true;
+                continue;
+            }
+            if arg == "--trace" {
+                c.trace = true;
                 continue;
             }
             let invalid = || format!("invalid option {arg:?} (see --help)");
@@ -90,6 +97,12 @@ impl Config {
                 _ => return Err(invalid()),
             }
         }
+        if c.trace && c.stats {
+            return Err("choose either --trace or --stats".into());
+        }
+        if c.trace && !cfg!(any(target_os = "macos", target_os = "linux")) {
+            return Err("--trace requires a macOS or Linux thread CPU clock".into());
+        }
         Ok(c)
     }
 }
@@ -102,7 +115,7 @@ mod tests {
     fn default_flight_and_overrides() {
         let c = Config::parse(std::iter::empty()).unwrap();
         assert_eq!((c.mode, c.scale, c.fps, c.seed), (Mode::Dense, 0.5, 60, 3));
-        assert!(!c.stars_only && !c.trust && !c.stats);
+        assert!(!c.stars_only && !c.trust && !c.stats && !c.trace);
         assert!(!c.png);
         assert_eq!(c.mbps, 0.);
         let c = Config::parse(["mode=retained", "mbps=0.5", "scene=stars"].into_iter()).unwrap();
@@ -111,6 +124,7 @@ mod tests {
 
     #[test]
     fn rejects_unusable_settings() {
+        assert!(Config::parse(["--stats", "--trace"].into_iter()).is_err());
         for arg in [
             "mode=bad",
             "format=jpeg",
