@@ -157,7 +157,7 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 
 ## Check the output
 
-For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
+To measure only painting, use the [fixed camera profile](rendering-decisions.md#two-shortcuts-we-left-out). For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
 
 For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module. The `auto` cases also check the exact probe order, reported format and actual image payload.
 

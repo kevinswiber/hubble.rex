@@ -302,6 +302,30 @@ Each [glow](../rust/terminal/src/bin/hubble-hd/galaxy.rs) adds a Gaussian spot t
 
 **Method.** Compare the renderer at `a54eb7b` with the bounded version in the same release process on the test Mac. Construct each scene once, warm at 7 s and render seed 3 at `0.125 + 0.25 × i` seconds for `i = 0…95`. Use a 2916 × 1705 pane and scales 0.375 and 0.5. Alternate which version runs first in an ABBA sequence. Time [`Scene::filtered`](../rust/terminal/src/bin/hubble-hd/scene.rs) with the thread CPU clock, then compare both rasters outside that interval. The table shows arithmetic means. The CSV also records elapsed time. This excludes scene setup, encoding, terminal writes and Rex. The rate and power savings in a running viewer remain unmeasured.
 
+## Two shortcuts we left out
+
+The close pass still spends most of its time painting the spiral and foreground layers. We tested two shortcuts on the [same seed, sizes and times](#which-star-samples-can-we-skip). All images matched the baseline at `0c9317d`.
+
+| Variant | Pass at 0.375 | 14–18 s at 0.375 | Pass at 0.5 | 14–18 s at 0.5 |
+| --- | ---: | ---: | ---: | ---: |
+| A · Current painter | 2.305 ms | 6.204 ms | 3.750 ms | 10.062 ms |
+| B · Skip empty gas after sampling | 2.397 ms | 6.572 ms | 3.852 ms | 10.550 ms |
+| C · Share four interpolation weights | 2.339 ms | 6.337 ms | 3.721 ms | 9.943 ms |
+| D · Both changes | 2.365 ms | 6.478 ms | 3.836 ms | 10.467 ms |
+
+The [per-frame data](filtered-layers.csv) give painting CPU for all four versions in nanoseconds. We rotated order so each version ran first, second, third and fourth equally often. Each close interval contains 16 of the 96 samples.
+
+- **B** checked for four zero channels before blending the foreground gas. Both the color it emits and the light it absorbs must be zero. The extra branch still paid for interpolation and the close section cost 5.9% more at 0.375. The other scale also got slower.
+- **C** multiplied horizontal and vertical weights together once, then used the resulting four integers for all channels, retaining the same final rounding. It saved 0.8% over the half-scale pass but cost 1.5% at 0.375. The sign varied with order. Combining both changes cost more at both scales.
+
+**Repeat the painter profile.** On macOS or Linux, this [manual test](../rust/terminal/src/bin/hubble-hd/cost.rs) emits CSV rows for the current checkout, using the same 384 star and pass samples. It builds the scenes before timing, checksums each completed raster after timing and prints only after the last sample. It takes no control of a terminal.
+
+```fish
+cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd cost::profile_filtered_paint -- --ignored --exact --nocapture --test-threads=1
+```
+
+Compare the same scene, dimensions, seed and camera time across revisions on the same host. A change in `rgb_crc32` is a reason to inspect the pixels. When claiming byte equality, compare the complete buffers as we did above. Compare full-pass and close-approach CPU separately. For a small difference, vary run order and keep each revision's result separate. Avoid a fixed timing threshold in the test suite.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

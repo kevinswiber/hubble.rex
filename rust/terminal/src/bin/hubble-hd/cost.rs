@@ -4,6 +4,42 @@ use crate::scene::Scene;
 use kitty_graphics::Encoder;
 use std::{hint::black_box, time::Instant};
 
+/// The same camera samples as docs/filtered-glow.csv. Keep output and
+/// checksums outside the painting interval. No terminal or encoder involved.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+#[ignore = "manual release-mode painting profile, no timing assertions"]
+fn profile_filtered_paint() {
+    use crate::{
+        camera::{grid, samples},
+        config::SceneKind,
+        trace::thread_cpu,
+    };
+    let mut rows = Vec::with_capacity(384);
+    for scale in [0.375, 0.5] {
+        let size = samples(grid([2916, 1705], 1.), scale);
+        for (name, kind) in [("stars", SceneKind::Stars), ("pass", SceneKind::Pass)] {
+            let scene = Scene::new(3, kind);
+            black_box(scene.filtered(size, 7.));
+            for i in 0..96 {
+                let at = 0.125 + 0.25 * f64::from(i);
+                let start = Instant::now();
+                let cpu = thread_cpu(true);
+                let image = black_box(scene.filtered(size, at));
+                let cpu_ns = (thread_cpu(true) - cpu).as_nanos();
+                let wall_ns = start.elapsed().as_nanos();
+                let rgb = image.pixels.as_flattened();
+                assert_eq!(rgb.len(), (size[0] * size[1] * 3) as usize);
+                rows.push((name, size, at, cpu_ns, wall_ns, libdeflater::crc32(rgb)));
+            }
+        }
+    }
+    println!("\nscene,width,height,seed,camera_s,cpu_ns,wall_ns,rgb_crc32");
+    for (name, [w, h], at, cpu, wall, checksum) in rows {
+        println!("{name},{w},{h},3,{at},{cpu},{wall},{checksum:08x}");
+    }
+}
+
 /// Exercise both complete encodings at identical camera times. Open the
 /// advertised name as a receiver would, including the unlink before release.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
