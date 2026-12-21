@@ -244,6 +244,7 @@ stylua --check . && luacheck .
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
 | `rust/` | [Reusable Kitty encoder, optional LuaJIT bridge and terminal code shared by Hubble and Dusk](rust/README.md) |
 | `docs/rust-flight.md` | [Rust flight, motion tests and slow-reader measurements](docs/rust-flight.md) |
+| `docs/rendering-plan.md` | [Rendering plan and current progress](docs/rendering-plan.md) |
 | `docs/rendering-decisions.md` | [What we tried and why](docs/rendering-decisions.md), with [full-flight measurements](docs/flight-measurements.csv) |
 | `docs/rendering.md` | [Performance comparisons](docs/rendering.md) and [ideas for adapting to load and battery power](docs/rendering.md#can-a-saver-adjust-while-it-runs) |
 | `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |

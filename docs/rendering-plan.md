@@ -1,0 +1,41 @@
+# Hubble rendering plan
+
+Make the Rust flight as smooth as the preferred Filtered preview, then find out how cheaply we can sustain it in Rex. Keep the Rust renderer useful to other Kitty graphics programs. Rex owns launch and session policy. The standalone program owns its clock, input and pixels.
+
+The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. The [flight guide](rust-flight.md) covers building, running and checking the prototype. Update this plan as each decision changes.
+
+## 1. Establish the visual reference · complete
+
+Use **Filtered, PNG, scale 0.375, 60 Hz** as the local quality target. Keep the 24-second seed 3 flight, normal speed, a 2560 × 1440 pane and the same camera path for comparisons. Follow a star during the slow zoom, watch for jumps at sky replacement and check the rotating dust lanes at closest approach. Include a slower camera when testing motion.
+
+The [first comparison](rendering-decisions.md#what-the-extra-cpu-buys) found a clear preference for this motion. It used about a quarter of a core more than Dense on the test Mac. Dense remains the lower-cost control and the binary's default. The installed Lua savers stay separate.
+
+## 2. Profile the whole path · next
+
+Compare the reference with Filtered 30 at the same scale and Dense 60 at half scale. Hold the pane, seed, speed, scene and upload budget fixed. Include the full pass and report seconds 10–19 separately.
+
+- Measure the Rust process, a local Rex server and the graphical Rex app separately. Record idle cost, version, pane size, client visibility and how each measurement was taken. An unattached server is a useful control.
+- Separate paint and encode CPU from time spent awaiting writes. Check whether the viewer actually receives fresh poses. Record display timing only where it can be observed.
+- Report CPU in fractions of a core, peak memory, bytes per second, first frame, late updates and dismissal time. Measure link traffic separately when a remote connection is available.
+
+**Decision.** Identify which component accounts for the extra work. Start there. If a component cannot be measured, preserve the results for the others and document the missing observation.
+
+## 3. Reduce the cost of Filtered
+
+Keep the reference motion and image quality fixed. Use the profile to choose a change, compare identical poses and verify decoded pixels. Check the whole flight again with the same controls. Count completed frames and fresh poses so skipped work cannot masquerade as a saving. If the terminal dominates, investigate transfer and decode costs before tuning the painter.
+
+**Decision.** Keep changes that reduce measured cost without worsening motion, detail, wake or resize behavior. Record the conditions that would justify revisiting rejected changes.
+
+## 4. Exercise a representative Hubble flight
+
+Bring multiple galaxies, a fly-through, dust and gas into an opt-in Rust scene in small steps. Keep the single spiral as a stable benchmark. Compare against the Lua flight at the same key moments, including approach, passage and exit. Recheck the cost of the overlap between layers before porting more galaxy types.
+
+**Decision.** Verify that the optimization holds on a busy scene, the flight still feels continuous and the binary runs through the existing screensaver command without LuaJIT or FFI.
+
+## 5. Adapt to sustained pressure
+
+Keep explicit settings and offer adaptation as an option. Measure consecutive missed deadlines, encoding work and blocked writes separately. Try modest changes in sampling or update frequency while preserving fractional motion and elapsed camera time. Keep a byte budget for slow connections. Evaluate Dense only when retaining images is worth the visible change.
+
+Recover more slowly than we reduce quality. Test overload, recovery, resize and dismissal on a controlled clock. Treat battery or energy-saver policy as an independent cap and measure actual energy use before claiming savings. Leave room for a [Rex block](rendering.md#keeping-the-renderer-portable) to supply settings later.
+
+**Decision.** Check transitions for visible jumps, repeated switching and stale frames. Choose a general default only after testing the representative flight with a graphical client.
