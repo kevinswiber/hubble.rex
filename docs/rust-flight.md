@@ -11,7 +11,7 @@ Build from the repository root with Rust, Cargo and a C compiler. Run one comman
 ```fish
 cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
 set flight "$PWD/rust/target/release/hubble-hd"
-$flight mode=filtered format=png fps=60 scale=0.375
+$flight mode=filtered format=auto fps=60 scale=0.375 --stats
 $flight mode=filtered format=png fps=30 scale=0.5 --stats
 $flight
 $flight mode=hybrid format=png
@@ -29,12 +29,26 @@ $flight --help
 
 Defaults are `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0 adaptive=0`. The seed varies the scene. All modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
 
+### Choose a transfer at startup
+
+Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, the last field on exit shows the selected format. Explicit `format=shm` and `format=png` still fail if the requested probe fails. Omit `format` to keep the default zlib path.
+
+| Settings with `format=auto` | Order of preference |
+| --- | --- |
+| Filtered with probes and no upload cap | Shared RGB on macOS or Linux, then PNG, then zlib |
+| Filtered with a positive `mbps` cap | PNG, then zlib |
+| `trust=1` or any other rendering mode | zlib |
+
+Hubble still requires a successful base graphics query unless `trust=1`. A shared memory probe needs a positive reply and a reader that removes the test object's name. A missing facility, refusal or unconfirmed removal lets Hubble try PNG. Terminal I/O errors end the run. If a reader accepts the probe and later stops releasing images, Hubble cleans up and exits. It never switches formats in the middle of a flight.
+
+The probe checks the handoff to the terminal server. A remote viewer can still be downstream. Use an explicit byte budget for a limited link. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
+
 ### Fly through a group of galaxies
 
 Add `scene=pass` to a Filtered command. Leave the seed, scale, frame rate and format unchanged to compare with the single spiral.
 
 ```fish
-rust/target/release/hubble-hd scene=pass mode=filtered scale=0.375 fps=60 format=png
+rust/target/release/hubble-hd scene=pass mode=filtered scale=0.375 fps=60 format=auto --stats
 ```
 
 ![A blue spiral approaching from the left with pink and blue glowing gas across its arms](rust-pass.png)
@@ -53,7 +67,7 @@ Add a name to the existing [screensaver.rex command table](https://github.com/ke
 opts.savers = opts.savers or {}
 opts.savers["hubble-flight"] = {
   title = "Hubble flight",
-  command = { "/path/to/hubble-hd", "mode=filtered", "format=png", "fps=60", "scale=0.375" },
+  command = { "/path/to/hubble-hd", "mode=filtered", "format=auto", "fps=60", "scale=0.375" },
 }
 ```
 
@@ -143,10 +157,16 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 
 For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
 
-For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module.
+For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module. The `auto` cases also check the exact probe order, reported format and actual image payload.
 
 ```fish
 set trial python3 tests/terminal.py --rust --pane 128x36x8x16
+set automatic mode=filtered scene=pass format=auto scale=0.375
+$trial --seconds 2 --stats --check-motion $automatic
+$trial --seconds 2 --stats --shm-reader false-ok $automatic
+$trial --seconds 2 --stats --shm-reader reject --no-png $automatic
+$trial --seconds 2 --stats $automatic mbps=8
+$trial --seconds 2 --stats $automatic trust=1
 $trial --seconds 2 --check-trace --check-motion mode=filtered format=shm scale=0.375
 $trial --seconds 2 --shm-reader delay --resize 96x27 --check-motion mode=filtered format=shm
 for behavior in reject false-ok stall

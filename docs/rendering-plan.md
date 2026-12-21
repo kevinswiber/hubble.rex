@@ -26,6 +26,8 @@ Compare the reference with Filtered 30 at the same scale and Dense 60 at half sc
 
 [Shared RGB](rex-profile.md#send-pixels-through-local-shared-memory) preserved the sampled pixels. On the unattached single-spiral control it reduced combined saver and server CPU from 102% to 57% of a core. [Waiting briefly for a late paint](rex-profile.md#a-late-paint-can-still-make-the-tick) recovered four poses in one flight. On the [attached Mac fly-through](rex-profile.md#same-pane-both-orders), shared RGB saved **17% across all three processes** at similar observed cadence. Prefer it for local Filtered runs where the server can open the shared images. Keep PNG for comparison and measure remote viewing separately.
 
+[`format=auto`](rust-flight.md#choose-a-transfer-at-startup) opts into that preference without changing the binary defaults. It checks the transfer at startup. An upload cap keeps the pixels inline. This is independent of the update-rate controller.
+
 Keep the reference motion and image quality fixed. Use the profile to choose a change, compare identical poses and verify decoded pixels. Check the whole flight again with the same controls. Count completed frames and fresh poses so skipped work cannot masquerade as a saving. If the terminal dominates, investigate transfer and decode costs before tuning the painter.
 
 **Decision.** Keep changes that reduce measured cost without worsening motion, detail, wake or resize behavior. Record the conditions that would justify revisiting rejected changes.

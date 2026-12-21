@@ -138,4 +138,26 @@ mod tests {
         assert!(cadence.due(TICK * 800));
         assert!(!cadence.due(TICK * 801));
     }
+
+    #[test]
+    fn a_window_without_headroom_restarts_recovery() {
+        let tick = Duration::from_secs_f64(1. / 60.);
+        let mut cadence = Cadence::new(tick);
+        cadence.half = true;
+        // At 30 Hz, 16 samples span half a second. One 13 ms sample leaves
+        // 15/16 comfortably in budget. Two leave 14/16, below the 90% rule.
+        for window in 0..16 {
+            for sample in 0..16 {
+                let elapsed = tick * (2 * (window * 16 + sample));
+                assert!(cadence.due(elapsed));
+                let work = if sample == 0 || (window == 7 && sample == 1) {
+                    Some(Duration::from_millis(13))
+                } else {
+                    FAST
+                };
+                assert_eq!(cadence.observe(elapsed, work), window == 15 && sample == 15);
+            }
+        }
+        assert!(!cadence.half);
+    }
 }

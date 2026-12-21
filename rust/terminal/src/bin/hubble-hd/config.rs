@@ -5,8 +5,10 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     dense (default) or retained  Move a crop over a double or regular sky grid
     filtered                    Sample the whole view at fractional positions
     hybrid                      Dense sky, up to 20 spiral poses per simulation second
-  format=zlib|png|shm           Default zlib, row edits always zlib
+  format=zlib|png|shm|auto      Default zlib, row edits always zlib
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
+    auto                        Filtered tries shm, PNG, then zlib at startup
+                                mbps skips shm. trust=1 or other modes use zlib.
   scene=flight|stars|pass       One spiral, stars only or a fly-through (filtered)
   fps=60                        Target ticks per second (1..60)
   adaptive=0                    1 permits half-rate updates under load (filtered)
@@ -15,7 +17,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   seed=3                        Unsigned scene seed
   mbps=0                        Pace image data in megabits/s (0 off, minimum 1)
   trust=0                       1 skips the probe (required outside Unix)
-  --stats                       Print producer timings on exit
+  --stats                       Print selected format and producer timings on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +33,18 @@ pub enum Format {
     Zlib,
     Png,
     Shm,
+    Auto,
+}
+
+impl Format {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Zlib => "zlib",
+            Self::Png => "png",
+            Self::Shm => "shm",
+            Self::Auto => "auto",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +71,13 @@ pub struct Config {
 }
 
 impl Config {
+    pub fn can_share(self) -> bool {
+        kitty_graphics::shared::AVAILABLE
+            && self.mode == Mode::Filtered
+            && !self.trust
+            && self.mbps == 0.
+    }
+
     pub fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Self, String> {
         let mut c = Self {
             mode: Mode::Dense,
@@ -98,6 +119,7 @@ impl Config {
                 ("format", "zlib") => c.format = Format::Zlib,
                 ("format", "png") => c.format = Format::Png,
                 ("format", "shm") => c.format = Format::Shm,
+                ("format", "auto") => c.format = Format::Auto,
                 ("scene", "stars") => c.scene = SceneKind::Stars,
                 ("scene", "flight") => c.scene = SceneKind::Flight,
                 ("scene", "pass") => c.scene = SceneKind::Pass,
@@ -123,12 +145,7 @@ impl Config {
         if (c.scene == SceneKind::Pass || c.adaptive) && c.mode != Mode::Filtered {
             return Err("scene=pass and adaptive=1 each require mode=filtered".into());
         }
-        if c.format == Format::Shm
-            && (!kitty_graphics::shared::AVAILABLE
-                || c.mode != Mode::Filtered
-                || c.trust
-                || c.mbps > 0.)
-        {
+        if c.format == Format::Shm && !c.can_share() {
             return Err(
                 "format=shm requires macOS or Linux, mode=filtered, trust=0 and mbps=0".into(),
             );
@@ -161,6 +178,26 @@ mod tests {
             (Mode::Retained, 1., SceneKind::Stars)
         );
         assert!(Config::parse(["scene=pass", "mode=filtered"].into_iter()).is_ok());
+    }
+
+    #[test]
+    fn automatic_transfer_is_opt_in_and_respects_limits() {
+        let filtered = Config::parse(["mode=filtered"].into_iter()).unwrap();
+        assert_eq!(filtered.format, Format::Zlib);
+        let auto =
+            Config::parse(["format=auto", "mode=filtered", "scene=pass"].into_iter()).unwrap();
+        assert_eq!(auto.format, Format::Auto);
+        assert_eq!(auto.can_share(), kitty_graphics::shared::AVAILABLE);
+        for arg in [
+            "trust=1",
+            "mbps=1",
+            "mode=dense",
+            "mode=retained",
+            "mode=hybrid",
+        ] {
+            let c = Config::parse(["mode=filtered", "format=auto", arg].into_iter()).unwrap();
+            assert!(!c.can_share(), "{arg}");
+        }
     }
 
     #[test]

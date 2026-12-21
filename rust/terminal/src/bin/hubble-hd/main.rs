@@ -38,9 +38,9 @@ fn main() -> ExitCode {
     let mut trace = trace::Trace::default();
     let result = saver_terminal::run(config.trust, |out| present::run(config, out, &mut trace));
     match result {
-        Ok(stats) => {
+        Ok((stats, format)) => {
             if config.stats {
-                stats.report()
+                stats.report(format)
             }
             // A diagnostic on the same failed stream could panic.
             if config.trace && trace.write(io::stderr().lock()).is_err() {

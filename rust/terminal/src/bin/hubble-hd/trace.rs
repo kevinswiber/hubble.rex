@@ -55,10 +55,10 @@ pub struct Stats {
 }
 
 impl Stats {
-    pub fn report(&self) {
+    pub fn report(&self, format: crate::config::Format) {
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
         eprintln!(
-            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
+            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1} format={}",
             self.ticks,
             self.batches,
             self.uploads,
@@ -74,7 +74,8 @@ impl Stats {
             ms(self.paint),
             ms(self.encode),
             ms(self.write),
-            ms(self.max_write)
+            ms(self.max_write),
+            format.name()
         );
     }
 }

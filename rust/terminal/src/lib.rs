@@ -109,15 +109,20 @@ pub fn png_supported(_out: &mut impl Write) -> io::Result<bool> {
 }
 
 /// Check that a reader in this process's shared memory namespace accepts
-/// a raw RGB transfer and removes its name before replying.
+/// a raw RGB transfer and removes its name before replying. A missing local
+/// facility also means unsupported. Terminal I/O failures still propagate.
 #[cfg(unix)]
 pub fn shared_supported(out: &mut impl Write) -> io::Result<bool> {
     if !kitty_graphics::shared::AVAILABLE {
         return Ok(false);
     }
     let mut command = Vec::new();
-    let mut lease = kitty_graphics::shared::Prepared::query(&mut command, 33)?.publish()?;
-    Ok(ask(out, &command, &[b"\x1b_Gi=33;OK\x1b\\"])? && lease.released()?)
+    let Ok(mut lease) =
+        kitty_graphics::shared::Prepared::query(&mut command, 33).and_then(|q| q.publish())
+    else {
+        return Ok(false);
+    };
+    Ok(ask(out, &command, &[b"\x1b_Gi=33;OK\x1b\\"])? && lease.released().unwrap_or(false))
 }
 
 #[cfg(not(unix))]

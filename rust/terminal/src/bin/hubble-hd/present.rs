@@ -217,7 +217,31 @@ fn send(
     }
 }
 
-pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Result<Stats> {
+// Finish all queries before starting the clock or giving the painter a format.
+// A stalled reader after a successful probe still goes through normal cleanup.
+fn select_format(config: Config, out: &mut impl Write) -> io::Result<Format> {
+    match config.format {
+        Format::Auto if config.trust || config.mode != Mode::Filtered => Ok(Format::Zlib),
+        Format::Auto if config.can_share() && saver_terminal::shared_supported(out)? => {
+            Ok(Format::Shm)
+        }
+        Format::Auto if saver_terminal::png_supported(out)? => Ok(Format::Png),
+        Format::Auto => Ok(Format::Zlib),
+        Format::Png if !config.trust && !saver_terminal::png_supported(out)? => {
+            Err(io::Error::other("no Kitty PNG reply (try format=zlib)"))
+        }
+        Format::Shm if !saver_terminal::shared_supported(out)? => Err(io::Error::other(
+            "no Kitty shared memory confirmation (try format=png or format=zlib)",
+        )),
+        format => Ok(format),
+    }
+}
+
+pub fn run(
+    mut config: Config,
+    out: &mut impl Write,
+    trace: &mut Trace,
+) -> io::Result<(Stats, Format)> {
     // This standalone program owns its signals for its lifetime. A pane close
     // must drop an outstanding lease, even while the terminal holds a query.
     #[cfg(unix)]
@@ -227,21 +251,14 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
             flag,
         };
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if config.format == Format::Shm {
+        if matches!(config.format, Format::Shm | Format::Auto) && config.can_share() {
             for signal in [SIGHUP, SIGINT, SIGTERM] {
                 flag::register(signal, stop.clone())?;
             }
         }
         stop
     };
-    if config.format == Format::Png && !config.trust && !saver_terminal::png_supported(out)? {
-        return Err(io::Error::other("no Kitty PNG reply (try format=zlib)"));
-    }
-    if config.format == Format::Shm && !saver_terminal::shared_supported(out)? {
-        return Err(io::Error::other(
-            "no Kitty shared memory confirmation (try format=png or format=zlib)",
-        ));
-    }
+    config.format = select_format(config, out)?;
     let band_limit = if config.mbps > 0.
         && config.mode != Mode::Filtered
         && !config.trust
@@ -480,7 +497,7 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
     }
     out.flush()?;
     worker.join().map_err(|_| failed())?;
-    failure.map_or(Ok(stats), Err)
+    failure.map_or(Ok((stats, config.format)), Err)
 }
 
 #[cfg(test)]

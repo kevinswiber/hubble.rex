@@ -58,7 +58,7 @@ parser.add_argument("--luajit", default="luajit", help="the LuaJIT to run it wit
 parser.add_argument("--rust", action="store_true", help="run the standalone Rust release build")
 parser.add_argument("--click", action="store_true", help="dismiss with a mouse click instead of q")
 parser.add_argument("--no-graphics", action="store_true", help="play a terminal that can't show images")
-parser.add_argument("--no-png", action="store_true", help="accept raw RGB but reject a Rust format=png query")
+parser.add_argument("--no-png", action="store_true", help="accept raw RGB but reject the PNG query")
 parser.add_argument("--shm-reader", choices=("reject", "false-ok", "delay", "stall", "wake", "hangup"),
                     help="simulate a local reader failing a query, delaying a frame or holding it until timeout or wake")
 parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WIDTHxCELL_HEIGHT, in cells and pixels")
@@ -84,20 +84,32 @@ if options.read_mbps is not None and not 1 <= options.read_mbps:
 if options.resume_after is not None and (not options.read_mbps or not 0 < options.resume_after < options.seconds):
     parser.error("--resume-after requires --read-mbps and a time inside the run")
 trusted = float(settings.get("trust", 0)) > 0
-png = options.rust and settings.get("format") == "png"
-shared = options.rust and settings.get("format") == "shm" and not options.no_graphics
-if options.shm_reader and not shared:
-    parser.error("--shm-reader requires --rust format=shm and normal graphics probes")
-if shared:
+# Separate expected probes from the format of the actual uploads. A rejected
+# probe must be cleaned up even when the rest of the flight uses another path.
+requested = settings.get("format", "zlib") if options.rust else None
+auto = requested == "auto"
+negotiate = auto and settings.get("mode") == "filtered" and not trusted and not options.no_graphics
+probe_shm = ((requested == "shm" and not options.no_graphics) or
+             (negotiate and not mbps and sys.platform in ("darwin", "linux")))
+refused = options.shm_reader in ("reject", "false-ok")
+shared = probe_shm and not refused
+probe_png = ((requested == "png" and not trusted and not options.no_graphics) or
+             (negotiate and not shared))
+png = requested == "png" or (probe_png and not options.no_png)
+shm_error = options.shm_reader == "stall" or (refused and not auto)
+png_error = options.no_png and not auto
+if options.shm_reader and not probe_shm:
+    parser.error("--shm-reader requires a shared memory probe")
+if probe_shm:
     from shm_reader import Reader
     if options.timing_only or options.resize_in_flight or trusted or options.frame_edits:
-        parser.error("format=shm requires normal payload checks without row edits or split uploads")
-    if options.shm_reader in ("reject", "false-ok", "stall") and options.check_trace:
+        parser.error("shared memory requires normal payload checks without row edits or split uploads")
+    if shm_error and options.check_trace:
         parser.error("failed runs have no trace")
     reader = Reader(options.shm_reader)
-if options.no_png and (not png or trusted or options.no_graphics or options.timing_only):
-    parser.error("--no-png requires --rust format=png and normal graphics probes")
-if options.check_trace and (not options.rust or options.no_graphics or options.no_png or options.timing_only
+if options.no_png and (not probe_png or options.timing_only):
+    parser.error("--no-png requires a PNG probe")
+if options.check_trace and (not options.rust or options.no_graphics or png_error or options.timing_only
                             or options.stats or options.seconds * fps >= 3600):
     parser.error("--check-trace requires a short --rust payload check without --stats")
 if options.expect_rate_changes is not None and (not options.check_trace or settings.get("adaptive") != "1"
@@ -168,7 +180,7 @@ while time.monotonic() - started < options.seconds + 6:
                 frame_bytes += [received] * completed
         query = not trusted and not frames and b"\x1b[c" in bytes(output[-2:]) + data
         output += data
-        if shared:
+        if probe_shm and (shared or not reader.query):
             reader.receive(output, GRAPHICS)
         if resize and (b"\x1b_Ga=t,t=d" in output if options.resize_in_flight else frames):
             fcntl.ioctl(terminal, termios.TIOCSWINSZ, resize)
@@ -188,7 +200,7 @@ while time.monotonic() - started < options.seconds + 6:
                 reply = b"\x1b_Gi=1;OK\x1b\\"
             elif b"\x1b_Gi=32,a=q,t=d,f=100;" in probe and not options.no_png:
                 reply = b"\x1b_Gi=32;OK\x1b\\"
-            elif shared and reader.query and options.shm_reader != "reject":
+            elif probe_shm and b"\x1b_Ga=q,i=33,t=s," in probe and options.shm_reader != "reject":
                 reply = b"\x1b_Gi=33;OK\x1b\\"
             elif b"\x1b_Ga=f,i=1," in probe and options.frame_edits:
                 reply = b"\x1b_Gi=1,r=1;OK\x1b\\"
@@ -210,9 +222,17 @@ status, ended = os.waitstatus_to_exitcode(status), time.monotonic()
 output = bytes(output)
 problems = []
 
-if shared:
+if probe_shm:
     reader.check_exit()
-shm_error = options.shm_reader in ("reject", "false-ok", "stall")
+if auto and not options.timing_only:
+    expected = [] if trusted else [31]
+    if probe_shm:
+        expected.append(33)
+    if probe_png:
+        expected.append(32)
+    queries = [int(re.search(rb"\bi=(\d+)", m[1])[1]) for m in GRAPHICS.finditer(output) if b"a=q" in m[1]]
+    if queries != expected:
+        problems.append(f"expected queries {expected}, got {queries}")
 if shm_error:
     stall = options.shm_reader == "stall"
     reason = b"did not release shared image" if stall else b"no Kitty shared memory confirmation"
@@ -220,7 +240,7 @@ if shm_error:
         problems.append("failed to exit and restore the screen after a shared memory error")
     if len(frames) != int(stall) or (stall and b"a=d,d=I,i=2," not in output):
         problems.append("unexpected placement or missing image deletion on a stalled transfer")
-elif options.no_png:
+elif png_error:
     if status != 1 or b"no Kitty PNG reply" not in output or LEFT_ALTERNATE_SCREEN not in output:
         problems.append("failed to exit and restore the screen on a rejected PNG query")
     if any(b"a=q" not in cmd[1] for cmd in GRAPHICS.finditer(output)):
@@ -279,6 +299,8 @@ elif not options.timing_only:
                 problems.append(f"unexpected PNG transfer: {keys}")
             width, height = png_size(pixels)
         else:
+            if auto and keys.get("o") != "z":
+                problems.append("expected zlib fallback")
             if keys.get("o") == "z":
                 pixels = zlib.decompress(pixels)
             if png and keys["a"] == "t":
@@ -425,6 +447,9 @@ elif not options.timing_only:
                 problems.append("changed rate without adaptive=1")
             print(f"checked {len(rows)} trace ticks against the terminal stream")
         if options.stats:
+            selected = "shm" if shared else "png" if png else "zlib"
+            if f"format={selected}".encode() not in output.split(LEFT_ALTERNATE_SCREEN)[-1]:
+                problems.append(f"expected stats for format={selected}")
             totals = re.search(rb" uploads=(\d+) upload_bytes=(\d+) edits=(\d+) ", output[-512:])
             if not totals or tuple(map(int, totals.groups())) != (uploads - partial_bases, transmitted, edits):
                 problems.append("Rust transfer counters disagree with the received bytes")
@@ -450,7 +475,7 @@ elif not options.timing_only:
     if options.resize and not resized:
         problems.append("no placement at the new size")
 
-if not options.no_graphics and not options.no_png and not shm_error:
+if not options.no_graphics and not png_error and not shm_error:
     if options.timing_only:
         counters = re.search(rb" batches=(\d+) uploads=\d+ upload_bytes=\d+ edits=(\d+) ", output[-512:])
         if not counters or int(counters[1]) != len(frames):

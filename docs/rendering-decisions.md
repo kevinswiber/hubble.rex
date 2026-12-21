@@ -2,7 +2,7 @@
 
 This is the experiment log for the [standalone Rust flight](rust-flight.md). It records what we tried, why we tried it and what the measurements can support. The [rendering plan](rendering-plan.md) tracks what comes next. The [earlier work on the Lua saver](rendering.md) explains integer crops, paced uploads, the Rex block preview and adaptive quality.
 
-**For local viewing, start with `mode=filtered scale=0.375 fps=60`.** Use `format=shm` on a [compatible local server](rust-flight.md#local-shared-memory-experiment) or `format=png` for the visual reference. The PNG trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
+**For local viewing, start with `mode=filtered format=auto scale=0.375 fps=60`.** Use `format=png` for the visual reference. The PNG trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
 
 ## Start with the visible problem
 
@@ -166,6 +166,8 @@ The [first Rex measurements](rex-profile.md#send-pixels-through-local-shared-mem
 
 With the [Mac app showing the fly-through](rex-profile.md#same-pane-both-orders), shared RGB saved 17% across Hubble, Rex server and viewer in a comparison with matched warm-ups and reversed order. Both transfers averaged about 60 changes per second. Each had four gaps longer than two target periods across two runs. Choose shared RGB locally for the lower cost. Keep recording window changes alongside sender timings, since the producer can finish on time while the window updates unevenly. Measure network traffic at the link. The name of a shared object costs very little to send, even when its contents are large.
 
+The visible runs forced each format. We then added [automatic selection](rust-flight.md#choose-a-transfer-at-startup) as an opt-in. A short check on an isolated Rex server selected shared RGB and sent 77 full images of 1,010,988 bytes each. In a pseudo-terminal, an OK reply without unlinking the probe fell back to PNG. Refusing both formats selected zlib. A reader that stopped releasing full images after a successful probe still triggered the timeout. Switching mid-transfer would complicate ownership of the last image, so automatic selection ends before the first paint.
+
 ## What changes on a fly-through?
 
 We kept the single spiral as a control. After sharing its projection code with the [new scene](rust-flight.md#fly-through-a-group-of-galaxies), we compared twelve seed 3 poses with `8fde446`. The RGB composites and transparent RGBA foregrounds matched exactly at 759 × 444, including both sides of the first sky change and the fade.
@@ -190,14 +192,17 @@ After the first placement, compare the longer of worker time (paint plus encode)
 - **Recover** after eight consecutive windows in which at least 90% of observations took at most three quarters of the original period. Requiring spare time at the higher rate avoids immediately slowing down again.
 - **Resize** clears the evidence and admits the next update. It preserves a reduced rate until the new dimensions prove affordable.
 
-The thresholds are starting values. In a controlled clock test, persistent pressure halved the rate, isolated delays left it alone and recovery took at least four seconds. We also replayed the 12 Filtered traces in the [measurement table](rex-measurements.csv). For each tick after the first image, we took the larger of the two elapsed work deltas or counted a missing batch as late. No replay asked for a rate change. This is a check against false triggers on recorded inputs. The original runs all used fixed settings.
+The thresholds are starting values. In a controlled clock test, persistent pressure halved the rate, isolated delays left it alone and recovery took at least four seconds. We also replayed the first 12 Filtered traces in the [measurement table](rex-measurements.csv). For each tick after the first image, we took the larger of the two elapsed work deltas or counted a missing batch as late. No replay asked for a rate change. This is a check against false triggers on recorded inputs. The original runs all used fixed settings.
 
 In a local PTY we limited the reader to 24 Mb/s for the first two seconds of an eight-second run. The binary dropped to half rate at 1.23 seconds on its clock, returned to full rate at 6.70 seconds, omitted 165 ticks and sent 273 images. Dismissal took 15 ms. A separate run with a 4 Mb/s producer budget and a fast reader had zero transitions. The reader simulation exercises local write pressure. A terminal server can buffer images while the client falls behind, so the producer alone cannot detect every slow link.
+
+**Allow time for recovery.** With the same limit and `format=auto` falling back to PNG, one run slowed at 1.18 seconds and stayed at half rate through dismissal. A repeat slowed at 1.21 seconds and recovered at 6.72 seconds. Only the repeat retained per-tick data, so the first run's exact cause is unknown. At 30 Hz a half-second window can have 16 observations. Two above 12.5 ms leave only 14 of 16 with headroom. That restarts the eight-window streak even when both finish inside 16.67 ms. A [controlled clock test](../rust/terminal/src/cadence.rs) checks that boundary. Use the live timings as observations, since other work can delay recovery beyond a fixed cutoff.
 
 ```fish
 set test_pass python3 tests/terminal.py --rust --check-trace --check-motion --pane 128x36x8x16
 set scene mode=filtered format=png scale=0.375 adaptive=1 scene=pass
-$test_pass --seconds 8 --read-mbps 24 --resume-after 2 --expect-rate-changes 2 $scene
+$test_pass --seconds 8 --read-mbps 24 --resume-after 2 $scene
+$test_pass --seconds 8 --read-mbps 24 --resume-after 2 --shm-reader reject mode=filtered format=auto scale=0.375 adaptive=1 scene=pass
 $test_pass --seconds 2.1 --expect-rate-changes 0 $scene mbps=4
 ```
 
