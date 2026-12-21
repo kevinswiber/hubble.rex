@@ -1,20 +1,55 @@
 # What to change on a slow connection
 
-Start with `fps=24 scale=0.5 detail=0`. Add `mbps=8` to spend less bandwidth on replacement images. Use the normal settings for the sharpest picture. Neither choice requires a Rust build.
+Try `scale=0.5` alone first. It preserves the 60 fps target and the usual zoom steps. If traffic still matters more than smooth fades, try `fps=24 scale=0.5 detail=0 mbps=8`. Both work with the LuaJIT encoder.
 
 ## Why a frame limit isn't enough
 
 Moving six sheets usually takes a few hundred bytes. Replacing just one took up to 4.18 MB in the measurements below. At 16 megabits per second, that much data would take over two seconds to transfer without further compression. Reducing frame rate does little about that cost.
 
 - **Movement.** `fps` sets the target for changing the visible rectangles. The clock keeps going during stalls. Missed ticks are skipped, and a crop or star that rounds to the same placement is left alone. New images and resizes invalidate the remembered placement. Input gets a chance between slices of drawing even at 1 fps.
-- **Pixels.** `scale` multiplies both dimensions after Hubble chooses the size of a sheet. The simulation keeps its original coordinates. The terminal stretches the smaller crop. `detail` also changes the size of the pictures painted for big galaxies. The two settings work together. The foreground stars keep their own resolution.
-- **Replacements.** With `mbps` set, Hubble sends at most one complete replacement per frame, choosing the earliest due unsent sheet. At 8 Mbps the saver waits at least 80 ms between starting an 80,000-byte image and starting the next one. Time spent writing counts. There is no saved credit after an idle stretch. Even overdue replacements wait. The old images stay visible and keep moving. When a galaxy changes sheets, the writer must finish both replacements before placing either.
+- **Pixels.** `scale` changes how many samples Hubble paints. The terminal still gets the full crop grid, including the normal adjustment for a galaxy going past at high speed. `detail` sets the size of the pictures for big galaxies and how large the foreground sheet can be. The foreground stars keep their own resolution.
+- **Replacements.** With `mbps` set, the writer starts at most one transfer per frame, picking the earliest due unsent sheet. At 8 Mbps, it waits at least 80 ms after starting an 80,000-byte transfer before starting the next one. Time spent writing counts. Idle time never earns credit. Old images keep moving while new ones wait. When a galaxy changes sheets, both replacements have to be complete before either goes on screen.
 
-The budget counts encoded upload bytes including the escape sequences. It excludes the initial field, the star atlas and placement commands. Allow one entire replacement beyond the time budget. Changing the aspect ratio by more than 4% starts a fresh field. A single write can still stall the whole loop, including input. If a big jump between images is distracting, lower `scale` or raise `mbps`. For a very slow link, use the character saver.
+### How half scale affects motion
+
+Kitty takes whole source pixels for a crop. Sending a 952-pixel-wide near sheet across a 2560-pixel pane makes a one-pixel step move an edge by about 2.7 display pixels. At low speeds the crop can stay put for several frames and then jump. The saver can send 60 synchronized batches a second throughout.
+
+Hubble now paints that sheet on 952 × 535 samples and repeats each in a 2 × 2 block before encoding. The terminal gets a 1904 × 1070 image, so it can take exactly the same steps as at full scale. This costs more memory and more compressed bytes than uploading the small raster directly. Repetition can look blocky up close. Hubble fades out dithering by half scale to avoid an enlarged pattern that changes on redraw. The Lua packer uses zlib level 3 below full scale and level 1 otherwise. The Rust packer uses libdeflate level 1 throughout.
+
+[The motion test](../tests/render_spec.lua) uses a fixed clock, seed 3 and a 2560 × 1440 pane. It compares the entire sequence of crop rectangles at half and full scale through one normal zoom interval per sheet. These are counts of ticks with an unchanged crop at 60 fps. The earlier version is `58a2182`.
+
+| Sheet | Ticks | Earlier half scale | Revised half scale | Full scale |
+| --- | ---: | ---: | ---: | ---: |
+| Deep | 214 | 145 | 88 | 88 |
+| Middle | 90 | 35 | 2 | 2 |
+| Near | 44 | 4 | 0 | 0 |
+
+The same check at 24 fps found 26 holds on the deep sheet over 85 ticks before the change and zero afterward. It checks the geometry of an individual sheet between replacements. Painting, network delay and client frame scheduling can still affect what a viewer sees.
+
+### Keeping the old sheet moving during an upload
+
+The [Kitty protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client) splits an inline image into chunks of up to 4096 base64 characters. Other graphics commands have to wait until that transfer is finished. When pacing is enabled, Hubble asks separately whether the terminal can store a one-pixel image and [edit its first frame](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data). Without a positive reply, including with `trust=1`, it sends whole images. The same fallback applies without compression or with an older Rust encoder.
+
+On a terminal that supports edits, the target is one frame's worth of bytes at the selected rate, with a 32 KiB floor to avoid too many tiny edits. When a compressed replacement costs more than twice that, Hubble uploads a blank, unplaced image, then overwrites it in bands of rows. Each band is a separate transfer. The size adapts to the encoded bytes, so the bright center of a galaxy can use fewer rows per band than the dark edges. The saver can move the old image and respond to input between transfers. It swaps in the replacement only after the final band.
+
+The budget counts encoded upload bytes, including escape sequences and blank bases. It excludes the initial field, star atlas and placement commands. Allow one transfer beyond the time budget. A blank base or a single row can exceed the band target. Changing the aspect ratio by more than 4% starts a fresh field. If turns or fades jump, raise `mbps` or leave it out. For a very slow link, use the character saver.
 
 ## Measurements
 
 Local diagnostics on 20 December 2026, Apple M4 Max, macOS 27.2.1, LuaJIT 2.1.1795877850. Each row is a separate 60-second run at 2560×1440 with `seed=3`. The original is [135144e](https://github.com/kevinswiber/hubble.rex/commit/135144e58d07d95daf7df3ed082b97ae9bd9e766) with the same test reader. The [earlier baseline](performance.md) has three more original runs. CPU is a share of one core across the saver process, including any worker. Memory is peak RSS in MiB. MB/s counts **all bytes read from the pseudo-terminal**. FPS counts synchronized output batches, including ticks that leave placements unchanged.
+
+The revised runs below used the LuaJIT packer. Image counts include the atlas and each base once. An edit counts toward bytes and transfer size.
+
+| Settings | FPS | Placements | Images | MB/s | Largest transfer | CPU | MiB | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Only `scale=0.5` | 60.0 | 22,484 | 1,387 | 3.16 | 1.374 MB | 54% | 278 | 23 ms |
+| 24 fps, half scale, detail 0, 8 Mbps with edits | 24.0 | 9,723 | 325 | 0.64 | 0.082 MB | 32% | 196 | 80 ms |
+
+The paced run used 955 edits and placed 122 images assembled from bands. It sent 38 MB in a minute. A lower replacement rate means larger steps in rotation and fading. One interval took 80 ms, so the target frame rate is an average.
+
+### Earlier measurements
+
+These runs predate full-size crops at reduced scale and banded transfers. The candidate here is `58a2182`. The two half-scale rows show the cost of the earlier, visibly coarser motion.
 
 | Settings | FPS | Placements | Images | MB/s | Largest replacement | CPU | MiB | Longest gap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -35,14 +70,16 @@ Even with the same seed, a real-time run can consume random numbers in a differe
 
 ### A slow reader
 
-Two separate 20-second trials used `--read-mbps 16`. This delays reads from the pseudo-terminal, so a large write can block. There was no Rex client, SSH, congestion control or network in this test.
+Each 20-second trial used `--read-mbps 16`, which delays reads from the pseudo-terminal. No Rex client, SSH, congestion control or network participated. All paced rows use `fps=24 scale=0.5 detail=0 mbps=8`.
 
-| Settings | Output FPS | MB/s | Largest replacement | Longest gap |
+| Settings | Output FPS | MB/s | Largest transfer | Longest gap |
 | --- | ---: | ---: | ---: | ---: |
-| New defaults | 26.5 | 1.50 | 2.66 MB | 1,336 ms |
-| 24 fps, half scale, detail 0, 8 Mbps | 21.1 | 0.66 | 0.41 MB | 207 ms |
+| Earlier defaults | 26.5 | 1.50 | 2.66 MB | 1,336 ms |
+| Earlier paced, smaller crops | 21.1 | 0.66 | 0.41 MB | 207 ms |
+| Revised paced, terminal ignores edits | 19.9 | 0.80 | 0.530 MB | 292 ms |
+| Revised paced, terminal accepts edits | 24.0 | 0.62 | 0.083 MB | 53 ms |
 
-The second run had a lower frame rate but much shorter stalls. Sending a 0.41 MB image at 16 Mbps alone takes about 205 ms. A strict bound on latency would need a bound on individual image size, a faster consumer, or a different transport. An average byte budget cannot provide that guarantee.
+With the revised crops, the whole-image run had 41 gaps longer than 62.5 ms. The banded run had none. It used 47% of a core versus 35% for whole images and placed fewer replacements. These trials used the same band sizing and pacing as the one-minute measurements. The final version separates the two probe replies and also discards pending images on coroutine failure. The worst observed gap in one trial is no guarantee of latency.
 
 ## Where Rust helps
 
@@ -57,6 +94,14 @@ The second run had a lower frame rate but much shorter stalls. Sending a 0.41 MB
 
 The Rust encoder took about 48% less time and produced 12% fewer bytes in this test. An earlier development build took 1,067 and 562 ms respectively with the same encoded sizes. This comparison changes the compression library as well as the language. Translating the painters could give quite different results. The bridge also needs extra buffers, a C compiler at build time and a native binary for each platform. Keep it optional. For another Rust experiment, compare a single painter on a fixed set of galaxies with the same pixel inputs and a check on visual fidelity before porting all 17.
 
+## What terminal-browser contributed
+
+[The pixel-kitty presenter](https://github.com/zenbu-labs/terminal-browser/blob/e1bb06fd2d8a52552b58f87226a2dc62b5dbf437/pixel/engine/crates/pixel-kitty/src/present/mod.rs#L325-L345) checks for frame edits when animation is requested. Its [animation path](https://github.com/zenbu-labs/terminal-browser/blob/e1bb06fd2d8a52552b58f87226a2dc62b5dbf437/pixel/engine/crates/pixel-kitty/src/present/animation.rs#L37-L82) updates damaged rectangles. Hubble borrows the probe and overwrite technique. A zoom can change almost every pixel on a sheet, so Hubble uses edits to make time for movement between transfers. The old image stays untouched until the new one is ready.
+
+The browser also [accounts separately for terminal output and image data](https://github.com/zenbu-labs/terminal-browser/blob/e1bb06fd2d8a52552b58f87226a2dc62b5dbf437/pixel/engine/crates/pixel-core/src/engine/frame.rs#L54-L63). Hubble's `mbps` controls just the replacement stream into the terminal. A one-pixel test on a disposable local Rex 1.1.0-snapshot.3518 server accepted shared memory and inline uploads and rejected raw RGBA file transfer with a request for PNG. Shared memory would need its own lifetime management and a measure of the cost beyond that local handoff.
+
+The same Rex build acknowledged compressed, multi-chunk RGB and RGBA edits and subsequent crop placements. With Hubble and the Rust library, a local PTY relay recorded both probe replies, 17 row edits, 97 synchronized batches and a clean exit on a key. No display client was attached.
+
 ## How Rex and Zellij fit
 
 Hubble is a producer. [Zellij #5428](https://github.com/zellij-org/zellij/pull/5428) taught the multiplexer to receive Kitty images and send them on. Its [original placement cache](https://github.com/zellij-org/zellij/blob/0e6e4404027a187f1399a43bf91bdbd13d9636e1/zellij-server/src/output/mod.rs#L544-L615) skips unchanged geometry for the same image. Hubble now does that at the source. [Outbound zlib](https://github.com/zellij-org/zellij/pull/5608) came later in Zellij. Hubble already used it.
@@ -69,6 +114,14 @@ The existing [command interface](https://github.com/kevinswiber/screensaver.rex#
 
 ## Repeat the measurements
 
+For crop counts, run `luajit tests/render_spec.lua --stats`. To include the earlier version on this branch, pass the path to its script.
+
+```fish
+set earlier (mktemp -d)
+git show 58a2182:hubble-hd.lua > "$earlier/hubble-hd.lua"
+luajit tests/render_spec.lua --stats "$earlier/hubble-hd.lua"
+```
+
 On macOS, [build the library](../rust/README.md#use-the-optional-luajit-bridge), then run these commands from the repository root.
 
 ```fish
@@ -77,11 +130,13 @@ set bench --pane 320x80x8x18 --stats --check-motion
 set small fps=24 scale=0.5 detail=0
 python3 tests/terminal.py $bench --seconds 60 seed=3
 python3 tests/terminal.py $bench --seconds 60 seed=3 fps=24
+python3 tests/terminal.py $bench --seconds 60 seed=3 scale=0.5
 python3 tests/terminal.py $bench --seconds 60 seed=3 $small
-python3 tests/terminal.py $bench --seconds 60 seed=3 $small mbps=8
+python3 tests/terminal.py $bench --seconds 60 --frame-edits seed=3 $small mbps=8
 python3 tests/terminal.py $bench --seconds 60 seed=3 encoder="$encoder"
 python3 tests/terminal.py $bench --seconds 20 --read-mbps 16 seed=3
 python3 tests/terminal.py $bench --seconds 20 --read-mbps 16 seed=3 $small mbps=8
+python3 tests/terminal.py $bench --seconds 20 --read-mbps 16 --frame-edits seed=3 $small mbps=8
 luajit tests/encode.lua "$encoder"
 ```
 

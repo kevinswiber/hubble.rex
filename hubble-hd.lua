@@ -194,6 +194,7 @@ int deflateReset(hubble_zlib *);
 int deflateEnd(hubble_zlib *);
 void *rex_saver_new_v1(void);
 bool rex_saver_start_v1(void *, uint32_t, uint32_t, uint32_t, const uint8_t *, size_t);
+bool rex_saver_edit_v1(void *, uint32_t, uint32_t, uint32_t, const uint8_t *, size_t, uint32_t);
 intptr_t rex_saver_wait_v1(void *, uint32_t, const uint8_t **);
 void rex_saver_free_v1(void *);
 unsigned long deflateBound(hubble_zlib *, unsigned long);
@@ -1700,7 +1701,8 @@ for index = 0, CURVE_STEPS do
   local light = index / CURVE_STEPS * CURVE_TOP
   CURVE[index] = min(255, 262 * (1 - exp(-1.45 * light)) ^ 0.92)
 end
--- Evens out the steps between dim shades.
+-- Dither evens out dim shades. On a coarse grid the pattern itself can flicker
+-- as the picture changes. Fade it out by half scale.
 local DITHER = ffi.new("float[64]")
 for y = 0, 7 do
   for x = 0, 7 do
@@ -1709,7 +1711,7 @@ for y = 0, 7 do
       value = value + mask * (bit.rshift(both, shift) % 2) + mask / 2 * (bit.rshift(x, shift) % 2)
       mask = mask / 4
     end
-    DITHER[y * 8 + x] = (value + 0.5) / 64
+    DITHER[y * 8 + x] = 0.5 + ((value + 0.5) / 64 - 0.5) * max(0, 2 * OPTIONS.scale - 1)
   end
 end
 
@@ -1769,6 +1771,12 @@ local function scaled(size, fraction)
   return max(2, floor(size * fraction / 2) * 2)
 end
 
+-- Only the terminal's crop needs even dimensions. An image 802 pixels wide
+-- can be painted on exactly 401 samples at half scale.
+local function samples(size)
+  return max(2, floor(size * OPTIONS.scale + 0.5))
+end
+
 ---@param width integer The pane's, in pixels.
 ---@param height integer
 function Field.new(width, height)
@@ -1776,7 +1784,7 @@ function Field.new(width, height)
     LATTICE[index] = random()
   end
   local self = setmetatable({ sheets = {}, width = width, height = height }, Field)
-  local largest = 0
+  local largest, painted = 0, 0
   for index, plan in ipairs(SHEETS) do
     if plan.name == "pass" and OPTIONS.through == 0 then
       break
@@ -1803,11 +1811,12 @@ function Field.new(width, height)
     }
     sheet.reach = sqrt(sheet.width ^ 2 + sheet.height ^ 2) / 2
     sheet.from, sheet.to = ffi.new("int[?]", sheet.height), ffi.new("int[?]", sheet.height)
-    largest = max(largest, scaled(sheet.width, OPTIONS.scale) * scaled(sheet.height, OPTIONS.scale))
+    largest = max(largest, sheet.width * sheet.height)
+    painted = max(painted, samples(sheet.width) * samples(sheet.height))
     self.sheets[index], self[plan.name] = sheet, sheet
   end
   self.view, self.scaled = {}, {}
-  self.light = ffi.new("float[?]", largest * 3)
+  self.light = ffi.new("float[?]", painted * 3)
   self.bytes = ffi.new("uint8_t[?]", largest * 4)
   self.library = { spirals = {} }
 
@@ -2640,6 +2649,39 @@ local function develop(self, sheet)
   return width * sheet.height * depth
 end
 
+-- Kitty crops in whole source pixels. Sending a half-size image would make every
+-- step of the zoom twice as big, even at 60 fps. Repeat samples before compression
+-- so the terminal can move by the same increments as at full detail. Work from
+-- the end, so the expanded image never overwrites a sample still to be read.
+local function expand(bytes, view, width, height)
+  local pixels = ffi.cast("uint32_t *", bytes)
+  local stride = width * (view.opaque and 3 or 4)
+  local across, down = view.width / width, view.height / height
+  local last
+  for y = height - 1, 0, -1 do
+    local row = floor((y + 0.5) * down)
+    if row == last then
+      ffi.copy(bytes + y * stride, bytes + (y + 1) * stride, stride)
+    else
+      local from, to = row * view.width, y * width
+      for x = width - 1, 0, -1 do
+        local sample = from + floor((x + 0.5) * across)
+        if view.opaque then
+          local a, b = (to + x) * 3, sample * 3
+          bytes[a], bytes[a + 1], bytes[a + 2] = bytes[b], bytes[b + 1], bytes[b + 2]
+        else
+          pixels[to + x] = pixels[sample]
+        end
+      end
+      last = row
+    end
+    if y % 8 == 0 then
+      pause()
+    end
+  end
+  return stride * height
+end
+
 ---How much of its light a galaxy shows at an age and a size. New ones come up out of the dark. The
 ---view goes through some, and there is less of one ahead all the time. The others only fade as they
 ---near, from when they are `from` of the sheet's height across.
@@ -2693,16 +2735,17 @@ function Field:draw(sheet, seconds)
     fine = min(fine, behind + (1 - behind) * smooth(0, SHARPEN, sheet.time - newest))
     soft = min(soft, 1e3) * scaled(sheet.height, fine) / sheet.height
   end
-  -- Keep the field, its population and the hand-off between sheets at their original size.
-  -- Only the raster and the crop the terminal takes from it get smaller.
+  -- Keep the simulation and the zoom independent of the painting resolution.
+  local width, height = sheet.width, sheet.height
   if #sheet.galaxies == 0 and not sheet.opaque then
     -- An empty foreground layer needs only one transparent tile, even in a large pane.
+    width, height = 2, 2
     view = self.view
     view.width, view.height, view.from, view.to, view.opaque = 2, 2, sheet.from, sheet.to, false
   elseif sheet.name == "pass" or OPTIONS.scale < 1 then
     view = self.view
-    local fraction = fine * OPTIONS.scale
-    view.width, view.height = scaled(sheet.width, fraction), scaled(sheet.height, fraction)
+    width, height = scaled(sheet.width, fine), scaled(sheet.height, fine)
+    view.width, view.height = samples(width), samples(height)
     view.from, view.to, view.opaque = sheet.from, sheet.to, sheet.opaque
     view.smooth = fine < 0.75
     fine = view.height / sheet.height
@@ -2848,8 +2891,12 @@ function Field:draw(sheet, seconds)
     good_for = min(good_for, sync - sheet.time)
   end
   sheet.good_for = max(0.005, good_for)
-  sheet.image_width, sheet.image_height = view.width, view.height
-  return develop(self, view)
+  sheet.image_width, sheet.image_height = width, height
+  local length = develop(self, view)
+  if width ~= view.width or height ~= view.height then
+    return expand(self.bytes, view, width, height)
+  end
+  return length
 end
 
 ---A star's image: RGBA, square, and an odd number of pixels wide.
@@ -3164,18 +3211,26 @@ function Packer.new(most)
     ffi.gc(worker, function(handle)
       lib.rex_saver_free_v1(handle)
     end)
-    return setmetatable({ lib = lib, worker = worker, result = ffi.new("const uint8_t *[1]") }, Packer)
+    local edits = pcall(function()
+      return lib.rex_saver_edit_v1
+    end)
+    return setmetatable({ lib = lib, worker = worker, result = ffi.new("const uint8_t *[1]"), edits = edits }, Packer)
   end
   local stream, bound = nil, most + 64
   if zlib then
     stream = ffi.new("hubble_zlib")
-    assert(zlib.deflateInit_(stream, 1, zlib.zlibVersion(), ffi.sizeof("hubble_zlib")) == 0, "zlib won't start")
+    -- A little more searching pays for itself on repeated samples.
+    local level = OPTIONS.scale < 1 and 3 or 1
+    assert(zlib.deflateInit_(stream, level, zlib.zlibVersion(), ffi.sizeof("hubble_zlib")) == 0, "zlib won't start")
     ffi.gc(stream, function(handle)
       zlib.deflateEnd(handle)
     end)
     bound = tonumber(zlib.deflateBound(stream, most)) + 64
   end
-  return setmetatable({ stream = stream, most = most, bound = bound, small = ffi.new("uint8_t[?]", bound) }, Packer)
+  return setmetatable(
+    { stream = stream, most = most, bound = bound, small = ffi.new("uint8_t[?]", bound), edits = stream ~= nil },
+    Packer
+  )
 end
 
 -- Each sheet can have one packed image waiting for its turn. Reuse its buffer.
@@ -3193,12 +3248,19 @@ end
 ---@param height integer
 ---@param depth integer Bytes to a pixel.
 ---@param room? { text: ffi.cdata*, size: integer } What an earlier one left, to write over.
+---@param row? integer For an edit, the first row to read and overwrite in the image.
 ---@return { text: ffi.cdata*, size: integer, length: integer } room
-function Packer:pack(id, bytes, width, height, depth, room)
+function Packer:pack(id, bytes, width, height, depth, room, row)
   local stream, small, length = self.stream, self.small, width * height * depth
-  assert(length <= ffi.sizeof(bytes), "image exceeds its pixel buffer")
+  local offset = (row or 0) * width * depth
+  assert(offset >= 0 and offset + length <= ffi.sizeof(bytes), "image exceeds its pixel buffer")
+  local data = bytes + offset
   if self.worker then
-    assert(self.lib.rex_saver_start_v1(self.worker, id, width, height, bytes, length), "encoder is busy")
+    if row then
+      assert(self.lib.rex_saver_edit_v1(self.worker, id, width, height, data, length, row), "encoder is busy")
+    else
+      assert(self.lib.rex_saver_start_v1(self.worker, id, width, height, data, length), "encoder is busy")
+    end
     -- A large image may take more than a frame. Return to the display loop at each deadline.
     repeat
       pause()
@@ -3221,7 +3283,7 @@ function Packer:pack(id, bytes, width, height, depth, room)
     local taken, PIECE = 0, 131072
     while taken < length do
       local count = min(PIECE, length - taken)
-      stream.next_in, stream.avail_in = bytes + taken, count
+      stream.next_in, stream.avail_in = data + taken, count
       taken = taken + count
       local result = zlib.deflate(stream, taken == length and 4 or 0)
       assert(result == (taken == length and 1 or 0), "zlib could not compress an image")
@@ -3229,12 +3291,12 @@ function Packer:pack(id, bytes, width, height, depth, room)
     end
     packed = tonumber(stream.total_out)
   else
-    ffi.copy(small, bytes, length)
+    ffi.copy(small, data, length)
   end
   small[packed], small[packed + 1] = 0, 0
 
   local pieces = math.ceil(packed / 3072)
-  local needs = pieces * (4096 + 12) + 80
+  local needs = pieces * (4096 + 16) + 128
   room = reserve(room, needs)
   local text, at = room.text, 0
   local function put(words)
@@ -3245,9 +3307,10 @@ function Packer:pack(id, bytes, width, height, depth, room)
     local more = piece < pieces - 1 and 1 or 0
     if piece == 0 then
       local how = stream and "o=z," or ""
-      put(("%s_Ga=t,t=d,f=%d,%ss=%d,v=%d,i=%d,q=2,m=%d;"):format(ESC, depth * 8, how, width, height, id, more))
+      local action = row and ("a=f,r=1,X=1,x=0,y=%d"):format(row) or "a=t"
+      put(("%s_G%s,t=d,f=%d,%ss=%d,v=%d,i=%d,q=2,m=%d;"):format(ESC, action, depth * 8, how, width, height, id, more))
     else
-      put(ESC .. "_Gm=" .. more .. ",q=2;")
+      put(ESC .. (row and "_Ga=f,m=" or "_Gm=") .. more .. ",q=2;")
     end
     local first, last = piece * 3072, min(packed, piece * 3072 + 3072)
     for from = first, last - 1, 3 do
@@ -3267,6 +3330,28 @@ function Packer:pack(id, bytes, width, height, depth, room)
   end
   room.length = at
   return room
+end
+
+-- A multi-chunk Kitty transfer cannot be interrupted to move the visible images.
+-- For a large replacement, build an unplaced image with independent row edits.
+-- Each one can finish between frames. A single row or the blank base may cost
+-- more than the target. Only the encoded edits survive the next drawing.
+function Packer:bands(id, bytes, width, height, depth, room, target)
+  local edits, row = {}, 0
+  local rows = max(1, floor(height * target / room.length))
+  while row < height do
+    rows = min(rows, height - row)
+    self.band = self:pack(id, bytes, width, rows, depth, self.band, row)
+    local length = self.band.length
+    if length <= target or rows == 1 then
+      edits[#edits + 1] = ffi.string(self.band.text, length)
+      row = row + rows
+    end
+    -- Aim a little low. A band through the bright center costs more than its neighbors.
+    rows = max(1, min(rows * 2, floor(rows * 0.9 * target / length)))
+  end
+  ffi.fill(bytes, width * height * depth)
+  return self:pack(id, bytes, width, height, depth, room), edits
 end
 
 -- The alternate screen, no cursor, and clicks. The pane's edge, which no image covers, goes black.
@@ -3309,7 +3394,7 @@ local function star_id(star)
 end
 
 ---@return boolean again Whether to start over, for a pane of another shape.
-local function play()
+local function play(frame_edits)
   local columns, rows, width, height = pane_size()
   local shape = width / height
   local field = Field.new(width, height)
@@ -3318,6 +3403,7 @@ local function play()
   local star_height = height
   local star_size = star_reach(star_height, STAR_SIZES) * 2 + 1
   local packer = Packer.new(max(ffi.sizeof(field.bytes), star_size * star_size * 4))
+  local target = frame_edits and packer.edits and max(32768, floor(UPLOAD_RATE / FPS))
   local shown_at -- When the first sheets were ready.
 
   -- Where the show has got to, in seconds.
@@ -3354,8 +3440,12 @@ local function play()
         sheet.at, sheet.count_drawn = at, sheet.count_drawn + 1
         local id = sheet_id(sheet, sheet.count_drawn)
         local wide, tall = sheet.image_width, sheet.image_height
-        sheet.room = packer:pack(id, field.bytes, wide, tall, sheet.opaque and 3 or 4, sheet.room)
-        sheet.ready = { at = at, id = id, width = wide, height = tall, pair = sheet.crossed }
+        local depth, edits = sheet.opaque and 3 or 4, nil
+        sheet.room = packer:pack(id, field.bytes, wide, tall, depth, sheet.room)
+        if target and sheet.shown and sheet.room.length > 2 * target then
+          sheet.room, edits = packer:bands(id, field.bytes, wide, tall, depth, sheet.room, target)
+        end
+        sheet.ready = { at = at, id = id, width = wide, height = tall, pair = sheet.crossed, edits = edits }
         sheet.takes = sheet.takes * 0.7 + (clock() - began) * 0.3
       else
         coroutine.yield("idle")
@@ -3372,7 +3462,7 @@ local function play()
     end
   end)
 
-  -- One complete upload at a time. Charge its actual size, including base64 and the Kitty
+  -- One complete transfer at a time. Charge its actual size, including base64 and the Kitty
   -- commands. Time spent blocked in write counts. Never save up credit for a burst after idle.
   local next_upload = 0
   local function preload()
@@ -3387,11 +3477,21 @@ local function play()
       end
     end
     if first then
-      if UPLOAD_RATE then
-        next_upload = now() + first.room.length / UPLOAD_RATE
+      local ready = first.ready
+      local text, length = first.room.text, first.room.length
+      if ready.part then
+        text = ready.edits[ready.part]
+        length = #text
       end
-      send(first.room.text, first.room.length)
-      first.ready.sent = true
+      if UPLOAD_RATE then
+        next_upload = now() + length / UPLOAD_RATE
+      end
+      send(text, length)
+      if ready.edits and (ready.part or 0) < #ready.edits then
+        ready.part = (ready.part or 0) + 1
+      else
+        ready.sent, ready.edits = true, nil
+      end
     end
   end
 
@@ -3499,6 +3599,17 @@ local function play()
     preload()
   end
 
+  -- Delete-all only covers visible placements. A preloaded image can be
+  -- entirely offscreen, including when a key arrives between row edits.
+  local function discard_pending()
+    for _, sheet in ipairs(field.sheets) do
+      local ready = sheet.ready
+      if ready and (ready.sent or ready.part) then
+        send(("%s_Ga=d,d=I,i=%d,q=2%s"):format(ESC, ready.id, ST))
+      end
+    end
+  end
+
   local started, last = now(), nil
   local next_frame, checked = started, started
   while true do
@@ -3523,6 +3634,7 @@ local function play()
       local new_columns, new_rows, new_width, new_height = pane_size()
       if new_columns ~= columns or new_rows ~= rows or new_width ~= width or new_height ~= height then
         if math.abs(new_width / new_height / shape - 1) > 0.04 then
+          discard_pending()
           send(ESC .. "_Ga=d,d=A,q=2" .. ST .. ESC .. "[2J")
           return true
         end
@@ -3546,6 +3658,7 @@ local function play()
       if now() < pause_at then
         local ok, said = coroutine.resume(work)
         if not ok then
+          discard_pending()
           error(said, 0)
         end
         idle = said == "idle"
@@ -3553,6 +3666,7 @@ local function play()
     end
     local typed = input(idle and min(0.25, next_frame - now()) or 0)
     if typed ~= "" and now() - started > GRACE_SECONDS and touched(typed) then
+      discard_pending()
       return false
     end
   end
@@ -3561,6 +3675,18 @@ end
 ---Whether the terminal has the graphics protocol.
 local function has_graphics()
   return ask(ESC .. "_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA" .. ST):find("_Gi=31;OK", 1, true) ~= nil
+end
+
+-- Some terminals omit the frame number from an edit reply. Wait for the
+-- upload's answer separately so its OK can't be mistaken for an edit.
+local function has_frame_edits()
+  local stored = ask(ESC .. "_Ga=t,i=1,s=1,v=1,f=32;AAAAAA==" .. ST)
+  local answer = ""
+  if stored:find("_Gi=1;OK" .. ST, 1, true) then
+    answer = ask(ESC .. "_Ga=f,i=1,r=1,X=1,s=1,v=1,f=32;AAAA/w==" .. ST)
+  end
+  send(ESC .. "_Ga=d,d=I,i=1,q=2" .. ST)
+  return answer:find("_Gi=1,r=1;OK" .. ST, 1, true) or answer:find("_Gi=1;OK" .. ST, 1, true)
 end
 
 local function main()
@@ -3575,9 +3701,10 @@ local function main()
   if OPTIONS.trust > 0 or has_graphics() then
     send(ENTER)
     ok, err = pcall(function()
+      local edits = UPLOAD_RATE and OPTIONS.trust == 0 and has_frame_edits()
       repeat
         measure()
-      until not play()
+      until not play(edits)
     end)
     send(LEAVE)
   else

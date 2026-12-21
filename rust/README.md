@@ -50,6 +50,8 @@ fn draw(out: &mut impl Write, rgb: &[u8]) -> io::Result<()> {
 
 Pass packed RGB or RGBA rows without padding. One writer must finish the whole upload before another graphics command. Choose unique nonzero image IDs and reuse a placement ID to move a crop. `delete` frees the named image and its placements. A write error can leave a partial transfer. The caller handles terminal capability checks, input, cleanup, time and backpressure.
 
+If the terminal acknowledges [Kitty frame edits](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data), use `encoder.edit(out, &image, [x, y, width, height], pixels)` to overwrite a rectangle in the first frame. The slice holds just that rectangle. This overwrites transparent pixels too. To avoid showing unfinished work, edit a second, unplaced image while moving the crop of the first. Place the new one after the last edit and delete the old one. Each edit is a complete transfer and can span several 4096-character chunks.
+
 ## Use the optional LuaJIT bridge
 
 On macOS, build and try the library from the repository root.
@@ -64,6 +66,8 @@ The same absolute path goes in `settings.encoder` in Hubble's Lua module. Only l
 
 The bridge copies a single raster into a reusable buffer. One worker runs the same Rust encoder as Dusk. Lua can wait up to its next drawing deadline, move the visible sheets and check input while the worker is busy. It copies the completed command into the waiting sheet's buffer before the worker can reuse it. The worker never calls Lua or writes to the terminal. Shutdown joins it even if a frame was in progress.
 
+For paced replacements, Hubble can also submit a band of rows to the worker. The motion settings, decision to split an image and timing of each write stay in Lua. A library built before `rex_saver_edit_v1` still supports whole images.
+
 ## Check it
 
 ```fish
@@ -72,6 +76,7 @@ cargo clippy --locked --manifest-path rust/Cargo.toml --all-targets --all-featur
 cargo fmt --manifest-path rust/Cargo.toml --check
 luajit tests/encode.lua "$encoder"
 python3 tests/terminal.py --check-motion --stats seed=3 encoder="$encoder"
+python3 tests/terminal.py --frame-edits --check-motion --stats --pane 320x80x8x18 seed=3 scale=0.5 mbps=8 encoder="$encoder"
 ```
 
 The last two commands use the built library above. See [the measurements](../docs/rendering.md) for the difference between encoding the same images and running a live animation.

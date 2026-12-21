@@ -6,7 +6,14 @@ use std::io::{Cursor, ErrorKind};
 #[test]
 fn round_trips_single_and_multi_chunk_images() {
     let mut encoder = Encoder::default();
-    for (side, depth) in [(1, 3), (99, 4), (97, 3), (1, 4)] {
+    for (side, depth, edit) in [
+        (1, 3, false),
+        (99, 4, false),
+        (97, 3, false),
+        (1, 4, false),
+        (97, 3, true),
+        (99, 4, true),
+    ] {
         let mut state = 42u32;
         let pixels: Vec<_> = (0..side * side * depth)
             .map(|_| {
@@ -15,7 +22,24 @@ fn round_trips_single_and_multi_chunk_images() {
             })
             .collect();
         let mut data = Vec::new();
-        encoder.upload(&mut data, 23, side, side, &pixels).unwrap();
+        if edit {
+            let base = vec![0; ((side + 2) * (side + 3) * depth) as usize];
+            let image = encoder
+                .upload(&mut data, 23, side + 2, side + 3, &base)
+                .unwrap();
+            data.clear();
+            assert!(
+                encoder
+                    .edit(&mut data, &image, [3, 3, side, side], &pixels)
+                    .is_err()
+            );
+            assert!(data.is_empty());
+            encoder
+                .edit(&mut data, &image, [2, 3, side, side], &pixels)
+                .unwrap();
+        } else {
+            encoder.upload(&mut data, 23, side, side, &pixels).unwrap();
+        }
         let data = std::str::from_utf8(&data).unwrap();
         let chunks: Vec<_> = data
             .strip_suffix("\x1b\\")
@@ -28,7 +52,10 @@ fn round_trips_single_and_multi_chunk_images() {
             let (command, payload) = chunk.split_once(';').unwrap();
             let more = index + 1 < chunks.len();
             let header = if index == 0 {
-                format!("a=t,t=d,f={},o=z,s={side},v={side},i=23,", depth * 8)
+                let action = if edit { "a=f,r=1,X=1,x=2,y=3," } else { "a=t," };
+                format!("{action}t=d,f={},o=z,s={side},v={side},i=23,", depth * 8)
+            } else if edit {
+                "a=f,".to_owned()
             } else {
                 String::new()
             };

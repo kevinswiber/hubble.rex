@@ -12,6 +12,7 @@ struct Job {
     id: u32,
     width: u32,
     height: u32,
+    row: Option<u32>,
     pixels: Vec<u8>,
     output: Vec<u8>,
 }
@@ -32,7 +33,14 @@ extern "C" fn rex_saver_new_v1() -> *mut Worker {
         for mut job in requests {
             job.output.clear();
             if encoder
-                .upload(&mut job.output, job.id, job.width, job.height, &job.pixels)
+                .encode(
+                    &mut job.output,
+                    job.id,
+                    job.width,
+                    job.height,
+                    &job.pixels,
+                    job.row.map(|y| [0, y]),
+                )
                 .is_err()
                 || reply.send(job).is_err()
             {
@@ -61,6 +69,32 @@ unsafe extern "C" fn rex_saver_start_v1(
     pixels: *const u8,
     len: usize,
 ) -> bool {
+    unsafe { start(worker, id, width, height, pixels, len, None) }
+}
+
+// SAFETY: same as start. The caller checks that the rows fit in the image.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn rex_saver_edit_v1(
+    worker: *mut Worker,
+    id: u32,
+    width: u32,
+    height: u32,
+    pixels: *const u8,
+    len: usize,
+    row: u32,
+) -> bool {
+    unsafe { start(worker, id, width, height, pixels, len, Some(row)) }
+}
+
+unsafe fn start(
+    worker: *mut Worker,
+    id: u32,
+    width: u32,
+    height: u32,
+    pixels: *const u8,
+    len: usize,
+    row: Option<u32>,
+) -> bool {
     let worker = unsafe { &mut *worker };
     if pixels.is_null() || len > isize::MAX as usize {
         return false;
@@ -71,6 +105,7 @@ unsafe extern "C" fn rex_saver_start_v1(
     job.id = id;
     job.width = width;
     job.height = height;
+    job.row = row;
     job.pixels.clear();
     job.pixels
         .extend_from_slice(unsafe { std::slice::from_raw_parts(pixels, len) });

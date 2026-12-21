@@ -3,7 +3,7 @@
 
     python3 tests/terminal.py                      # eight seconds, then a key
     python3 tests/terminal.py --seconds 30 seed=7  # longer, with settings for the saver
-    python3 tests/terminal.py --seconds 20 --read-mbps 16 --stats --check-motion fps=24 scale=0.5 detail=0 mbps=8
+    python3 tests/terminal.py --seconds 20 --read-mbps 16 --stats --check-motion --frame-edits fps=24 scale=0.5 detail=0 mbps=8
     python3 tests/terminal.py --no-graphics        # a terminal that can't show images
     python3 tests/terminal.py --seconds 60 --stats --pane 320x80x8x18 seed=3  # what it costs
 
@@ -40,6 +40,7 @@ parser.add_argument("--stats", action="store_true", help="also say what it cost:
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
 parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame, keeping cell size and aspect")
 parser.add_argument("--check-motion", action="store_true", help="require a moving crop and a replacement near image")
+parser.add_argument("--frame-edits", action="store_true", help="support and require a replacement using Kitty frame edits")
 parser.add_argument("settings", nargs="*", help="settings for the saver, such as seed=7")
 options = parser.parse_args()
 settings = dict(word.split("=", 1) for word in options.settings if "=" in word)
@@ -68,6 +69,7 @@ fcntl.ioctl(terminal, termios.TIOCSWINSZ, size)
 output, frames = bytearray(), []
 started, answered, key_at, closed_at = time.monotonic(), False, None, None
 next_read = started
+probe_start = 0
 while time.monotonic() - started < options.seconds + 6:
     if select.select([terminal], [], [], 0.02)[0]:
         if options.read_mbps and (answered or trusted):
@@ -83,15 +85,25 @@ while time.monotonic() - started < options.seconds + 6:
             next_read = max(next_read, time.monotonic() - 0.01) + 8 * len(data) / (options.read_mbps * 1e6)
         # The end of a frame can come in two parts.
         frames += [time.monotonic()] * (bytes(output[1 - len(FRAME_END) :]) + data).count(FRAME_END)
+        query = not trusted and not frames and b"\x1b[c" in bytes(output[-2:]) + data
         output += data
         if resize and frames:
             fcntl.ioctl(terminal, termios.TIOCSWINSZ, resize)
             resize = None
-        if not trusted and not answered and b"\x1b[c" in output:
-            # It asks whether an image would load, then what kind of terminal this is. One that has
-            # no graphics answers only the second.
-            answered = True
-            os.write(terminal, (b"" if options.no_graphics else b"\x1b_Gi=31;OK\x1b\\") + b"\x1b[?62;22c")
+        if query:
+            # A terminal may accept the base image but ignore the edit entirely.
+            probe = output[probe_start:]
+            probe_start = len(output)
+            reply = b""
+            if not answered:
+                answered = True
+                if not options.no_graphics:
+                    reply = b"\x1b_Gi=31;OK\x1b\\"
+            elif b"\x1b_Ga=t,i=1," in probe:
+                reply = b"\x1b_Gi=1;OK\x1b\\"
+            elif b"\x1b_Ga=f,i=1," in probe and options.frame_edits:
+                reply = b"\x1b_Gi=1,r=1;OK\x1b\\"
+            os.write(terminal, reply + b"\x1b[?62;22c")
     if key_at is None and time.monotonic() - started > options.seconds:
         key_at = time.monotonic()
         os.write(terminal, b"q")
@@ -111,32 +123,55 @@ else:
     images, placements, upload, uploads = {}, {}, None, 0
     first_end = output.find(FRAME_END)
     replacements = largest = puts = 0
+    edits = edited_images = 0
+    rows_edited = {}
     moved = resized = False
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
 
     def finish(keys, chunks):
         """An upload's last part has come: the image is as large as it says, and is kept."""
+        global edits
         pixels = base64.b64decode(b"".join(chunks), validate=True)
         if keys.get("o") == "z":
             pixels = zlib.decompress(pixels)
         width, height = int(keys["s"]), int(keys["v"])
         if len(pixels) != width * height * int(keys["f"]) // 8:
             problems.append(f"image {keys} came as {len(pixels)} bytes")
-        images[int(keys["i"])] = (width, height)
-        sent[int(keys["i"])] = sum(len(chunk) for chunk in chunks)
+        image = int(keys["i"])
+        size = sum(len(chunk) for chunk in chunks)
+        if keys["a"] == "f":
+            first = int(keys.get("y", 0))
+            if not options.frame_edits or image not in sent or any(key[0] == image for key in placements):
+                problems.append(f"unexpected edit or edit to a visible image: {keys}")
+                return
+            if keys.get("r") != "1" or keys.get("X") != "1" or keys.get("x") != "0":
+                problems.append(f"expected an overwrite of whole rows: {keys}")
+            if (first != rows_edited.get(image, 0) or width != images[image][0]
+                    or first + height > images[image][1]):
+                problems.append(f"missing, overlapping or out-of-bounds rows: {keys}")
+            rows_edited[image] = first + height
+            sent[image] += size
+            edits += 1
+        else:
+            images[image] = (width, height)
+            sent[image] = size
 
     for command in GRAPHICS.finditer(output):
         keys = dict(pair.split("=") for pair in command[1].decode().split(","))
         action = keys.get("a")
+        if keys.get("i") == "1" and command.start() < first_end:
+            continue  # Only the one-pixel edit probe uses this ID.
         if command[2] and len(command[2]) > 4096:
             problems.append("Kitty chunk over 4096 bytes")
         if upload is not None:
-            if set(keys) - {"m", "q"}:
+            expected_action = "f" if upload[0]["a"] == "f" else None
+            if action != expected_action or set(keys) - {"a", "m", "q"}:
                 problems.append(f"a command came in the middle of an upload: {keys}")
             upload[1].append(command[2] or b"")
-        elif action == "t":
+        elif action in ("t", "f"):
             begin = command.start()
-            upload, uploads = (keys, [command[2] or b""]), uploads + 1
+            upload = (keys, [command[2] or b""])
+            uploads += action == "t"
         elif action == "p":
             puts += 1
             image = int(keys["i"])
@@ -144,6 +179,10 @@ else:
                 problems.append(f"a placement of image {image}, which isn't there")
                 continue
             width, height = images[image]
+            if image in rows_edited:
+                if rows_edited.pop(image) != height:
+                    problems.append(f"placed an incomplete edit of image {image}")
+                edited_images += 1
             x, y, w, h = (int(keys[name]) for name in "xywh")
             if x < 0 or y < 0 or w < 1 or h < 1 or x + w > width or y + h > height:
                 problems.append(f"a placement shows {keys}, outside its image of {width}x{height}")
@@ -162,10 +201,14 @@ else:
                 layer[0], layer[1] = layer[0] + 1, layer[1] + sent.pop(image)
         elif action == "d" and keys["d"] == "I":
             images.pop(int(keys["i"]), None)
+            rows_edited.pop(int(keys["i"]), None)
+            sent.pop(int(keys["i"]), None)
             placements = {key: value for key, value in placements.items() if key[0] != int(keys["i"])}
         elif action == "d" and keys["d"] == "i":
             placements.pop((int(keys["i"]), keys["p"]), None)
         elif action == "d" and keys["d"] == "A":
+            if rows_edited or any(2 <= image <= 13 for image in sent):
+                problems.append("left an unplaced sheet behind")
             images, placements = {}, {}
         if upload is not None and keys.get("m", "0") == "0":
             finish(*upload)
@@ -177,6 +220,8 @@ else:
 
     if upload is not None:
         problems.append("incomplete image")
+    if options.frame_edits and not edited_images:
+        problems.append("no image was replaced in bands")
     expected = {1, 2, 3}
     if float(settings.get("through", 1)) > 0:
         expected.update((4, 5, 6))
@@ -195,10 +240,10 @@ else:
         if len(frames) > fps * seconds + 3:
             problems.append(f"exceeded {fps} fps")
         if mbps > 0 and closed_at:
-            # Each image buys a delay before the next. Allow one whole image in flight.
+            # Each transfer buys a delay before the next. Allow one transfer in flight.
             budget = max(1, mbps) * 1e6 / 8 * (closed_at - frames[0])
             if replacements > budget + largest:
-                problems.append(f"replacement uploads exceed {mbps:g} Mbps plus one image")
+                problems.append(f"replacement uploads exceed {mbps:g} Mbps plus one transfer")
     if frames and options.stats:
         # The child waited 0.2 s before it started.
         ran, first = (closed_at or ended) - started - 0.2, frames[0] - started - 0.2
@@ -213,7 +258,9 @@ else:
               f"{late} waits of over {threshold * 1000:.1f} ms")
         print(f"processor {processor:.1f} s, {100 * processor / ran:.0f}% of a core, memory {memory:.0f} MB at most")
         print(f"sent {megabytes:.0f} MB, {megabytes / ran:.2f} MB a second")
-        print(f"replacement uploads {replacements / 1e6:.2f} MB, largest {largest / 1e6:.3f} MB")
+        print(f"replacement uploads {replacements / 1e6:.2f} MB, largest transfer {largest / 1e6:.3f} MB")
+        if edits:
+            print(f"{edits} row edits, {edited_images} edited images placed")
         for z, (count, size) in sorted(layers.items()):
             print(f"  {LAYERS.get(z, z)}: {count} images, {size / 1e6:.1f} MB")
     if closed_at is None:

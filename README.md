@@ -70,13 +70,13 @@ luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 
 ### Over a slower connection
 
-Try smaller images and pace their replacements. The flight keeps its usual speed.
+Try `scale=0.5` first. It keeps the usual 60 fps target and the same zoom steps. The image is softer. To limit traffic further, pace the replacement images and lower the frame rate.
 
 ```fish
 luajit hubble-hd.lua fps=24 scale=0.5 detail=0 mbps=8
 ```
 
-The same settings work in `hubble.setup({ settings = { fps = 24, scale = 0.5, detail = 0, mbps = 8 } })`. They affect every viewer of the pane. Smaller sheets are softer. If a replacement has to wait, the old sheet keeps zooming and the next change can be more visible. Leave out `mbps` if smooth fades matter more.
+The same settings work in `hubble.setup({ settings = { fps = 24, scale = 0.5, detail = 0, mbps = 8 } })`. They affect every viewer of the pane. If the terminal can edit images, Hubble sends large replacements in bands while the old sheet keeps moving. The flight keeps its speed, but a tight budget makes turns and fades less frequent. Leave out `mbps` if smooth fades matter more.
 
 Lowering `fps` alone mostly saves small commands that move images. [What the measurements show](docs/rendering.md) explains why, how the budget works and when the optional Rust encoder helps.
 
@@ -180,8 +180,8 @@ These are `hubble-hd`'s. All but `only` and `encoder` take a number.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `fps` | `60` | Target frames per second, rounded down and limited to 1 through 60. |
-| `scale` | `1` | Fraction of each sheet's width and height to draw, limited to 0.25 through 1. At 0.5 the sheet has a quarter as many pixels. |
-| `mbps` | `0` | Pace replacement images in decimal megabits per second. Zero or less turns pacing off. Positive values below 1 use 1. The first field, stars and placement commands are outside this budget. A whole image can go at once. |
+| `scale` | `1` | Fraction of each sheet's width and height to paint, limited to 0.25 through 1. At 0.5 Hubble paints a quarter as many samples and repeats each in a 2×2 block before compression. The terminal keeps the usual image dimensions. |
+| `mbps` | `0` | Pace replacement uploads in decimal megabits per second. Zero or less turns pacing off. Positive values below 1 use 1. The initial field, star atlas and placement commands are outside this budget. One transfer can go at once. This can be a whole image. |
 | `encoder` | `""` | Absolute path of a trusted [Rust encoder built for LuaJIT](rust/README.md#use-the-optional-luajit-bridge). Empty uses the built-in packer. |
 | `speed` | `1` | How fast the view moves in. `2` is twice as fast. |
 | `space` | `1` | How long the wait is between one lot of big galaxies and the next. `2` is twice as long. |

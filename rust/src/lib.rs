@@ -51,6 +51,34 @@ impl Encoder {
         height: u32,
         pixels: &[u8],
     ) -> io::Result<Image> {
+        self.encode(out, id, width, height, pixels, None)?;
+        Ok(Image { id, width, height })
+    }
+
+    /// Overwrite a rectangle in the first frame of an existing image. Probe
+    /// for Kitty frame edits first. Finish each edit before the next command.
+    pub fn edit(
+        &mut self,
+        out: &mut impl Write,
+        image: &Image,
+        [x, y, w, h]: [u32; 4],
+        pixels: &[u8],
+    ) -> io::Result<()> {
+        if !image.contains(x, y, w, h) {
+            return Err(invalid());
+        }
+        self.encode(out, image.id, w, h, pixels, Some([x, y]))
+    }
+
+    fn encode(
+        &mut self,
+        out: &mut impl Write,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        edit: Option<[u32; 2]>,
+    ) -> io::Result<()> {
         let area = (width as usize)
             .checked_mul(height as usize)
             .ok_or_else(invalid)?;
@@ -74,10 +102,12 @@ impl Encoder {
         // 3072 raw bytes give 4096 base64 characters, the limit per command.
         let mut chunk = [0; 4096];
         let mut pieces = self.scratch[..size].chunks(3072).peekable();
-        write!(
-            out,
-            "\x1b_Ga=t,t=d,f={bits},o=z,s={width},v={height},i={id},"
-        )?;
+        if let Some([x, y]) = edit {
+            write!(out, "\x1b_Ga=f,r=1,X=1,x={x},y={y},")?;
+        } else {
+            out.write_all(b"\x1b_Ga=t,")?;
+        }
+        write!(out, "t=d,f={bits},o=z,s={width},v={height},i={id},")?;
         while let Some(piece) = pieces.next() {
             let more = pieces.peek().is_some();
             let n = STANDARD.encode_slice(piece, &mut chunk).unwrap();
@@ -86,13 +116,20 @@ impl Encoder {
             out.write_all(b"\x1b\\")?;
             if more {
                 out.write_all(b"\x1b_G")?;
+                if edit.is_some() {
+                    out.write_all(b"a=f,")?;
+                }
             }
         }
-        Ok(Image { id, width, height })
+        Ok(())
     }
 }
 
 impl Image {
+    fn contains(&self, x: u32, y: u32, w: u32, h: u32) -> bool {
+        w > 0 && h > 0 && w <= self.width.saturating_sub(x) && h <= self.height.saturating_sub(y)
+    }
+
     /// Put a pixel crop at the cursor, stretched to a rectangle of cells.
     /// Reuse a placement ID to replace it in place without moving the cursor.
     pub fn place(
@@ -103,14 +140,7 @@ impl Image {
         [cols, rows]: [u16; 2],
         z: i32,
     ) -> io::Result<()> {
-        if placement == 0
-            || cols == 0
-            || rows == 0
-            || w == 0
-            || h == 0
-            || w > self.width.saturating_sub(x)
-            || h > self.height.saturating_sub(y)
-        {
+        if placement == 0 || cols == 0 || rows == 0 || !self.contains(x, y, w, h) {
             return Err(invalid());
         }
         write!(
