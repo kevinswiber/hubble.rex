@@ -52,6 +52,9 @@ def summarize(rows, start=0, end=math.inf):
     )
     if "shared_bytes" in first:
         result["shared_MB_s"] = delta("shared_bytes") / elapsed
+    if "paint_waits" in first:
+        result["paint_waits"] = delta("paint_waits")
+        result["paint_arrivals"] = delta("paint_arrivals")
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):

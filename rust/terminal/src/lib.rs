@@ -252,10 +252,15 @@ impl Clock {
         (self.start.elapsed(), self.screen)
     }
 
+    /// Time remaining before the next scheduled tick, zero if already late.
+    pub fn until_next_tick(&self) -> Duration {
+        self.next.saturating_duration_since(Instant::now())
+    }
+
     /// Elapsed wall time and the current dimensions, or None on a key or click.
     pub fn tick(&mut self) -> io::Result<Option<(Duration, Screen)>> {
         loop {
-            let left = self.next.saturating_duration_since(Instant::now());
+            let left = self.until_next_tick();
             if self.input(left)? {
                 return Ok(None);
             }

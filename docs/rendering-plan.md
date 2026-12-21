@@ -22,7 +22,9 @@ Compare the reference with Filtered 30 at the same scale and Dense 60 at half sc
 
 **Decision.** Identify which component accounts for the extra work. Start there. If a component cannot be measured, preserve the results for the others and document the missing observation.
 
-## 3. Reduce the cost of Filtered · in progress
+## 3. Reduce the cost of Filtered · local candidate measured
+
+[Shared RGB](rex-profile.md#send-pixels-through-local-shared-memory) preserved the pixels and reduced combined saver and server CPU to about 57% of a core from 102% with PNG. [Waiting briefly for a late paint](rex-profile.md#a-late-paint-can-still-make-the-tick) recovered four poses in one flight. The worst gap still exceeded 40 ms. Leave the transfer opt-in until graphical timing, startup order and remote behavior have been checked.
 
 Keep the reference motion and image quality fixed. Use the profile to choose a change, compare identical poses and verify decoded pixels. Check the whole flight again with the same controls. Count completed frames and fresh poses so skipped work cannot masquerade as a saving. If the terminal dominates, investigate transfer and decode costs before tuning the painter.
 

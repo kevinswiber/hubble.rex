@@ -41,6 +41,8 @@ pub struct Stats {
     pub edits: u64,
     pub bytes: u64,
     pub shared_bytes: u64,
+    pub paint_waits: u64,
+    pub paint_arrivals: u64,
     pub paint: Duration,
     pub encode: Duration,
     pub write: Duration,
@@ -54,7 +56,7 @@ impl Stats {
     pub fn report(&self) {
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
         eprintln!(
-            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} shared_bytes={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
+            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
             self.ticks,
             self.batches,
             self.uploads,
@@ -63,6 +65,8 @@ impl Stats {
             self.skies,
             self.spirals,
             self.shared_bytes,
+            self.paint_waits,
+            self.paint_arrivals,
             ms(self.paint),
             ms(self.encode),
             ms(self.write),
@@ -87,13 +91,13 @@ impl Trace {
         let mut out = io::BufWriter::new(out);
         writeln!(
             out,
-            "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,shared_bytes"
+            "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,shared_bytes,paint_waits,paint_arrivals"
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
             let [w, h] = screen.pixels;
             writeln!(
                 out,
-                "{},{w},{h},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{w},{h},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 elapsed.as_micros(),
                 s.ticks,
                 s.batches,
@@ -109,7 +113,9 @@ impl Trace {
                 s.encode_cpu.as_micros(),
                 s.write_cpu.as_micros(),
                 process_cpu.as_micros(),
-                s.shared_bytes
+                s.shared_bytes,
+                s.paint_waits,
+                s.paint_arrivals
             )?;
         }
         out.flush()
@@ -143,9 +149,8 @@ mod tests {
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
-        assert_eq!(rows.next().unwrap().split(',').count(), 18);
-        let (row, shared) = rows.nth(1).unwrap().rsplit_once(',').unwrap();
-        assert_eq!(shared, "0");
+        assert_eq!(rows.next().unwrap().split(',').count(), 20);
+        let row = rows.nth(1).unwrap().strip_suffix(",0,0,0").unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
         assert_eq!(data, "32000,640,384,2,1,0,0,0,14,0,6,0,0,2,0,0");

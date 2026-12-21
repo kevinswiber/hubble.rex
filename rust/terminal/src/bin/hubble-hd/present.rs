@@ -9,7 +9,7 @@ use kitty_graphics::{Image, shared::Lease};
 use saver_terminal::{Clock, Screen};
 use std::{
     io::{self, Write},
-    sync::mpsc::{self, TryRecvError},
+    sync::mpsc::{self, RecvTimeoutError, TryRecvError},
     thread,
     time::{Duration, Instant},
 };
@@ -138,6 +138,33 @@ enum Delivery {
     More(Upload),
     Resized,
     Wake,
+}
+
+/// A complete filtered frame is the only source of motion. If the painter
+/// narrowly missed this tick, wait on the channel instead of losing a whole
+/// period. Preserve input responsiveness and leave the next tick alone.
+fn take_frame<T>(
+    ready: &mpsc::Receiver<T>,
+    grace: Duration,
+    stats: &mut Stats,
+) -> io::Result<Option<T>> {
+    let failed = || io::Error::other("painter stopped");
+    match ready.try_recv() {
+        Ok(item) => Ok(Some(item)),
+        Err(TryRecvError::Disconnected) => Err(failed()),
+        Err(TryRecvError::Empty) if grace.is_zero() => Ok(None),
+        Err(TryRecvError::Empty) => {
+            stats.paint_waits += 1;
+            match ready.recv_timeout(grace) {
+                Ok(item) => {
+                    stats.paint_arrivals += 1;
+                    Ok(Some(item))
+                }
+                Err(RecvTimeoutError::Timeout) => Ok(None),
+                Err(RecvTimeoutError::Disconnected) => Err(failed()),
+            }
+        }
+    }
 }
 
 /// Stop at complete Kitty APC boundaries. A delete cancels a partial transfer.
@@ -284,13 +311,14 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
             }
         }
         if busy {
-            match ready.try_recv() {
-                Ok(result) => {
-                    busy = false;
-                    pending = Some(result?);
-                }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => return Err(failed()),
+            let grace = if config.format == Format::Shm && stats.batches > 0 {
+                clock.until_next_tick().min(Duration::from_millis(5))
+            } else {
+                Duration::ZERO
+            };
+            if let Some(result) = take_frame(&ready, grace, &mut stats)? {
+                busy = false;
+                pending = Some(result?);
             }
         }
         if let Some(stale) = pending.take_if(|v| {
@@ -422,6 +450,21 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_paint_timeout_keeps_the_job_and_reports_disconnection() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut stats = Stats::default();
+        assert_eq!(take_frame(&rx, Duration::ZERO, &mut stats).unwrap(), None);
+        assert_eq!(stats.paint_waits, 0);
+        let grace = Duration::from_millis(1);
+        assert_eq!(take_frame(&rx, grace, &mut stats).unwrap(), None);
+        tx.send(12).unwrap();
+        assert_eq!(take_frame(&rx, grace, &mut stats).unwrap(), Some(12));
+        assert_eq!((stats.paint_waits, stats.paint_arrivals), (1, 0));
+        drop(tx);
+        assert!(take_frame(&rx, grace, &mut stats).is_err());
+    }
 
     #[test]
     fn hybrid_reuses_the_sky_and_keeps_the_overlay_uncropped() {

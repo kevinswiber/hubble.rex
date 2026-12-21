@@ -57,6 +57,8 @@ rust/target/release/hubble-hd mode=filtered format=shm fps=60 scale=0.375 --stat
 
 Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
+After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. `paint_waits` counts waits and `paint_arrivals` counts images received during them. `shared_bytes` counts raw pixels separately from image commands in `upload_bytes`.
+
 ## Which motion changes?
 
 At 2560 × 1440 and half scale, all modes paint 1032 × 580 sky samples.

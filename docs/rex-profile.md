@@ -85,6 +85,14 @@ Both paths sustained 60 fresh poses/s during seconds 10–19. Across the whole f
 
 **Count the right bytes.** Inline PNG sent 25.73 MB/s of image commands. Shared memory sent 127,160 command bytes over the entire flight, plus 60.08 MB/s of raw local pixels. These rates describe the saver-to-server handoff. Rex can send a different representation onward. The shared trials had no viewer, so client cost, visible motion and network savings remain open.
 
+### A late paint can still make the tick
+
+In `2a35e0c` the writer checked once for a replacement. In the `wait` build, if no replacement is ready after startup, the shared path waits on the worker's channel for up to 5 ms or the remaining tick budget, whichever is shorter. This covers a small scheduling delay without busy polling. Other formats keep their original behavior. The clock still skips expired ticks.
+
+The new trace logged **four waits and four arrivals**. The writer sent 1,454 fresh poses in 24.33 seconds at 43.6% saver CPU and 13.1% server CPU. Every tick after the first image carried a replacement. A timeout keeps the job for the next tick. The tests also covered resize, a rejected query, a reader that replies OK without unlinking, a delayed reader, a reader that stops, a click and a hangup signal.
+
+That leaves a second timing problem. The number of gaps above 25 ms fell from 12 to 5, yet the worst grew to 40.3 ms. That gap included a 10.5 ms paint, a 0.14 ms image write and no wait for paint. The p95 was 17.9 ms. Measure these gaps by subtracting consecutive `elapsed_us` values where `batches` increased. The wait counters show what the writer caught during this run. One pair of runs cannot attribute all of the difference to the change. Keep PNG as the quality reference pending a visible comparison.
+
 ## Collect another trace
 
 Build the [standalone flight](rust-flight.md#try-it) and run it in a Kitty graphics terminal on macOS or Linux. Use a fresh filename. Wait for a full approach and press a key. Run the reader from the repo root.
