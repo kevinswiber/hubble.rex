@@ -46,6 +46,16 @@ struct Display {
 }
 
 impl Display {
+    fn stale(&self, request: &Request, viewport: Size) -> bool {
+        request.viewport != viewport
+            || match &self.visible[request.layer.slot()] {
+                Some(old) => old.request.id == request.id,
+                // A queued composite depends on its predecessor having
+                // reached the screen, even when its dimensions still fit.
+                None => request.layer == Layer::Composite && !request.initial,
+            }
+    }
+
     fn request(&self, c: Config, at: f64, viewport: Size) -> Option<Request> {
         let current = |i: usize| {
             self.visible[i]
@@ -138,6 +148,17 @@ enum Delivery {
     More(Upload),
     Resized,
     Wake,
+}
+
+/// The worker paints one frame ahead. Pose zero may take several ticks to
+/// prepare. Anchor the motion when we can actually show it, so the second
+/// pose advances by one period regardless of the startup cost.
+fn next_pose(first: Option<Duration>, slot: Duration, period: Duration, ready: bool) -> Duration {
+    match first {
+        Some(start) => slot - start + period,
+        None if ready => period,
+        None => Duration::ZERO,
+    }
 }
 
 /// A complete filtered frame is the only source of motion. If the painter
@@ -284,6 +305,8 @@ pub fn run(
     let mut display = Display::default();
     let mut spare = Vec::new();
     let mut clock = Clock::new(config.fps)?;
+    let on_grid = config.mode == Mode::Filtered && config.mbps == 0.;
+    let mut first_pose = None;
     let mut cadence = config.adaptive.then(|| Cadence::new(clock.period()));
     let mut viewport = clock.current().1.pixels;
     let mut busy = false;
@@ -368,11 +391,7 @@ pub fn run(
         if let Some(stale) = pending.take_if(|v| {
             // A reader just over one tick late can use the queued pose.
             // After a longer delay repaint from elapsed time.
-            missed_releases > 1
-                || v.request.viewport != screen.pixels
-                || display.visible[v.request.layer.slot()]
-                    .as_ref()
-                    .is_some_and(|old| old.request.id == v.request.id)
+            missed_releases > 1 || display.stale(&v.request, screen.pixels)
         }) {
             missed_releases = 0;
             if stale.sent > 0 {
@@ -381,6 +400,11 @@ pub fn run(
             }
             spare = stale.bytes;
         }
+        let slot = clock.scheduled();
+        let following = on_grid.then(|| {
+            next_pose(first_pose, slot, clock.period(), pending.is_some()).as_secs_f64()
+                * config.speed
+        });
         let mut upload = None;
         if now >= display.next_upload
             && let Some(mut item) = pending.take()
@@ -393,12 +417,12 @@ pub fn run(
             }
             // A filtered frame has no retained state to update. Let the
             // painter start the opposite ID while we write this frame.
-            if config.mode == Mode::Filtered && config.mbps == 0. {
+            if let Some(at) = following {
                 let id = item.request.id ^ 1; // The other half of this pair.
                 submit(
                     Request {
                         id,
-                        at: now * config.speed,
+                        at,
                         initial: false,
                         ..item.request
                     },
@@ -466,6 +490,7 @@ pub fn run(
                 Layer::Sky => stats.skies += 1,
                 Layer::Spiral | Layer::Overlay => stats.spirals += 1,
                 Layer::Composite => {
+                    first_pose.get_or_insert(slot);
                     stats.skies += 1;
                     stats.spirals += u64::from(config.scene != SceneKind::Stars);
                     stats.pose_us = (item.request.at * 1e6).round() as u64;
@@ -477,10 +502,12 @@ pub fn run(
             let (elapsed, screen) = clock.current();
             trace.record(elapsed, screen, stats);
         }
+        // Startup or a discarded resize job can leave the one-frame
+        // pipeline empty. Use the same timeline when filling it again.
         if !busy
             && pending.is_none()
             && now + tick >= display.next_upload
-            && let Some(request) = display.request(config, at, pixels)
+            && let Some(request) = display.request(config, following.unwrap_or(at), pixels)
         {
             submit(request, &mut spare)?;
             busy = true;
@@ -504,6 +531,42 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resizing_back_cannot_present_a_speculative_second_frame_first() {
+        let config = Config::parse(["mode=filtered"].into_iter()).unwrap();
+        let display = Display::default();
+        let original = [640, 360];
+        let first = display.request(config, 0., original).unwrap();
+        let queued = Request {
+            id: first.id ^ 1,
+            initial: false,
+            at: 1. / 60.,
+            ..first
+        };
+        // A resize canceled the first upload and the original size came
+        // back before the queued worker result was polled.
+        assert!(display.stale(&first, [800, 450]));
+        assert!(display.stale(&queued, original));
+        assert!(!display.stale(&first, original));
+    }
+
+    #[test]
+    fn first_pose_waits_for_preparation_then_motion_keeps_time() {
+        let period = Duration::from_secs_f64(1. / 60.);
+        let first = period * 6;
+        assert_eq!(next_pose(None, first, period, false), Duration::ZERO);
+        assert_eq!(next_pose(None, first, period, true), period);
+        assert_eq!(
+            next_pose(Some(first), first + period, period, true),
+            2 * period
+        );
+        // A stall or resize must not restart the timeline.
+        assert_eq!(
+            next_pose(Some(first), first + period * 5, period, false),
+            6 * period
+        );
+    }
 
     #[test]
     fn late_paint_timeout_keeps_the_job_and_reports_disconnection() {

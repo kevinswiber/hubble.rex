@@ -269,6 +269,22 @@ impl Clock {
         self.period
     }
 
+    /// Nominal time of the last tick, or zero before the first tick. Use this
+    /// for animation poses. Late wake-ups within a period do not move a pose,
+    /// and whole periods missed during a stall are still counted.
+    pub fn scheduled(&self) -> Duration {
+        self.next
+            .duration_since(self.start)
+            .saturating_sub(self.period)
+    }
+
+    fn advance(&mut self, now: Instant) -> Duration {
+        let elapsed = now.duration_since(self.start);
+        let offset = elapsed.as_nanos() % self.period.as_nanos();
+        self.next = now + self.period - Duration::from_nanos(offset as u64);
+        elapsed
+    }
+
     /// Elapsed wall time and the current dimensions, or None on a key or click.
     pub fn tick(&mut self) -> io::Result<Option<(Duration, Screen)>> {
         loop {
@@ -278,11 +294,35 @@ impl Clock {
             }
             let now = Instant::now();
             if now >= self.next {
-                let elapsed = now.duration_since(self.start);
-                let offset = elapsed.as_nanos() % self.period.as_nanos();
-                self.next = now + self.period - Duration::from_nanos(offset as u64);
-                return Ok(Some((elapsed, self.screen)));
+                return Ok(Some((self.advance(now), self.screen)));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nominal_time_ignores_wake_jitter_but_skips_expired_ticks() {
+        let start = Instant::now();
+        let period = Duration::from_secs_f64(1. / 60.);
+        let mut clock = Clock {
+            start,
+            next: start,
+            period,
+            screen: Screen {
+                cells: [80, 24],
+                pixels: [640, 384],
+            },
+        };
+        assert_eq!(clock.scheduled(), Duration::ZERO);
+        for (tick, late_ms) in [(0, 3), (1, 1), (2, 9), (5, 0), (6, 2)] {
+            let elapsed = period * tick + Duration::from_millis(late_ms);
+            assert_eq!(clock.advance(start + elapsed), elapsed);
+            assert_eq!(clock.scheduled(), period * tick);
+            assert_eq!(clock.next, start + period * (tick + 1));
         }
     }
 }

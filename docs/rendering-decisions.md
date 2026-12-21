@@ -134,6 +134,20 @@ The retained modes still use their original star profile. A separate comparison 
 cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd quality:: -- --ignored --nocapture --test-threads=1
 ```
 
+## Which clock should drive the camera?
+
+Two Hubble frames can reach the terminal 16.7 ms apart yet represent 102 ms of motion. In a short pseudo-terminal run at `bd9bf46`, the painter spent about 100 ms preparing its first frame. The clock kept running. The first two completed updates sampled camera times 0.098 and 102.010 ms. Even after that jump the camera steps varied from 8.545 to 23.700 ms. Wake-up delays changed how far the stars traveled on each tick.
+
+**Use the scheduled tick for an unpaced Filtered pose.** The [terminal clock](../rust/terminal/src/lib.rs) exposes the last tick's nominal time. The [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) starts at pose zero, anchors motion at the first completed composite and prepares the next pose one period ahead. Missing a whole tick still advances the camera. A key, a slow reader or an upload deadline uses actual elapsed time. A positive `mbps` setting keeps the existing transfer-paced path. A resize that aborts the first upload must discard the following speculative frame even if the original pane dimensions return immediately.
+
+The same 4.3-second check on the updated build sent 240 frames, with all 239 steps between 16.666 and 16.667 ms. The original run sent 241. The harness counts startup and dismissal in its time limit. These are timestamps of the poses Hubble sampled. They do not establish when the client showed them.
+
+```fish
+python3 tests/terminal.py --rust --check-trace --check-motion --seconds 4.3 --pane 108x31x27x55 scene=pass mode=filtered format=shm scale=0.333 fps=60 seed=3
+```
+
+The check verifies that every new composite starts on a distinct tick and the flight starts at zero. To see the measured intervals, [save a trace](rex-profile.md#collect-another-trace) and inspect the `pose_first_ms`, `pose_min_ms` and `pose_max_ms` columns. They are simulation time. At quarter speed the intended step is one quarter as large.
+
 ## Which would we choose?
 
 - **Local viewing.** Try Filtered, 60 ticks/s and scale 0.375. Prefer [shared RGB](rust-flight.md#local-shared-memory-experiment) on the measured Mac. Use PNG as the visual reference. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.

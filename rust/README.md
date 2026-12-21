@@ -41,6 +41,8 @@ saver-terminal = { path = "../hubble.rex/rust/terminal" }
 
 See [Dusk's `main`](terminal/examples/dusk.rs) for a complete loop. Pass `false` to `saver_terminal::run` to check for graphics on Unix. Passing `true` assumes a compatible terminal. `Clock::tick` yields the elapsed time and current dimensions, skips missed deadlines and returns `None` on dismissal. Use the encoder on its own when another program already manages the terminal.
 
+After `tick`, use `Clock::scheduled()` for a pose that follows the intended cadence. At 60 Hz, wake-ups at 18 and 34 ms correspond to nominal times of 16.67 and 33.33 ms. A later wake at 70 ms skips the expired 50 ms pose and gives you 66.67 ms. Keep using actual elapsed time for input, timeouts and byte budgets. Hubble [starts its camera when the first frame is ready](../docs/rendering-decisions.md#which-clock-should-drive-the-camera).
+
 For a saver that repaints the whole image, `Cadence::new(clock.period())` can [adapt to sustained pressure](../docs/rendering-decisions.md#when-should-the-rate-change). Call `due` on each tick to decide whether to update the frame. Use `observe` to report actual work or a missed deadline and `reset_samples` on resize. Keep servicing input and cleanup while omitting a frame. This controller uses elapsed durations and needs no Rex APIs.
 
 ```rust

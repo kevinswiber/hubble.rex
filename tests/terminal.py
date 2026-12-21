@@ -418,7 +418,7 @@ elif not options.timing_only:
         skies = layers.get(1, [0])[0]
         spirals = (skies if settings.get("scene") != "stars" else 0) if composite else layers.get(2, [0])[0]
         if trace:
-            from flight_profile import read_trace, summarize
+            from flight_profile import poses, read_trace, summarize
 
             with trace:
                 trace.seek(0)
@@ -433,6 +433,16 @@ elif not options.timing_only:
                     problems.append(f"trace {key}={counts[key]}, measured {expected_count}")
             if any(result[s + "_cpu_pct"] <= 0 for s in ("process", "paint", "encode", "write")):
                 problems.append("missing CPU samples")
+            if composite and not mbps:
+                # The worker may skip whole periods after a stall. A scheduling
+                # delay within one period must never change the requested pose.
+                samples = poses(rows)
+                step = round(1e9 / fps) * float(settings.get("speed", 1)) / 1000
+                slots = [round(t / step) for t in samples]
+                if not samples or samples[0] != 0 or any(b <= a for a, b in zip(slots, slots[1:])):
+                    problems.append("expected distinct scheduled poses starting at zero")
+                if any(abs(t - slot * step) > 0.501 for t, slot in zip(samples, slots)):
+                    problems.append("camera pose is between scheduled ticks")
             if settings.get("adaptive") == "1":
                 transitions = [b["elapsed_us"] / 1e6 for a, b in zip(rows, rows[1:])
                                if a["rate_changes"] != b["rate_changes"]]
