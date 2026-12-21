@@ -8,6 +8,7 @@
     python3 tests/terminal.py --seconds 60 --stats --pane 320x80x8x18 seed=3  # what it costs
     python3 tests/terminal.py --rust --seconds 2 --pane 120x32x8x16 --check-motion mode=dense
     python3 tests/terminal.py --rust --stats --expect-timer --pane 128x36x8x16 mode=filtered format=auto seconds=1
+    python3 tests/terminal.py --rust --stats --check-motion --pane 128x36x8x16 scene=field
     python3 tests/terminal.py --rust --timing-only --pane 320x80x8x18 mode=filtered
 
 The pty answers the saver's questions as a terminal with the Kitty graphics protocol would. Every
@@ -488,6 +489,13 @@ if not options.no_graphics and not png_error and not shm_error:
             if fields.get(key) != str(value):
                 problems.append(f"stats {key}={fields.get(key)}, expected {value}")
         try:
+            requested_seed = int(settings.get("seed", 0 if field else 3))
+            actual_seed = int(fields["seed"])
+            if field and requested_seed == 0:
+                if not 0 < actual_seed < 2**64:
+                    problems.append("expected a replayable nonzero field seed")
+            elif requested_seed != actual_seed:
+                problems.append(f"stats seed={actual_seed}, expected {requested_seed}")
             if options.frame_edits and int(fields["edits"]) < 1:
                 problems.append("no row edits recorded")
             first_tick, ticks = int(fields["first_batch_tick"]), int(fields["ticks"])
