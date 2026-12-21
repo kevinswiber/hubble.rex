@@ -1,6 +1,8 @@
 # Where does the time go in Rex?
 
-Switching the Rust fly-through from PNG to shared RGB [saved 17% across Hubble and Rex](#same-pane-both-orders). Even with that saving, the Rust flight used **9.7% more total CPU** than the [original LuaJIT saver](#original-luajit-and-rust-in-the-mac-app). Most of the extra work showed up in the Rex server.
+Switching the Rust fly-through from PNG to shared RGB [saved 17% across Hubble and Rex](#same-pane-both-orders). Even with that saving, the Rust flight used **9.7% more total CPU** than the [original LuaJIT saver](#original-luajit-and-rust-in-the-mac-app). Most of the extra work showed up in the Rex server. In a separate foreground comparison [scale 0.333 saved 7.4%](#fewer-pixels-at-60-hz) over 0.375.
+
+Those Mac app comparisons used the earlier Filtered renderer. The [updated flight](#checking-the-new-camera-clock) eliminated two sources of uneven motion in Hubble. We measured it with an isolated Rex server. Its cost and timing with the Mac app attached remain open.
 
 These are local diagnostics on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
 
@@ -60,6 +62,38 @@ The `cached` rows of [the measurements](filtered-measurements.csv) use renderer 
 
 The [timing definitions](#reading-the-ordered-trials) apply to both clocks. Over seconds 1–24 the sender had five gaps above 25 ms at 0.375 and three at 0.333. None exceeded two periods. The window had five and three gaps above two periods respectively. The two clocks describe different stages. Lowering the observer's change threshold to one left the counts unchanged.
 
+## Checking the new camera clock
+
+**All 5,827 camera steps were 16.666 or 16.667 ms.** Seven gaps between completed batches exceeded 25 ms. A regular camera solves one part of the problem. Scheduling and delivery can still make a frame arrive late.
+
+We reversed the order of the scales using the [direct star renderer](rendering-decisions.md#why-the-sky-jumped-every-358-seconds) and the [scheduled clock](rendering-decisions.md#which-clock-should-drive-the-camera) at `6eb0cf9`. The Mac display was locked. We used an isolated Rex server **without a viewer** for these runs. Host CPU adds Hubble and the server. It cannot be compared directly with the three-process totals above.
+
+| Trial | Server | Scale | Hubble CPU | Server CPU | Host CPU | Batches | Sender p95 | Longest gap | Gaps >25 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 0.333 | 39.2% | 14.1% | 53.3% | 1,458 | 18.477 ms | 25.326 ms | 1 |
+| 2 | 2 | 0.375 | 38.4% | 14.4% | 52.9% | 1,458 | 18.481 ms | 29.213 ms | 3 |
+| 3 | 2 | 0.375 | 34.1% | 11.1% | 45.2% | 1,457 | 18.341 ms | 30.955 ms | 2 |
+| 4 | 2 | 0.333 | 36.5% | 12.6% | 49.1% | 1,458 | 18.451 ms | 30.511 ms | 1 |
+
+**Keep 0.375 as the reference.** On the second server, the 0.333 result fell between the two 0.375 results. We cannot establish a CPU advantage for the smaller scale here. It still moves 21.2% fewer local RGB bytes per frame. Keep the scale fixed through a flight.
+
+The [host measurements](filtered-host-measurements.csv) use the same `--trace` command, geometry and two-second warm-ups as the foreground scale comparison. Both servers were idle at about 0.1% before warm-up. The controller ended the first server after trial 1 because its analysis assumed a period of exactly 1/60 second. We checked the saved trace against the [actual clock](#collect-another-trace) and retained the trial. Trials 2–4 used one new server and pane.
+
+CPU samples cover 24.3 seconds from launch. The trace includes the extra time to check the alternate screen and dismiss the saver. The pose columns cover the whole trace. Sender intervals use seconds 1–24 on the saver clock. Each trial completed 1,380 batches inside that window. No gap exceeded two periods. Each test session was empty before removal.
+
+### Did the motion fixes cost more?
+
+We compared the old and new binaries at **0.375** in one more isolated pane. The first 7.6 seconds cover two former sky refreshes. Each trial had its own two-second warm-up and used the same settings as above. The following CPU figures cover the whole sample. Paint CPU per pose divides the change in `paint_cpu_us` by the change in `skies` between the first and last trace rows in seconds 1–7.5. The final column counts fresh composites within that interval.
+
+| Trial | Build | Hubble CPU | Server CPU | Host CPU | Paint CPU per pose | Poses |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Cached · `db695c7` | 45.6% | 18.3% | 63.9% | 7.28 ms | 390 |
+| 2 | Direct · `6eb0cf9` | 42.6% | 20.4% | 63.0% | 6.95 ms | 390 |
+| 3 | Direct · `6eb0cf9` | 42.8% | 20.8% | 63.6% | 6.93 ms | 390 |
+| 4 | Cached · `db695c7` | 46.1% | 18.7% | 64.8% | 7.38 ms | 390 |
+
+Mean paint CPU per pose fell from 7.33 to 6.94 ms. Hubble saved 3.2 points of one core while Rex used 2.2 more. The combined difference was small, 64.3% to 63.3%. This checks the updated renderer as a whole during the approach. The overlap with gas and stars comes later. Two pairs cannot price each fix or establish a saving across an entire flight.
+
 ## Same pane, both orders
 
 We ran the [group fly-through](rust-flight.md#fly-through-a-group-of-galaxies) with Filtered, scale 0.375, 60 Hz and adaptation off. The four runs shared one foreground Mac pane at 2916 × 1705 on a 120 Hz display. We started the [window observer](#did-the-view-change) before the first warm-up. Each trial had its own two-second warm-up in the same format, then a fresh Hubble process. The server, app and pane stayed open. We checked focus, size and occlusion at the trial boundaries.
@@ -110,6 +144,22 @@ A window observer started 11.43 seconds into the first run after an initializati
 We sampled only the named Rex window with ScreenCaptureKit, at up to 120 Hz, with the pointer excluded. We reduced each complete frame to 384 × 240 and compared the green channel across the middle 21,480 samples (columns 128–306 and rows 60–179). Count a change if at least 20 samples differ from the preceding complete frame. Use the [window server's display timestamp](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime) to time those changes. We kept counts and timestamps only.
 
 Counting every window update would overstate the motion. In this interval there were roughly 81 complete window events per second for Filtered 60. Only 60 per second changed the sampled image. Reducing the threshold to one sample left all three rates unchanged at the precision shown. A changed region cannot establish which pose was visible or when a physical display refreshed. Other UI changes inside that region could count too.
+
+### What happens during a long gap?
+
+A long gap followed by a short one can look like a pause and a jump even at a steady average rate. We rechecked the [individual trials](rex-window-gaps.csv) from three foreground groups, using seconds 1–24 in each. All twelve runs predate the new camera clock.
+
+| Four trials per group | Gaps >25 ms | Followed by <12.5 ms | Included an unchanged sample | No sample in between |
+| --- | ---: | ---: | ---: | ---: |
+| PNG and shared RGB | 241 | 111 | 157 | 84 |
+| LuaJIT and Rust | 317 | 168 | 247 | 70 |
+| Scales 0.375 and 0.333 | 280 | 123 | 199 | 81 |
+
+The second count asks about the next interval. The last two describe the inside of the long interval. For example, in 157 of 241 long gaps in the transfer comparison, ScreenCaptureKit delivered at least one complete intermediate sample with **zero** changes among the 21,480 green values we measured. In the other 84 there was no intermediate sample. A missing observation leaves the window contents unknown. An unchanged region can also miss activity outside it.
+
+For each pair of changed samples, subtract display timestamps, check the next gap in the same trial and inspect all intervening samples. The CSV also counts the broader [long and short pairs](#reading-the-ordered-trials). Using one changed value as the threshold instead of 20 removed one gap over 25 ms in the first LuaJIT trial. All other counts over 25 ms held.
+
+**The LuaJIT cluster repeats.** All nine gaps over 33⅓ ms starting in seconds 11–13 had an unchanged intermediate sample. Three starts lined up within 24 ms in both runs, near 11.32, 11.55 and 11.73 seconds. The original saver sent no per-frame trace. To test whether a layer replacement caused a hold, time the sender's image uploads and placements alongside client presentation. These observations alone cannot locate the delay.
 
 ## Isolate the host
 

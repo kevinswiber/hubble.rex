@@ -111,6 +111,8 @@ At seven fixed camera times in the group fly-through, the smaller image kept the
 
 The [diagnostic](../rust/terminal/src/bin/hubble-hd/quality.rs) compares corresponding pixel centers after bilinear enlargement to 2916 × 1705. It models a common view without assuming the terminal uses that filter. These results used the cached sky at `db695c7`. The [Mac comparison](rex-profile.md#fewer-pixels-at-60-hz) then held scale fixed for a full flight at a time. It saved 7.4% CPU at the smaller size. A resolution change during motion could make individual stars shift.
 
+Repeating the seven poses with the direct sky at `6eb0cf9` again found the largest difference at 15 seconds. The root mean square difference was 2.03 and 1.08% of channel values differed by more than eight. The smaller grid still saved 214,320 bytes per shared RGB image. [Without a viewer](rex-profile.md#checking-the-new-camera-clock) CPU varied more between two identical 0.375 runs than between either of them and 0.333.
+
 ## Why the sky jumped every 3.58 seconds
 
 The old Filtered renderer painted a sky, enlarged it fractionally and replaced it when the scene had grown by 10%. Stars softened as the grid shifted. The fresh sky put them all back on a sharp grid together. Their radii, light and fades also advanced in steps. This produced a visible change in the pixels even with a perfectly regular clock.
@@ -130,6 +132,8 @@ For the first six replacements, measure the root mean square change in the nativ
 
 The retained modes still use their original star profile. A separate comparison of Dense, Retained and Hybrid with the original painter at four scales and eight times matched all 96 star fields byte for byte.
 
+**Check the edges as well as the center.** The old visibility test discarded a star once its center was 16 pixels outside the image. A wider halo could still contribute light. One edge pixel's red value went from five to zero at the cutoff. Filtered now includes the largest possible halo of the stars in each group when deciding which stars to skip. The [regression check](../rust/terminal/src/bin/hubble-hd/scene.rs) follows the same edge across that cutoff.
+
 ```fish
 cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd quality:: -- --ignored --nocapture --test-threads=1
 ```
@@ -146,11 +150,13 @@ The same 4.3-second check on the updated build sent 240 frames, with all 239 ste
 python3 tests/terminal.py --rust --check-trace --check-motion --seconds 4.3 --pane 108x31x27x55 scene=pass mode=filtered format=shm scale=0.333 fps=60 seed=3
 ```
 
-The check verifies that every new composite starts on a distinct tick and the flight starts at zero. To see the measured intervals, [save a trace](rex-profile.md#collect-another-trace) and inspect the `pose_first_ms`, `pose_min_ms` and `pose_max_ms` columns. They are simulation time. At quarter speed the intended step is one quarter as large.
+The check verifies that every new composite starts on a distinct tick and the flight starts at zero. To see the measured intervals, [save a trace](rex-profile.md#collect-another-trace) and use `--check-poses 60 1`. The `pose_first_ms`, `pose_min_ms` and `pose_max_ms` columns are simulation time. At quarter speed the intended step is one quarter as large.
+
+On [four full flights in isolated Rex sessions](rex-profile.md#checking-the-new-camera-clock), every camera step took one tick. The longest gap between completed updates was still 30.955 ms. [Separate foreground observations](rex-profile.md#what-happens-during-a-long-gap) show why an average near 60 updates/s can conceal pauses followed by jumps. A smoother clock cannot guarantee smooth delivery to the screen.
 
 ## Which would we choose?
 
-- **Local viewing.** Try Filtered, 60 ticks/s and scale 0.375. Prefer [shared RGB](rust-flight.md#local-shared-memory-experiment) on the measured Mac. Use PNG as the visual reference. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
+- **Local viewing.** Try Filtered, 60 ticks/s and scale 0.375. Prefer [shared RGB](rust-flight.md#local-shared-memory-experiment) on the measured Mac. Use PNG as the visual reference. Try 0.333 for fewer pixels at the same cadence or 0.5 for more detail. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
 - **Low CPU or a constrained connection.** Keep Dense available. For a narrow link try a lower placement rate and [paced edits](rust-flight.md#a-slower-reader). Even the smallest unpaced trial here sent over 11 MB/s into the terminal. Actual network traffic depends on what the terminal server forwards.
 - **Adaptation.** The [opt-in controller](#when-should-the-rate-change) keeps the preferred Filtered motion and varies cadence. Lower sampling resolution and retained layers are separate experiments. [Battery caps](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal. Actual energy savings remain unmeasured.
 
@@ -239,11 +245,21 @@ The thresholds are starting values. In a controlled clock test, persistent press
 
 In a local PTY we limited the reader to 24 Mb/s for the first two seconds of an eight-second run. The binary dropped to half rate at 1.23 seconds on its clock, returned to full rate at 6.70 seconds, omitted 165 ticks and sent 273 images. Dismissal took 15 ms. A separate run with a 4 Mb/s producer budget and a fast reader had zero transitions. The reader simulation exercises local write pressure. A terminal server can buffer images while the client falls behind, so the producer alone cannot detect every slow link.
 
+**Measure the cost of waiting to recover.** We repeated the slowdown with the new scheduled clock during development, before the final resize and halo fixes. The two commands differed only in `adaptive`. Both ran the seed 3 pass at 0.375, 60 Hz and normal speed, using inline PNG at 1024 × 576. The reader ran freely again by seconds 2–6 on the saver clock. This is where the adaptive policy spends time checking for headroom.
+
+| Setting | Total images | Total upload | Hubble CPU | Updates/s, 2–6 s | Camera step, 2–6 s | CPU, 2–6 s | Upload, 2–6 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 429 | 40.18 MB | 35.15% | 59.94 | 16.67 ms | 36.85% | 5.53 MB/s |
+| Adaptive | 276 | 25.79 MB | 28.80% | 29.91 | 33.33 ms | 26.33% | 2.76 MB/s |
+
+The controller stepped down at 1.17 seconds and returned at 6.68, skipping 164 ticks. During seconds 2–6 the camera advanced within 0.2% of real time in both runs. The adaptive flight took twice as large a step half as often. After second seven both took single steps again. The lower rate saves work even after pressure clears, at the cost of several seconds of less fluid motion. These are two short sender traces. Keep adaptation opt-in until we can judge a transition on an attached client.
+
 **Allow time for recovery.** With the same limit and `format=auto` falling back to PNG, one run slowed at 1.18 seconds and stayed at half rate through dismissal. A repeat slowed at 1.21 seconds and recovered at 6.72 seconds. Only the repeat retained per-tick data, so the first run's exact cause is unknown. At 30 Hz a half-second window can have 16 observations. Two above 12.5 ms leave only 14 of 16 with headroom. That restarts the eight-window streak even when both finish inside 16.67 ms. A [controlled clock test](../rust/terminal/src/cadence.rs) checks that boundary. Use the live timings as observations, since other work can delay recovery beyond a fixed cutoff.
 
 ```fish
 set test_pass python3 tests/terminal.py --rust --check-trace --check-motion --pane 128x36x8x16
 set scene mode=filtered format=png scale=0.375 adaptive=1 scene=pass
+$test_pass --seconds 8 --read-mbps 24 --resume-after 2 mode=filtered format=png scale=0.375 adaptive=0 scene=pass
 $test_pass --seconds 8 --read-mbps 24 --resume-after 2 $scene
 $test_pass --seconds 8 --read-mbps 24 --resume-after 2 --shm-reader reject mode=filtered format=auto scale=0.375 adaptive=1 scene=pass
 $test_pass --seconds 2.1 --expect-rate-changes 0 $scene mbps=4

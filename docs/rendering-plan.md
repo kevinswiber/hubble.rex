@@ -4,6 +4,8 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. The [flight guide](rust-flight.md) covers building, running and checking the prototype. Update this plan as each decision changes.
 
+**Current choice, 21 December 2026.** For the local fly-through use `scene=pass mode=filtered format=auto scale=0.375 fps=60`. Leave adaptation off when judging motion. The scheduled camera and direct stars are ready for a foreground comparison. Dense remains the binary default and the installed plugin is unchanged.
+
 ## 1. Establish the visual reference · complete
 
 Use **Filtered, PNG, scale 0.375, 60 Hz** as the local quality target. Keep the 24-second seed 3 flight, normal speed, a 2560 × 1440 pane and the same camera path for comparisons. Follow a star during the slow zoom, watch for jumps at sky replacement and check the rotating dust lanes at closest approach. Include a slower camera when testing motion.
@@ -38,7 +40,7 @@ Keep the reference motion and image quality fixed. Use the profile to choose a c
 
 The [second Mac comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) ran the original LuaJIT saver first and last around two Rust passes. Rust cut mean peak saver memory from 391 to 17 MiB. Total CPU rose from 97.1% to 106.5% of a core. This gives us a local target of **9.4 percentage points** to recover while keeping the preferred motion. The scenes differ, so compare changes to the Rust flight against the same Rust flight.
 
-Bring multiple galaxies, a fly-through, dust and gas into an opt-in Rust scene in small steps. Keep the single spiral as a stable benchmark. Compare against the Lua flight at the same key moments, including approach, passage and exit. Recheck the cost of the overlap between layers before porting more galaxy types.
+Keep the single spiral as a stable benchmark. Recheck the cost of the overlap between layers in the group fly-through before porting more galaxy types.
 
 **Decision.** Verify that the optimization holds on a busy scene, the flight still feels continuous and the binary runs through the existing screensaver command without LuaJIT or FFI.
 
@@ -52,9 +54,19 @@ Recover more slowly than we reduce quality. Test overload, recovery, resize and 
 
 **Decision.** Check transitions for visible jumps, repeated switching and stale frames. Choose a general default only after testing the representative flight with a graphical client.
 
+## 6. Separate image, camera and delivery jitter · renderer checked
+
+| Question | Evidence | Decision |
+| --- | --- | --- |
+| Can fewer pixels close the CPU gap? | [Both scales in one Mac pane](rex-profile.md#fewer-pixels-at-60-hz) at 60 Hz saved 8.0 points of one core with the cached sky, short of 9.4. [Fine detail changed](rendering-decisions.md#how-much-detail-survives-at-0333). | Keep 0.375 for quality. Offer 0.333 for 21.2% fewer local RGB bytes per frame. Avoid a mid-flight scale switch. |
+| Why do many stars jump together? | The [old sky replacement](rendering-decisions.md#why-the-sky-jumped-every-358-seconds) caused a step over three times normal every 3.58 seconds. The direct sky brought it back to a normal step. | Project and filter the stars at every Filtered pose. Keep the retained modes intact. |
+| Why can movement accelerate at startup? | The first camera step included about 100 ms of painter setup. The [scheduled camera](rendering-decisions.md#which-clock-should-drive-the-camera) took 5,827 single-tick steps in [four isolated flights](rex-profile.md#checking-the-new-camera-clock). | Anchor at the first completed image. Skip expired ticks under load. Keep measuring real delivery separately with [saved traces](rex-profile.md#collect-another-trace). |
+| Are pauses followed by jumps? | In the [earlier transfer comparison](rex-profile.md#what-happens-during-a-long-gap), 111 of 241 window gaps above 25 ms were followed by one below 12.5 ms. | Track pairs of intervals and unchanged samples alongside average update rate. Obtain client timestamps before assigning a cause. |
+| How much motion does recovery cost? | A [slow-reader comparison](rendering-decisions.md#when-should-the-rate-change) halved uploads during seconds 2–6, even after the reader recovered. Camera speed stayed within 0.2% of real time. | Keep cadence changes opt-in. Test an actual viewer before shortening the recovery window. |
+
 ## Next comparison
 
-1. **Test fewer pixels at 60 Hz.** Compare Filtered at 0.375 and 0.333 with the same Rust pass, shared RGB, seed 3, speed, pane and fixed cadence. In this pane the [sampling grid](../rust/terminal/src/bin/hubble-hd/camera.rs) predicts 674 × 394 instead of 759 × 444, about 21% fewer pixels per frame. CPU savings remain unmeasured. Check distant stars and dust at matched poses first. If detail holds up, compare all three processes and window gaps with equal warm-ups in both orders. Keep 0.375 as the reference.
-2. **Check presentation timing.** The four PNG and shared RGB runs produced four sender gaps over 25 ms and 241 window gaps over 25 ms. Look for long intervals followed by short ones. For the original LuaJIT flight, inspect seconds 11–13 where both runs had several gaps over 33⅓ ms. Separate the terminal's presentation timing from the observer's sampling if client timestamps become available. A sender-only measurement cannot establish the cause.
-3. **Exercise an adaptive transition separately.** Use the same fly-through and compare fixed and adaptive settings under a repeatable slowdown and recovery. Check the displayed changes, time to recover, skipped ticks, wake and resize. Keep the camera speed and Filtered sampling fixed. Only reduce cadence for sustained pressure.
-4. **Measure a remote viewer.** Compare actual link bytes, client CPU and displayed motion with a paced inline control. Check what the server forwards. Access to a shared memory object only establishes that the saver and terminal reader share a namespace.
+1. **Put the updated renderer in front of a viewer.** Run cached, direct, direct, cached in one visible Mac pane with equal warm-ups. Compare `db695c7` with `6eb0cf9` using [the same procedure](rex-profile.md#reproducing-the-viewer-comparison) with shared RGB, `scene=pass`, seed 3, normal speed, 0.375, 60 Hz, adaptation off and `--trace` on both. Check startup, the six former sky refreshes, seconds 10–19, all three CPU rates and long/short window pairs. Only the newer build records camera time. The [short host comparison](rex-profile.md#did-the-motion-fixes-cost-more) covers only the approach. Compare scales separately.
+2. **Identify the remaining holds.** Pair sender and client presentation timestamps if available. For the original LuaJIT flight, look near 11.32, 11.55 and 11.73 seconds and trace layer uploads and crop placements. An observer can miss changes. A sender can keep writing while a downstream client falls behind.
+3. **Watch an adaptive transition.** Repeat the fixed and adaptive slowdown and recovery on the same flight with an attached viewer. Check the displayed steps, time to recover, skipped ticks, wake and resize. Keep the camera speed and sampling fixed.
+4. **Measure a remote viewer separately.** Compare actual link bytes, client CPU and displayed motion with a paced inline control. Check what the server forwards. Access to a shared memory object only establishes that the saver and terminal reader share a namespace.

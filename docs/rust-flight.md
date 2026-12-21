@@ -1,6 +1,6 @@
 # A standalone Hubble flight in Rust
 
-For a smooth local flight, try **Filtered at 60 ticks/s**, starting at scale 0.375. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved [17% across Hubble and Rex](rex-profile.md#same-pane-both-orders) with similar window timing to PNG. Try 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** can save CPU and traffic. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
+For a smooth local flight, try **Filtered at 60 ticks/s**, starting at scale 0.375. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved [17% across Hubble and Rex](rex-profile.md#same-pane-both-orders) with similar window timing to PNG. Try [0.333 for fewer pixels](rex-profile.md#fewer-pixels-at-60-hz) at the same rate, 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** can save CPU and traffic. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
 
 The default experiment paints a star field and one approaching, rotating spiral. It repeats the approach every 24 seconds at normal speed. A second scene lets you fly through a group of spirals. The [full LuaJIT saver](../README.md) still has more galaxy types, a changing course and supernovae. The Rust command is separate and has its own options.
 
