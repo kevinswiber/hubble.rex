@@ -128,6 +128,8 @@ The [Rex 1.1 preview](https://www.superlogical.com/rex/changelog?platform=server
 
 The Lua saver skips missed ticks and reads `fps`, `scale`, `detail` and `mbps` at launch. The Rust flight can also [halve the Filtered update rate under load](rust-flight.md#adapt-to-a-slow-machine-or-reader). Its optional controller measures the local producer. Automatic changes to resolution and power policy remain proposals.
 
+When [several devices share a pane](rendering-decisions.md#can-one-pane-adapt-to-three-viewers), Rex reports attachments, reconnections and the applied size. None identifies which screen is struggling. Keep a single explicit profile for that pane.
+
 | Signal on the rendering host | First adjustment to try |
 | --- | --- |
 | Painting or encoding repeatedly runs late | Paint fewer samples on the next sheet replacement. Keep the crop grid and camera clock steady to avoid bringing back [half-scale jitter](#how-half-scale-affects-motion). |
