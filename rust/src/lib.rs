@@ -8,11 +8,13 @@ use std::io::{self, Write};
 
 #[cfg(feature = "luajit")]
 mod luajit;
+mod png;
 
 /// Reuse across images to keep the compression workspace warm.
 pub struct Encoder {
     compressor: Compressor,
     scratch: Vec<u8>,
+    png: Vec<u8>,
 }
 
 /// A transmitted image. Drop does no I/O. Call [Image::delete] when done.
@@ -30,12 +32,26 @@ fn invalid() -> io::Error {
     )
 }
 
+fn channels(id: u32, width: u32, height: u32, len: usize) -> io::Result<usize> {
+    let area = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(invalid)?;
+    if id == 0 || area == 0 || !len.is_multiple_of(area) {
+        return Err(invalid());
+    }
+    match len / area {
+        n @ (3 | 4) => Ok(n),
+        _ => Err(invalid()),
+    }
+}
+
 impl Default for Encoder {
     fn default() -> Self {
         Self {
             // Level zero stores the input uncompressed.
             compressor: Compressor::new(CompressionLvl::new(1).unwrap()),
             scratch: Vec::new(),
+            png: Vec::new(),
         }
     }
 }
@@ -79,50 +95,51 @@ impl Encoder {
         pixels: &[u8],
         edit: Option<[u32; 2]>,
     ) -> io::Result<()> {
-        let area = (width as usize)
-            .checked_mul(height as usize)
-            .ok_or_else(invalid)?;
-        if id == 0 || area == 0 || !pixels.len().is_multiple_of(area) {
-            return Err(invalid());
-        }
-        let bits = match pixels.len() / area {
-            3 => 24,
-            4 => 32,
-            _ => return Err(invalid()),
-        };
-        let bound = self.compressor.zlib_compress_bound(pixels.len());
-        if self.scratch.len() < bound {
-            self.scratch.resize(bound, 0);
-        }
-        let size = self
-            .compressor
-            .zlib_compress(pixels, &mut self.scratch)
-            .map_err(|_| io::Error::other("zlib compression failed"))?;
-
-        // 3072 raw bytes give 4096 base64 characters, the limit per command.
-        let mut chunk = [0; 4096];
-        let mut pieces = self.scratch[..size].chunks(3072).peekable();
+        let bits = 8 * channels(id, width, height, pixels.len())?;
+        let compressed = compress(&mut self.compressor, &mut self.scratch, pixels)?;
         if let Some([x, y]) = edit {
             write!(out, "\x1b_Ga=f,r=1,X=1,x={x},y={y},")?;
         } else {
             out.write_all(b"\x1b_Ga=t,")?;
         }
         write!(out, "t=d,f={bits},o=z,s={width},v={height},i={id},")?;
-        while let Some(piece) = pieces.next() {
-            let more = pieces.peek().is_some();
-            let n = STANDARD.encode_slice(piece, &mut chunk).unwrap();
-            write!(out, "q=2,m={};", u8::from(more))?;
-            out.write_all(&chunk[..n])?;
-            out.write_all(b"\x1b\\")?;
-            if more {
-                out.write_all(b"\x1b_G")?;
-                if edit.is_some() {
-                    out.write_all(b"a=f,")?;
-                }
+        chunks(out, compressed, edit.is_some())
+    }
+}
+
+fn compress<'a>(
+    compressor: &mut Compressor,
+    scratch: &'a mut Vec<u8>,
+    pixels: &[u8],
+) -> io::Result<&'a [u8]> {
+    let bound = compressor.zlib_compress_bound(pixels.len());
+    if scratch.len() < bound {
+        scratch.resize(bound, 0);
+    }
+    let size = compressor
+        .zlib_compress(pixels, scratch)
+        .map_err(|_| io::Error::other("zlib compression failed"))?;
+    Ok(&scratch[..size])
+}
+
+fn chunks(out: &mut impl Write, data: &[u8], edit: bool) -> io::Result<()> {
+    // 3072 raw bytes give 4096 base64 characters, the limit per command.
+    let mut chunk = [0; 4096];
+    let mut pieces = data.chunks(3072).peekable();
+    while let Some(piece) = pieces.next() {
+        let more = pieces.peek().is_some();
+        let n = STANDARD.encode_slice(piece, &mut chunk).unwrap();
+        write!(out, "q=2,m={};", u8::from(more))?;
+        out.write_all(&chunk[..n])?;
+        out.write_all(b"\x1b\\")?;
+        if more {
+            out.write_all(b"\x1b_G")?;
+            if edit {
+                out.write_all(b"a=f,")?;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 impl Image {

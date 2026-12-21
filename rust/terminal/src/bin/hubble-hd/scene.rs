@@ -58,6 +58,23 @@ pub struct Scene {
     sky: Option<(f64, Raster<3>)>,
 }
 
+/// Straight-alpha conversion depends on just two bytes. Store the same
+/// rounded values as the per-pixel division, once for the rotating disk.
+static STRAIGHT: [[u8; 256]; 256] = {
+    let mut table = [[0; 256]; 256];
+    let mut peak = 1;
+    while peak < 256 {
+        let alpha = (peak as f32 * 1.6).min(255.);
+        let mut channel = 0;
+        while channel <= peak {
+            table[peak][channel] = (channel as f32 * 255. / alpha).round() as u8;
+            channel += 1;
+        }
+        peak += 1;
+    }
+    table
+};
+
 impl Scene {
     pub fn new(seed: u64, stars_only: bool) -> Self {
         Self {
@@ -80,17 +97,12 @@ impl Scene {
             self.sky = Some((base, stars(size, self.seed, base)));
         }
         let sky = &self.sky.as_ref().unwrap().1;
-        let mut view = Raster::new(size);
         let span = camera::span(at - base, DEEP_SECONDS) as f32;
         let [w, h] = size;
         let [dx, dy] = [w, h].map(|n| n as f32);
         let x0 = (1. - span) * (FOCUS[0] as f32 * dx - 0.5);
         let y0 = (1. - span) * (FOCUS[1] as f32 * dy - 0.5);
-        for (j, row) in view.pixels.chunks_exact_mut(w as usize).enumerate() {
-            for (i, pixel) in row.iter_mut().enumerate() {
-                *pixel = sky.sample(x0 + i as f32 * span, y0 + j as f32 * span);
-            }
-        }
+        let mut view = sky.zoom(x0, y0, span);
         self.project(size, at, |idx, rgb, alpha| {
             let background = &mut view.pixels[idx];
             for k in 0..3 {
@@ -117,6 +129,8 @@ impl Scene {
         let age = (at + 4.) % 24.;
         let gain = (age / NEAR_SECONDS).exp2() as f32;
         let opacity = smooth(0., 3., age as f32) * (1. - smooth(19., 24., age as f32));
+        let alpha: [u8; 256] =
+            std::array::from_fn(|i| ((i as f32 * 1.6).min(255.) * opacity).round() as u8);
         let radius = 0.24 * h as f32 * gain;
         let cx = FOCUS[0] as f32 * w as f32 - 0.051 * h as f32 * gain - 0.5;
         let cy = FOCUS[1] as f32 * h as f32 - 0.018 * h as f32 * gain - 0.5;
@@ -145,9 +159,9 @@ impl Scene {
                 if intensity == 0 {
                     continue;
                 }
-                let a = (intensity as f32 * 1.6).min(255.);
-                let rgb = light.map(|c| (c as f32 * 255. / a).round() as u8);
-                put((y * w + x) as usize, rgb, (a * opacity).round() as u8);
+                let colors = &STRAIGHT[intensity as usize];
+                let rgb = light.map(|c| colors[c as usize]);
+                put((y * w + x) as usize, rgb, alpha[intensity as usize]);
             }
         }
     }
@@ -161,6 +175,40 @@ pub fn sky_time(at: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn alpha_conversion_keeps_the_original_rounding() {
+        for (peak, row) in STRAIGHT.iter().enumerate().skip(1) {
+            let a = (peak as f32 * 1.6).min(255.);
+            for (channel, &color) in row.iter().enumerate().take(peak + 1) {
+                assert_eq!(color, (channel as f32 * 255. / a).round() as u8);
+            }
+        }
+    }
+
+    #[test]
+    fn successive_hybrid_poses_are_visible_and_match_filtered_composition() {
+        let mut flight = Scene::new(3, false);
+        let mut background = Scene::new(3, true);
+        let size = [260, 146];
+        let mut previous = Vec::new();
+        for t in [1., 1.05, 13., 17.5] {
+            let disk = flight.foreground(size, t);
+            assert!(disk.pixels.iter().any(|px| px[3] != 0));
+            assert!(previous != disk.pixels);
+            let mut sky = background.filtered(size, t);
+            for (dst, src) in sky.pixels.iter_mut().zip(&disk.pixels) {
+                let opacity = u32::from(src[3]);
+                for i in 0..3 {
+                    dst[i] =
+                        ((u32::from(src[i]) * opacity + u32::from(dst[i]) * (255 - opacity) + 127)
+                            / 255) as u8;
+                }
+            }
+            assert!(sky.pixels == flight.filtered(size, t).pixels);
+            previous = disk.pixels;
+        }
+    }
+
     #[test]
     fn stars_are_stable_and_time_addressable() {
         let mut scene = Scene::new(3, true);

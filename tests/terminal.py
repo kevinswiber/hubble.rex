@@ -18,6 +18,7 @@ Use --timing-only for a lower-overhead Rust measurement after the payload checks
 
 import argparse
 import base64
+import bisect
 import fcntl
 import os
 import pty
@@ -34,15 +35,33 @@ GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 FRAME_END = b"\x1b[?2026l"
 LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
 
+
+def report_window(start, end, times, counts, origin):
+    """Compare the first and last batch completions in [start, end)."""
+    first = bisect.bisect_left(times, origin + start)
+    last = bisect.bisect_left(times, origin + end) - 1
+    label = f"{start:g}–{end:g} s"
+    if last <= first or times[first] == times[last]:
+        print(f"{label}: too few distinct batch times to measure")
+        return
+    duration = times[last] - times[first]
+    rate = (last - first) / duration
+    traffic = (counts[last] - counts[first]) / 1e6 / duration
+    print(f"{label}: {rate:.2f} updates/s, {traffic:.2f} MB/s")
+
+
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument("--seconds", type=float, default=8, help="how long to let it draw before the key")
 parser.add_argument("--luajit", default="luajit", help="the LuaJIT to run it with")
 parser.add_argument("--rust", action="store_true", help="run the standalone Rust release build")
 parser.add_argument("--click", action="store_true", help="dismiss with a mouse click instead of q")
 parser.add_argument("--no-graphics", action="store_true", help="play a terminal that can't show images")
+parser.add_argument("--no-png", action="store_true", help="accept raw RGB but reject a Rust format=png query")
 parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WIDTHxCELL_HEIGHT, in cells and pixels")
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
+parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
+                    help="also report rates between these seconds with --timing-only (repeatable)")
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
 parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame, keeping cell size and aspect")
 parser.add_argument("--resize-in-flight", action="store_true", help="resize during the first Rust upload")
@@ -56,6 +75,11 @@ mbps = float(settings.get("mbps", 0))
 if options.read_mbps is not None and not 1 <= options.read_mbps:
     parser.error("--read-mbps must be at least 1")
 trusted = float(settings.get("trust", 0)) > 0
+png = options.rust and settings.get("format") == "png"
+if options.no_png and (not png or trusted or options.no_graphics or options.timing_only):
+    parser.error("--no-png requires --rust format=png and normal graphics probes")
+if options.window and (not options.timing_only or any(not 0 <= a < b <= options.seconds for a, b in options.window)):
+    parser.error("--window needs --timing-only and 0 <= START < END <= --seconds")
 COLUMNS, ROWS, CELL_WIDTH, CELL_HEIGHT = (int(number) for number in options.pane.split("x"))
 script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hubble-hd.lua")
 if options.resize_in_flight and not (options.rust and options.resize):
@@ -84,7 +108,7 @@ if child == 0:
 size = struct.pack("HHHH", ROWS, COLUMNS, COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT)
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, size)
 
-output, frames = bytearray(), []
+output, frames, frame_bytes = bytearray(), [], []
 started, answered, key_at, closed_at = time.monotonic(), False, None, None
 next_read = started
 probe_start = 0
@@ -105,7 +129,12 @@ while time.monotonic() - started < options.seconds + 6:
         if options.read_mbps and (answered or trusted):
             next_read = max(next_read, time.monotonic() - 0.01) + 8 * len(data) / (options.read_mbps * 1e6)
         # The end of a frame can come in two parts.
-        frames += [time.monotonic()] * (bytes(output[1 - len(FRAME_END) :]) + data).count(FRAME_END)
+        now = time.monotonic()
+        completed = (bytes(output[1 - len(FRAME_END) :]) + data).count(FRAME_END)
+        if completed:
+            frames += [now] * completed
+            if options.window:
+                frame_bytes += [received] * completed
         query = not trusted and not frames and b"\x1b[c" in bytes(output[-2:]) + data
         output += data
         if resize and (b"\x1b_Ga=t,t=d" in output if options.resize_in_flight else frames):
@@ -124,6 +153,8 @@ while time.monotonic() - started < options.seconds + 6:
                     reply = b"\x1b_Gi=31;OK\x1b\\"
             elif b"\x1b_Ga=t,i=1," in probe:
                 reply = b"\x1b_Gi=1;OK\x1b\\"
+            elif b"\x1b_Gi=32,a=q,t=d,f=100;" in probe and not options.no_png:
+                reply = b"\x1b_Gi=32;OK\x1b\\"
             elif b"\x1b_Ga=f,i=1," in probe and options.frame_edits:
                 reply = b"\x1b_Gi=1,r=1;OK\x1b\\"
             os.write(terminal, reply + b"\x1b[?62;22c")
@@ -141,7 +172,12 @@ status, ended = os.waitstatus_to_exitcode(status), time.monotonic()
 output = bytes(output)
 problems = []
 
-if options.no_graphics:
+if options.no_png:
+    if status != 1 or b"no Kitty PNG reply" not in output or LEFT_ALTERNATE_SCREEN not in output:
+        problems.append("failed to exit and restore the screen on a rejected PNG query")
+    if any(b"a=q" not in cmd[1] for cmd in GRAPHICS.finditer(output)):
+        problems.append("sent an image despite a failed PNG query")
+elif options.no_graphics:
     reason = b"no Kitty graphics reply" if options.rust else b"doesn't say that it can show images"
     if status != 1 or reason not in output:
         problems.append(f"expected it to say why and leave with status 1, got status {status}: {output[-200:]!r}")
@@ -155,18 +191,51 @@ elif not options.timing_only:
     resize_aborted = False
     partial_bases = transmitted = 0
     rows_edited = {}
+    needs_edits = set()
     moved = resized = False
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
+
+    def png_size(data):
+        """Check the encoder's truecolor PNG and read the dimensions from IHDR."""
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("invalid PNG signature")
+        parts = []
+        pos = 8
+        for tag in (b"IHDR", b"IDAT", b"IEND"):
+            length, kind = struct.unpack_from(">I4s", data, pos)
+            end = pos + 8 + length
+            crc, = struct.unpack_from(">I", data, end)
+            if kind != tag or crc != zlib.crc32(data[pos + 4:end]):
+                raise ValueError(f"invalid PNG {tag!r}")
+            parts.append(data[pos + 8:end])
+            pos = end + 4
+        width, height, depth, color, flags = struct.unpack(">IIBB3s", parts[0])
+        if not width or not height or depth != 8 or color not in (2, 6) or flags != bytes(3):
+            raise ValueError("unexpected PNG dimensions or format")
+        rows = zlib.decompress(parts[1])
+        stride = 1 + width * (3 if color == 2 else 4)
+        if len(rows) != stride * height or rows[::stride] != b"\x01" * height or parts[2] or pos != len(data):
+            raise ValueError("unexpected PNG scanlines or trailing data")
+        return width, height
 
     def finish(keys, chunks):
         """An upload's last part has come: the image is as large as it says, and is kept."""
         global edits
         pixels = base64.b64decode(b"".join(chunks), validate=True)
-        if keys.get("o") == "z":
-            pixels = zlib.decompress(pixels)
-        width, height = int(keys["s"]), int(keys["v"])
-        if len(pixels) != width * height * int(keys["f"]) // 8:
-            problems.append(f"image {keys} came as {len(pixels)} bytes")
+        if keys["f"] == "100":
+            if "o" in keys or keys["a"] != "t" or not png:
+                problems.append(f"unexpected PNG transfer: {keys}")
+            width, height = png_size(pixels)
+        else:
+            if keys.get("o") == "z":
+                pixels = zlib.decompress(pixels)
+            if png and keys["a"] == "t":
+                if not options.frame_edits or begin < first_end or pixels.count(0) != len(pixels):
+                    problems.append(f"expected a PNG transfer or a blank canvas for row edits: {keys}")
+                needs_edits.add(int(keys["i"]))
+            width, height = int(keys["s"]), int(keys["v"])
+            if len(pixels) != width * height * int(keys["f"]) // 8:
+                problems.append(f"image {keys} came as {len(pixels)} bytes")
         image = int(keys["i"])
         size = sum(len(chunk) for chunk in chunks)
         if keys["a"] == "f":
@@ -221,9 +290,12 @@ elif not options.timing_only:
                 problems.append(f"a placement of image {image}, which isn't there")
                 continue
             width, height = images[image]
+            if image in needs_edits and image not in rows_edited:
+                problems.append("placed a blank canvas instead of a PNG or edited image")
             if image in rows_edited:
                 if rows_edited.pop(image) != height:
                     problems.append(f"placed an incomplete edit of image {image}")
+                needs_edits.discard(image)
                 edited_images += 1
             x, y, w, h = (int(keys[name]) for name in "xywh")
             if x < 0 or y < 0 or w < 1 or h < 1 or x + w > width or y + h > height:
@@ -243,6 +315,7 @@ elif not options.timing_only:
                 layer[0], layer[1] = layer[0] + 1, layer[1] + sent.pop(image)
         elif action == "d" and keys["d"] == "I":
             images.pop(int(keys["i"]), None)
+            needs_edits.discard(int(keys["i"]))
             rows_edited.pop(int(keys["i"]), None)
             sent.pop(int(keys["i"]), None)
             placements = {key: value for key, value in placements.items() if key[0] != int(keys["i"])}
@@ -272,6 +345,11 @@ elif not options.timing_only:
             totals = re.search(rb" uploads=(\d+) upload_bytes=(\d+) edits=(\d+) ", output[-512:])
             if not totals or tuple(map(int, totals.groups())) != (uploads - partial_bases, transmitted, edits):
                 problems.append("Rust transfer counters disagree with the received bytes")
+            poses = re.search(rb" skies=(\d+) spirals=(\d+) ", output[-512:])
+            skies = layers.get(1, [0])[0]
+            spirals = (skies if settings.get("scene") != "stars" else 0) if composite else layers.get(2, [0])[0]
+            if not poses or tuple(map(int, poses.groups())) != (skies, spirals):
+                problems.append("Rust replacement counters disagree with placed images")
         expected = {1} if composite or settings.get("scene") == "stars" else {1, 2}
         if images or sent or placements:
             problems.append("the Rust command left images behind")
@@ -289,7 +367,7 @@ elif not options.timing_only:
     if options.resize and not resized:
         problems.append("no placement at the new size")
 
-if not options.no_graphics:
+if not options.no_graphics and not options.no_png:
     if options.timing_only:
         counters = re.search(rb" batches=(\d+) uploads=\d+ upload_bytes=\d+ edits=(\d+) ", output[-512:])
         if not counters or int(counters[1]) != len(frames):
@@ -327,6 +405,8 @@ if not options.no_graphics:
               f"{late} waits of over {threshold * 1000:.1f} ms")
         print(f"processor {processor:.1f} s, {100 * processor / ran:.0f}% of a core, memory {memory:.0f} MiB at most")
         print(f"sent {megabytes:.0f} MB, {megabytes / ran:.2f} MB a second")
+        for start, end in options.window:
+            report_window(start, end, frames, frame_bytes, measuring)
         if not options.timing_only:
             print(f"replacement uploads {replacements / 1e6:.2f} MB, largest transfer {largest / 1e6:.3f} MB")
             if edits:

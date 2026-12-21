@@ -89,6 +89,23 @@ pub fn frame_edits(_out: &mut impl Write) -> io::Result<bool> {
     Ok(false)
 }
 
+/// Ask about PNG separately from the initial raw RGB check. A query
+/// carries a complete one-pixel PNG without installing an image.
+#[cfg(unix)]
+pub fn png_supported(out: &mut impl Write) -> io::Result<bool> {
+    let query = concat!(
+        "\x1b_Gi=32,a=q,t=d,f=100;",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNkYGAAAAAIAAI76MGHAAAAAElFTkSuQmCC",
+        "\x1b\\"
+    );
+    ask(out, query.as_bytes(), &[b"\x1b_Gi=32;OK\x1b\\"])
+}
+
+#[cfg(not(unix))]
+pub fn png_supported(_out: &mut impl Write) -> io::Result<bool> {
+    Ok(false)
+}
+
 /// Run with raw keyboard input and mouse clicks. Always try to restore the
 /// terminal, including when a write fails or the drawing code unwinds.
 pub fn run<T>(

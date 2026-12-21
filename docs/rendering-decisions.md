@@ -1,0 +1,156 @@
+# What makes a terminal zoom feel smooth?
+
+This is the experiment log for the [standalone Rust flight](rust-flight.md). It records what we tried, why we tried it and what the measurements can support. The [earlier work on the Lua saver](rendering.md) explains integer crops, paced uploads, the Rex block preview and adaptive quality.
+
+**For local viewing, start with `mode=filtered format=png scale=0.375 fps=60`.** That trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
+
+## Start with the visible problem
+
+The half-scale sky sometimes stops and jumps. A rotating spiral can hide the problem from a frame counter because the terminal still gets a new placement on nearly every tick.
+
+- **Check motion on each layer.** On the seed 3 camera path at 60 Hz, doubling the sky crop grid cut repeated positions from 88 to 13 out of 214 ticks. The [camera test](../rust/terminal/src/bin/hubble-hd/camera.rs) also checks projected step error. At quarter speed 579 of 858 ticks still repeated. Bigger textures have diminishing returns.
+- **Keep a visual reference.** Filtered was preferred in the first viewing. It samples the sky between whole pixels and rotates the spiral with every new view. Dense repaints the spiral ten times per simulation second. That comparison changes two things at once. It cannot tell us how much of the preference came from rotation.
+- **Keep the clocks separate.** A fixed camera clock tests geometry. A pseudo-terminal tests how fast the producer can deliver updates. An attached client is needed to judge display smoothness. A slow local reader can reproduce blocked writes without reproducing a network.
+
+## Include the expensive part of the flight
+
+**Question.** Is Filtered at 30 ticks/s a credible alternative to Dense at 60? The first study covered ten seconds. The approaching galaxy fills far more of the screen later, changing both the number of pixels painted and the cost of compression.
+
+On 20 December 2026, the baseline was `972c395` on an Apple M4 Max with macOS 27.2.1 and Rust 1.100.0. Each row is one local release run, 24.2 seconds from the graphics probe, with a 2560 × 1440 pseudo-terminal, half scale, seed 3 and speed 1. The extra fraction covers startup. Updates count completed presentation batches. Gaps exclude startup. CPU is a percentage of one core for the saver. MB/s includes all bytes read from it. Client decoding, presentation and power consumption are unmeasured.
+
+| Baseline | Updates/s | p95 gap | Worst gap | CPU | MB/s | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dense 60 | 55.5 | 28.8 ms | 44.6 ms | 28% | 11.16 | 75 MiB |
+| Filtered 30 | 30.0 | 35.0 ms | 44.0 ms | 52% | 26.40 | 21 MiB |
+| Filtered 60 | 49.9 | 34.2 ms | 45.6 ms | 71% | 38.38 | 20 MiB |
+
+**What changed our interpretation.** From seconds 10 to 19, Filtered 60 fell to 35.0 updates/s after averaging 58.2 in the opening ten seconds. Filtered 30 kept delivering 30. Missing frames lowered the 60 Hz run's byte rate. Halving the target did not halve the traffic. Keep the full pass in the benchmark and check bytes per delivered image before crediting an optimization.
+
+## Change one encoder variable at a time
+
+We rendered the same 48 RGB frames at `0.25 + 0.5 × n` seconds for `n = 0…47`. Each frame is 1032 × 580. We rotated the order of the encoding trials, reused libdeflate workspaces and recorded the cost of transforming, compressing and base64-encoding separately. The MB/s column assumes **all 30 frames arrive each second**. It excludes Kitty commands and PNG container overhead. Timings are means on this Mac, independent of terminal writes.
+
+| Input | Transform + compression | Base64 | Estimated MB/s at 30 |
+| --- | ---: | ---: | ---: |
+| Uncompressed RGB | 0 ms | 0.37 ms | 71.83 |
+| RGB, level 1 | 5.22 ms | 0.13 ms | 26.50 |
+| RGB, level 2 | 7.24 ms | 0.13 ms | 25.84 |
+| RGB, level 3 | 7.64 ms | 0.13 ms | 25.68 |
+| RGB, level 5 | 9.72 ms | 0.13 ms | 25.25 |
+| Sub, level 1 | 4.41 ms | 0.10 ms | 20.29 |
+| Up, level 1 | 4.40 ms | 0.10 ms | 20.54 |
+| Two-level spacing, level 1 | 4.51 ms | 0.10 ms | 19.99 |
+| Four-level spacing, level 1 | 3.71 ms | 0.07 ms | 14.26 |
+
+**Keep level 1.** Level 5 bought less than 5% fewer bytes for almost twice the compression time. The cost of base64 was small here. Revisit either choice if the image statistics or CPU change.
+
+**Try a reversible predictor.** Nearby pixels have similar colors. The [PNG Sub filter](https://www.w3.org/TR/png-3/#9Filters) stores each channel's difference from the pixel on its left, wrapping at 256. Up uses the pixel above. These differences compress well on the close spiral. [Kitty can carry PNG directly](https://sw.kovidgoyal.net/kitty/graphics-protocol/#png-data) with `f=100`. Compressing the PNG a second time adds work. Sub is a simple choice given the small difference between the two. It can lose to plain RGB on sparse stars.
+
+**Set aside lossy color rounding.** The last two rows round channel values to multiples of two or four. They change faint light levels and could introduce visible steps in gradients. The two-level result is close to lossless Sub, so test the lossless option first. The four-level option would require visual evaluation of dim stars and dust lanes.
+
+## Separate painting from delivery
+
+The sky is an axis-aligned zoom. Every pixel in a column uses the same two horizontal neighbors and interpolation weight, and the corresponding property holds for rows. The spiral rotates, so the same shortcut does not apply there.
+
+We compared the original and revised painters on the same 48 timestamps, alternating which ran first. Caching the sky weights and tabulating the spiral's alpha conversion reduced mean combined paint time from 6.77 to 4.44 ms. Sky-only time fell from 2.75 to 1.30 ms. The isolated foreground took 2.48 ms both ways. All three pixel buffers matched exactly at every sampled time. The combined timing alone cannot establish the benefit of the color table.
+
+**Follow-up.** We isolated the changes on 96 more frames at `0.125 + 0.25 × n` seconds, rotating the order of the four painters. The original took 7.11 ms per frame. Cached axes alone took 5.61 ms. Skipping interpolation on four black neighbors as well took 5.43 ms. Cached axes plus a 64 KiB lookup table for color conversion took 4.46 ms. Each variant produced identical RGB bytes. Keep the [axis weights](../rust/terminal/src/bin/hubble-hd/raster.rs) and the [lookup table](../rust/terminal/src/bin/hubble-hd/scene.rs). The small gain from checking black neighbors does not establish a benefit on top of the other two changes.
+
+## Can we keep the sky and send only the spiral?
+
+Retaining the background lets the terminal keep moving it while a new foreground arrives. The separate foreground needs transparency. On the same samples, a 30 Hz full-size RGBA spiral alone would cost about 25.64 MB/s with Sub, more than the 20.29 MB/s combined RGB view. Even the smaller 952 × 535 foreground would take 22.25 MB/s. The gap grows on the close pass.
+
+**Test different update rates.** A retained sky could still earn its keep if it moves frequently while the spiral updates less often. Check both the extra memory for the sky and the rotation steps. A high batch rate can hide a low foreground update rate.
+
+## Verify the less common terminal path
+
+On Rex 1.1.0-snapshot.3518, an isolated server acknowledged a one-pixel PNG query, then RGB and RGBA PNG transfers of 13 and 17 chunks and their crop placements. An independent FFmpeg decoder recovered the original 40,740 RGB and 54,320 RGBA bytes. A hidden Kitty 0.45.0 session completed the PNG probes and exited on a key. Neither test measures visible cadence.
+
+Three details are worth reusing in another saver.
+
+1. Probe `f=100` independently. A raw RGB reply cannot tell us whether a given implementation decodes PNG. Keep an explicit plain RGB path available.
+2. Keep the old image visible until the replacement is complete. With pacing, a large replacement may use a blank zlib base and zlib row edits even when complete images use PNG. Label that run as mixed. Verify the row coverage before first placement and keep testing later crops of the same image.
+3. Count fresh poses separately from completed updates. In a filtered view a new RGB frame contains both layers. In a retained view a placement can move a crop without refreshing either layer. Verify that the foreground changes and contains visible pixels before trusting its count.
+
+## Results after the changes
+
+Same Mac, camera and 24.2-second procedure as above. All rows use the revised painters. These are single observations. The second column shows how many synchronized batches arrived each second. The third counts new spiral images over the whole run. Repositioning an existing spiral changes the zoom but leaves its rotation unchanged.
+
+| Mode · target · scale · encoding | Updates/s | Spiral images | p95 gap | Worst gap | CPU | MB/s | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dense · 60 · 0.5 · zlib | 55.6 | 242 | 29.0 ms | 51.6 ms | 29% | 11.16 | 84 MiB |
+| Hybrid · 60 · 0.5 · PNG | 51.1 | 480 | 28.2 ms | 120.4 ms | 31% | 17.12 | 94 MiB |
+| Filtered · 30 · 0.5 · zlib | 30.0 | 724 | 35.7 ms | 43.5 ms | 49% | 26.39 | 22 MiB |
+| Filtered · 30 · 0.5 · PNG | 30.0 | 723 | 35.7 ms | 45.5 ms | 45% | 20.19 | 20 MiB |
+| Filtered · 60 · 0.5 · PNG | 60.0 | 1448 | 17.9 ms | 20.5 ms | 71% | 40.43 | 21 MiB |
+| Filtered · 30 · 0.375 · PNG | 30.0 | 724 | 37.0 ms | 52.9 ms | 43% | 12.75 | 14 MiB |
+| Filtered · 60 · 0.375 · PNG | 59.8 | 1444 | 18.0 ms | 33.2 ms | 54% | 25.47 | 15 MiB |
+
+**Compare at equal delivery first.** Filtered 30 at half scale sent 26.40 MB/s before the changes and 26.39 MB/s with the revised painters and the same encoding. Switching the revised painter to PNG brought it to 20.19 MB/s. The mean transfer shrank from 883 kB to 676 kB. During seconds 10 through 19 the rate fell from 40.58 to 28.23 MB/s. During seconds 19 through 24, when more of the sky is visible, it rose from 7.99 to 8.38 MB/s. The scene determines which representation wins.
+
+**A faster renderer can send more data.** Half-scale Filtered 60 delivered 60.0 updates/s during seconds 10 to 19, up from 35.0. That raised traffic over the full run from 38.38 to 40.43 MB/s despite the smaller images. CPU stayed near 71% of a core. One run cannot establish sustained client playback at that rate.
+
+**The cheaper 60 Hz trial.** At scale 0.375, Filtered paints 774 × 435 samples. Compared to the original half-scale Filtered 30 run, it delivered nearly twice the updates at similar CPU and traffic. It gives up fine detail. Check the faint stars and dust lanes at the intended pane size before accepting that trade. At 30 Hz the smaller grid saved bytes but used almost as much CPU as half scale in this run. CPU varied between runs, so a pixel-count ratio is a poor substitute for measuring it.
+
+**Keep Hybrid experimental.** Its 480 spiral images nearly doubled Dense's rotation updates. It used about 31% of a core and kept a large sky in memory. Its worst gap ended 22.205 seconds into the run, after the close pass. The reader saw only a small placement there and the longest measured transfer was 20.6 ms. The trace does not establish the cause of that gap. Switching modes automatically on one late frame would be premature.
+
+## Which would we choose?
+
+- **Local viewing.** Try Filtered, PNG, 60 ticks/s and scale 0.375. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
+- **Low CPU or a constrained connection.** Keep Dense available. For a narrow link try a lower placement rate and [paced edits](rust-flight.md#a-slower-reader). Even the smallest unpaced trial here sent over 11 MB/s into the terminal. Actual network traffic depends on what the terminal server forwards.
+- **Future adaptation.** Keep explicit modes selectable. First measure sustained painting, encoding and writing pressure separately. To preserve fractional motion try reducing the sampling resolution before switching modes. A persistent write bottleneck may favor retained layers. Test transitions for visible jumps and wait for sustained recovery before increasing quality. [Battery caps](rendering.md#can-a-saver-adjust-while-it-runs) are a separate proposal. Actual energy savings remain unmeasured.
+
+The opt-in binary still defaults to Dense and zlib. A change to the general default needs a comparison in a graphical Rex client, including decode cost and the closest pass. The Lua savers and launcher are unchanged.
+
+## Repeat the comparison
+
+### Compare identical inputs first
+
+From the repository root, run the [fixed-pose diagnostic](../rust/terminal/src/bin/hubble-hd/cost.rs). It uses the 48 timestamps above and needs no terminal graphics support.
+
+```fish
+cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd compare_frame_costs -- --ignored --nocapture
+```
+
+Each pose produces one combined view and one transparent spiral. The encoders take turns going first. Here are the means from one run. This time encoding includes the complete Kitty upload in memory, including chunk framing and any PNG headers. There is no placement, terminal I/O, decoding or display. The spiral rows also exclude the retained sky. The test has no timing threshold.
+
+| Input | Format | Paint | Encode | Bytes per upload | Estimated MB/s at 30 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Combined RGB | zlib | 4.30 ms | 5.27 ms | 886,179 | 26.59 |
+| Combined RGB | PNG | 4.30 ms | 4.44 ms | 678,459 | 20.35 |
+| Spiral RGBA | zlib | 2.36 ms | 6.37 ms | 988,251 | 29.65 |
+| Spiral RGBA | PNG | 2.36 ms | 5.76 ms | 857,411 | 25.72 |
+
+### Then run the camera in real time
+
+Build the release binary and [check the images and motion](rust-flight.md#check-the-output) before timing. The timing reader discards pixels. Use the same pane size, flight, seed, speed and upload budget for every row. The following Fish commands run the seven revised cases in their original order on macOS or Linux in about three minutes.
+
+```fish
+cargo build --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd
+set reader python3 tests/terminal.py --rust --timing-only --pane 320x80x8x18 --seconds 24.2
+set -a reader --window 0 10 --window 10 19 --window 19 24
+set -a reader scene=flight seed=3 speed=1 mbps=0
+$reader mode=filtered scale=0.5 format=png fps=30
+$reader mode=hybrid scale=0.5 format=png fps=60
+$reader mode=filtered scale=0.5 format=zlib fps=30
+$reader mode=filtered scale=0.5 format=png fps=60
+$reader mode=dense scale=0.5 format=zlib fps=60
+$reader mode=filtered scale=0.375 format=png fps=30
+$reader mode=filtered scale=0.375 format=png fps=60
+```
+
+The study used a separate reader that recorded the time and cumulative byte count at each synchronized update. Replaying those traces through the [test terminal's](../tests/terminal.py) `--window` calculation reproduced all 30 interval results. Fresh runs will vary with load. Record the revision, host, exact command and run order. If the difference is small, repeat with the order reversed before attributing it to an optimization.
+
+### Read the measurements
+
+In the [CSV](flight-measurements.csv), `972c395` is the original three-mode binary. Its runs were half-scale Filtered 30, Dense 60 and Filtered 60, in that order. It had no `format` option and did not count new skies or spirals, so those counts are blank. `study` is the renderer introduced alongside this file. Both used the same 320 × 80 cells of 8 × 18 pixels.
+
+- **Delivery.** `elapsed_s` runs from answering the first graphics query to process exit. `first_ms` ends at the first completed batch. `updates_s` divides the number of gaps by the time from the first completion to the last. `p95_ms` uses nearest rank. `gaps_over_1_5_ticks` counts gaps strictly longer than 1.5 target periods. `wake_ms` measures key to exit.
+- **Traffic and cost.** `MB_s` uses all bytes read divided by elapsed seconds and one million. `cpu_pct_one_core` uses the saver's user and system CPU time. `rss_mib` is peak resident memory in units of 1,048,576 bytes. The [saver counters](rust-flight.md#check-the-output) separate uploads, edits, new poses and work times. Paint, encode and write times can overlap.
+- **Intervals.** Suffixes such as `_10_19` select completions from second 10 up to but excluding second 19. Divide the change in batch count or cumulative bytes between the first and last such completions by their time difference. This excludes startup and avoids counting the first image against a partial interval. With fewer than two distinct completion times the reader reports insufficient data.
+
+## What to record next
+
+For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
+
+The next open question is whether a Rex client can display the extra updates smoothly. Compare the two Filtered 60 scales on the same client and pane. Watch one bright star during the slow zoom and one dust lane during the close pass. Record the client version, display refresh rate, visible stalls and client CPU separately from the saver counters. If the connection is remote, measure bytes on that link as well.

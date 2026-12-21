@@ -17,6 +17,8 @@ use std::{
 pub struct Stats {
     ticks: u64,
     batches: u64,
+    skies: u64,
+    spirals: u64,
     uploads: u64,
     edits: u64,
     bytes: u64,
@@ -30,12 +32,14 @@ impl Stats {
     pub fn report(&self) {
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
         eprintln!(
-            "ticks={} batches={} uploads={} upload_bytes={} edits={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
+            "ticks={} batches={} uploads={} upload_bytes={} edits={} skies={} spirals={} paint_ms={:.1} encode_ms={:.1} write_ms={:.1} max_write_ms={:.1}",
             self.ticks,
             self.batches,
             self.uploads,
             self.bytes,
             self.edits,
+            self.skies,
+            self.spirals,
             ms(self.paint),
             ms(self.encode),
             ms(self.write),
@@ -55,7 +59,7 @@ impl Visible {
     fn place(&mut self, at: f64, cells: [u16; 2], batch: &mut Vec<u8>) -> io::Result<()> {
         let age = at - self.request.at;
         let rect = match self.request.layer {
-            Layer::Composite => [0, 0, self.size[0], self.size[1]],
+            Layer::Composite | Layer::Overlay => [0, 0, self.size[0], self.size[1]],
             Layer::Sky => crop(self.size, span(age, DEEP_SECONDS)),
             Layer::Spiral => crop(self.size, span(age, NEAR_SECONDS)),
         };
@@ -90,11 +94,18 @@ impl Display {
             let spiral = current(1).map_or(f64::NEG_INFINITY, |v| v.request.at);
             // Keep the cheaper placement clock independent of rotation updates.
             // When paced, avoid starving either overdue layer.
-            let turn_due = !c.stars_only && (spiral * 10.).floor() < (at * 10.).floor();
+            // Hybrid samples the foreground at its fractional pose. Let
+            // the retained sky keep its independent placement clock.
+            let (front, hz) = if c.mode == Mode::Hybrid {
+                (Layer::Overlay, 20.)
+            } else {
+                (Layer::Spiral, 10.)
+            };
+            let turn_due = !c.stars_only && (spiral * hz).floor() < (at * hz).floor();
             if sky < base && (!turn_due || sky <= spiral) {
                 (Layer::Sky, base)
             } else if turn_due {
-                (Layer::Spiral, at)
+                (front, at)
             } else {
                 return None;
             }
@@ -214,6 +225,9 @@ fn send(
 }
 
 pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
+    if config.png && !config.trust && !saver_terminal::png_supported(out)? {
+        return Err(io::Error::other("no Kitty PNG reply (try format=zlib)"));
+    }
     let band_limit = if config.mbps > 0.
         && config.mode != Mode::Filtered
         && !config.trust
@@ -319,6 +333,18 @@ pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
         let (elapsed, Screen { cells, pixels }) = clock.current();
         let now = elapsed.as_secs_f64();
         let at = now * config.speed;
+        // Only completed replacements change the sampled pose. A crop
+        // placement can move either layer without adding any new pixels.
+        if let Some(item) = &upload {
+            match item.request.layer {
+                Layer::Sky => stats.skies += 1,
+                Layer::Spiral | Layer::Overlay => stats.spirals += 1,
+                Layer::Composite => {
+                    stats.skies += 1;
+                    stats.spirals += u64::from(!config.stars_only);
+                }
+            }
+        }
         stats.batches += u64::from(display.present(out, upload, at, cells, &mut spare)?);
         if !busy
             && pending.is_none()
@@ -346,6 +372,39 @@ pub fn run(config: Config, out: &mut impl Write) -> io::Result<Stats> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hybrid_reuses_the_sky_and_keeps_the_overlay_uncropped() {
+        let c = Config::parse(["mode=hybrid", "format=png"].into_iter()).unwrap();
+        let mut painter = Painter::new(c, None);
+        let mut display = Display::default();
+        let mut out = Vec::new();
+        let mut spare = Vec::new();
+        let viewport = [640, 360];
+        for (layer, size) in [(Layer::Sky, [1280, 720]), (Layer::Overlay, [320, 180])] {
+            let request = display.request(c, 0., viewport).unwrap();
+            assert!(request.layer == layer);
+            let image = painter
+                .prepare(request, std::mem::take(&mut spare))
+                .unwrap();
+            assert_eq!(image.size, size);
+            display
+                .present(&mut out, Some(image), 0., [80, 24], &mut spare)
+                .unwrap();
+        }
+        assert!(display.request(c, 0.049, viewport).is_none());
+        out.clear();
+        display
+            .present(&mut out, None, 0.049, [80, 24], &mut spare)
+            .unwrap();
+        let placements = std::str::from_utf8(&out).unwrap();
+        assert!(placements.contains("a=p,i=2,"));
+        assert!(!placements.contains("a=p,i=4,"));
+        assert_eq!(
+            display.request(c, 0.05, viewport).unwrap().layer,
+            Layer::Overlay
+        );
+    }
 
     #[test]
     fn replacement_ids_and_unchanged_crops() {

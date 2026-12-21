@@ -83,6 +83,8 @@ With the revised crops, the whole-image run had 41 gaps longer than 62.5 ms. The
 
 ## Where Rust helps
 
+The [standalone flight study](rendering-decisions.md) follows one spiral through the close pass. It compares fractional sampling, retained layers and PNG, with a repeatable benchmark and the measurements behind each decision.
+
 [The Rust crate](../rust/) contains the producer side of Kitty graphics. It uploads packed RGB or RGBA in chunks, places a crop and deletes an image. Dusk uses it directly. The optional LuaJIT bridge takes over compression, base64 and chunk framing for Hubble. The flight, painters, scheduling and terminal stay in LuaJIT. Hubble has a single writer, with one encoding job at a time. No unbounded queue of old frames accumulates.
 
 [The same-input comparison](../tests/encode.lua) timed the two packers on the same 53 near and pass rasters in one process, alternating which went first. It includes crossing the LuaJIT boundary, waiting for the worker and copying the result back. It excludes painting, terminal writes and display.

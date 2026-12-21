@@ -16,12 +16,13 @@ use std::{
 pub enum Layer {
     Sky,
     Spiral,
+    Overlay,
     Composite,
 }
 
 impl Layer {
     pub fn slot(self) -> usize {
-        usize::from(self == Self::Spiral)
+        usize::from(matches!(self, Self::Spiral | Self::Overlay))
     }
 }
 
@@ -75,17 +76,23 @@ impl Painter {
         let normal = grid(viewport, if layer == Layer::Spiral { 0.85 } else { 1. });
         let source = samples(normal, self.config.scale);
         let size = match layer {
-            Layer::Sky if self.config.mode == Mode::Dense => normal.map(|n| n * 2),
-            Layer::Composite => source,
+            Layer::Sky if matches!(self.config.mode, Mode::Dense | Mode::Hybrid) => {
+                normal.map(|n| n * 2)
+            }
+            Layer::Composite | Layer::Overlay => source,
             _ => normal,
         };
         bytes.clear();
         let mut ends = VecDeque::new();
         let mut encode = |pixels: &[u8]| -> io::Result<_> {
             let paint = start.elapsed();
-            let mut image = self
-                .encoder
-                .upload(&mut bytes, id, size[0], size[1], pixels)?;
+            let mut image = if self.config.png {
+                self.encoder
+                    .upload_png(&mut bytes, id, size[0], size[1], pixels)?
+            } else {
+                self.encoder
+                    .upload(&mut bytes, id, size[0], size[1], pixels)?
+            };
             let full = bytes.len();
             // Before the first placement there is nothing to keep moving.
             // Show that image as soon as the transfer finishes.
@@ -144,7 +151,7 @@ impl Painter {
                 };
                 encode(sky.pixels.as_flattened())?
             }
-            Layer::Spiral => {
+            Layer::Spiral | Layer::Overlay => {
                 let galaxy = self.scene.foreground(source, at);
                 let galaxy = if source == size {
                     galaxy

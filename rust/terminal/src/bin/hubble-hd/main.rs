@@ -1,6 +1,8 @@
-//! Compare three ways of presenting one Hubble flight on a Kitty terminal.
+//! Compare ways of presenting one Hubble flight on a Kitty terminal.
 mod camera;
 mod config;
+#[cfg(test)]
+mod cost;
 mod galaxy;
 mod paint;
 mod present;

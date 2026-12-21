@@ -4,7 +4,7 @@
 
 | Package | What another saver can reuse |
 | --- | --- |
-| [`rex-saver`](src/lib.rs) | The encoder writes uploads, edits, placements and deletes to any `std::io::Write`. It also has an optional bridge for [LuaJIT Hubble](../README.md). |
+| [`rex-saver`](src/lib.rs) | The encoder writes zlib or PNG uploads, edits, placements and deletes to any `std::io::Write`. It also has an optional bridge for [LuaJIT Hubble](../README.md). |
 | [`saver-terminal`](terminal/src/lib.rs) | The terminal session, graphics checks, elapsed clock, resize and wake handling. The saver supplies its own scene and decides when to send images. |
 
 ## Try Dusk
@@ -58,6 +58,8 @@ fn draw(out: &mut impl Write, rgb: &[u8]) -> io::Result<()> {
 ```
 
 Pass packed RGB or RGBA rows without padding. One writer must finish the whole upload before another graphics command. Choose unique nonzero image IDs and reuse a placement ID to move a crop. `delete` frees the named image and its placements. A write error can leave a partial transfer. The caller handles terminal capability checks, input, cleanup, time and backpressure.
+
+For a smooth gradient, try [`encoder.upload_png`](src/png.rs) with the same arguments. PNG preserves the colors and alpha exactly. The [cost comparison](../docs/rendering-decisions.md#change-one-encoder-variable-at-a-time) explains when this saves bytes. In a terminal loop, call `saver_terminal::png_supported(out)?` before reading input events to check that a PNG query succeeds. A raw RGB query alone cannot answer that question. Keep `upload` available for terminals without a positive PNG response.
 
 If the terminal acknowledges [Kitty frame edits](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data), use `encoder.edit(out, &image, [x, y, width, height], pixels)` to overwrite a rectangle in the first frame. The slice holds just that rectangle. This overwrites transparent pixels too. To avoid showing unfinished work, edit a second, unplaced image while moving the crop of the first. Place the new one after the last edit and delete the old one. Each edit is a complete transfer and can span several 4096-character chunks.
 

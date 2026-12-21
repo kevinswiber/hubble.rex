@@ -73,6 +73,85 @@ fn round_trips_single_and_multi_chunk_images() {
 }
 
 #[test]
+fn png_round_trip_preserves_color_and_alpha() {
+    let mut encoder = Encoder::default();
+    let mut state = 3u32;
+    for (width, height, channels) in [(1, 2, 3), (1, 1, 4), (106, 97, 3), (97, 89, 4)] {
+        let stride = width * channels;
+        let pixels: Vec<u8> = (0..stride * height)
+            .map(|_| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (state >> 24) as u8
+            })
+            .collect();
+        let mut out = Vec::new();
+        encoder
+            .upload_png(&mut out, 7, width as u32, height as u32, &pixels)
+            .unwrap();
+        let data = std::str::from_utf8(&out).unwrap();
+        let mut png = Vec::new();
+        let mut parts = data.split_terminator("\x1b\\").peekable();
+        while let Some(chunk) = parts.next() {
+            let (head, payload) = chunk.split_once(';').unwrap();
+            let header = if png.is_empty() {
+                "a=t,t=d,f=100,i=7,"
+            } else {
+                ""
+            };
+            let more = parts.peek().is_some();
+            assert_eq!(head, format!("\x1b_G{header}q=2,m={}", u8::from(more)));
+            assert!(payload.len() <= 4096 && (!more || payload.len() == 4096));
+            png.extend(STANDARD.decode(payload).unwrap());
+        }
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let mut cursor = 8;
+        let mut read = |kind: &[u8; 4]| {
+            let len = u32::from_be_bytes(png[cursor..cursor + 4].try_into().unwrap()) as usize;
+            cursor += 4;
+            assert_eq!(&png[cursor..cursor + 4], kind);
+            let end = cursor + 4 + len;
+            let body = &png[cursor + 4..end];
+            assert_eq!(
+                libdeflater::crc32(&png[cursor..end]).to_be_bytes(),
+                png[end..end + 4]
+            );
+            cursor = end + 4;
+            body
+        };
+        let header = read(b"IHDR");
+        assert_eq!(&header[..4], &(width as u32).to_be_bytes());
+        assert_eq!(&header[4..8], &(height as u32).to_be_bytes());
+        assert_eq!(
+            &header[8..],
+            &[8, if channels == 3 { 2 } else { 6 }, 0, 0, 0]
+        );
+        let mut rows = vec![0; (stride + 1) * height];
+        assert_eq!(
+            Decompressor::new()
+                .zlib_decompress(read(b"IDAT"), &mut rows)
+                .unwrap(),
+            rows.len()
+        );
+        for (row, original) in rows
+            .chunks_exact_mut(stride + 1)
+            .zip(pixels.chunks_exact(stride))
+        {
+            assert_eq!(row[0], 1);
+            for i in channels + 1..row.len() {
+                row[i] = row[i].wrapping_add(row[i - channels]);
+            }
+            assert_eq!(&row[1..], original);
+        }
+        assert!(read(b"IEND").is_empty());
+        assert_eq!(cursor, png.len());
+    }
+    let mut out = Vec::new();
+    assert!(encoder.upload_png(&mut out, 0, 1, 1, &[0; 3]).is_err());
+    assert!(encoder.upload_png(&mut out, 1, 1, 1, &[0; 5]).is_err());
+    assert!(out.is_empty());
+}
+
+#[test]
 fn reject_bad_dimensions_and_report_writer_failure() {
     let mut encoder = Encoder::default();
     let mut out = Vec::new();

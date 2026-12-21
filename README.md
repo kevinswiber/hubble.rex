@@ -13,7 +13,7 @@ It is a screensaver for [Rex](https://www.superlogical.com/rex/docs) through [sc
 
 [The kinds of galaxy](docs/galaxies.md) has pictures of all 17 kinds that `hubble-hd` paints.
 
-There is also an [experimental Rust flight](docs/rust-flight.md). It runs without LuaJIT and compares three ways to move a star field and one rotating spiral at half scale. The two savers above still use their usual launchers.
+There is also an [experimental Rust flight](docs/rust-flight.md). It runs without LuaJIT and compares four ways to move a star field and one rotating spiral. The [experiment log](docs/rendering-decisions.md) covers jitter, compression and the costs of each approach. The two savers above still use their usual launchers.
 
 None of this is a photograph. The program paints every galaxy itself. The project isn't affiliated with NASA, ESA, or STScI.
 
@@ -244,6 +244,7 @@ stylua --check . && luacheck .
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
 | `rust/` | [Reusable Kitty encoder, optional LuaJIT bridge and terminal code shared by Hubble and Dusk](rust/README.md) |
 | `docs/rust-flight.md` | [Rust flight, motion tests and slow-reader measurements](docs/rust-flight.md) |
+| `docs/rendering-decisions.md` | [What we tried and why](docs/rendering-decisions.md), with [full-flight measurements](docs/flight-measurements.csv) |
 | `docs/rendering.md` | [Performance comparisons](docs/rendering.md) and [ideas for adapting to load and battery power](docs/rendering.md#can-a-saver-adjust-while-it-runs) |
 | `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |
 

@@ -1,6 +1,6 @@
 # A standalone Hubble flight in Rust
 
-Try **dense** first for half-scale motion. At normal speed it cut the number of repeated sky crops from 88 to 13 in 214 ticks. Over the opening ten seconds of the flight, its output cost about the same as ordinary crops, with 47 MiB more peak process memory. **Filtered** removes the whole-pixel crop step. It sent almost five times as many bytes.
+For a smooth local flight, try **Filtered with PNG at 60 ticks/s**, starting at scale 0.375. Try 0.5 for more detail or 30 ticks/s to send fewer images. The default **Dense** uses less CPU and traffic on the test Mac. See the [experiment log](rendering-decisions.md) for the full-flight comparison, compression trials and reasons behind these choices.
 
 This experiment paints a star field and one approaching, rotating spiral. It repeats the approach every 24 seconds at normal speed. The [full LuaJIT saver](../README.md) still has the other galaxies, fly-throughs, gas and supernovae. The Rust command is separate and has its own options.
 
@@ -11,9 +11,10 @@ Build from the repository root with Rust, Cargo and a C compiler. Run one comman
 ```fish
 cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
 set flight "$PWD/rust/target/release/hubble-hd"
+$flight mode=filtered format=png fps=60 scale=0.375
+$flight mode=filtered format=png fps=30 scale=0.5 --stats
 $flight
-$flight mode=retained
-$flight mode=filtered --stats
+$flight mode=hybrid format=png
 $flight mode=dense fps=24 mbps=8
 ```
 
@@ -26,7 +27,7 @@ $flight scene=stars mode=filtered speed=0.25
 $flight --help
 ```
 
-Defaults are `mode=dense scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0`. The seed varies the scene. All three modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
+Defaults are `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0`. The seed varies the scene. All modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
 
 ### In Rex
 
@@ -36,17 +37,24 @@ Add a name to the existing [screensaver.rex command table](https://github.com/ke
 opts.savers = opts.savers or {}
 opts.savers["hubble-flight"] = {
   title = "Hubble flight",
-  command = { "/path/to/hubble-hd", "mode=dense", "scale=0.5" },
+  command = { "/path/to/hubble-hd", "mode=filtered", "format=png", "fps=60", "scale=0.375" },
 }
 ```
 
 Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. [Automatic load and battery adjustments](rendering.md#can-a-saver-adjust-while-it-runs) remain proposals.
 
-On Unix the command checks Kitty graphics support. Use `trust=1` only in a known compatible terminal. It skips both probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
+On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
 
 ## Which motion changes?
 
-At 2560 × 1440 and half scale, all modes paint 1032 × 580 sky samples. **Retained** repeats each in a 2 × 2 block and moves a crop over that image. **Dense** repeats it in a 4 × 4 block so a crop can move half as far. This costs an extra 21.5 MB per uncompressed RGB sky. The spiral keeps its usual grid and repaints up to ten times per second of flight. **Filtered** samples the sky at fractional positions, rotates the spiral at the requested time and sends a complete RGB view for each update.
+At 2560 × 1440 and half scale, all modes paint 1032 × 580 sky samples.
+
+| Mode | Sky | Spiral |
+| --- | --- | --- |
+| Retained | Repeat each sample in a 2 × 2 block and move a whole-pixel crop. | Move a crop between repaints, up to 10 new poses per simulation second. |
+| Dense | Repeat each sample in a 4 × 4 block for half the step size. The larger image costs an extra 21.5 MB of uncompressed RGB. | Same as Retained. |
+| Hybrid | Same as Dense. | Send a transparent layer at fractional positions, up to 20 poses per simulation second. Hold its position between updates. |
+| Filtered | Sample at fractional positions. | Rotate at each new sample time and send a single RGB view of both layers. |
 
 The [camera test](../rust/terminal/src/bin/hubble-hd/camera.rs) replays the first interval at an ideal 60 ticks/s. The two grids matched all 2,148 rectangles from the Lua camera across both speeds, including the initial positions. A hold means that the entire crop repeated. Step error measures how much the projected motion of 25 points differs from continuous zoom, in root mean square display pixels per tick.
 
@@ -58,6 +66,8 @@ The [camera test](../rust/terminal/src/bin/hubble-hd/camera.rs) replays the firs
 Filtered avoids this rounding, but a repaint can still change a star's brightness or shape. A late upload, terminal redraw or network stall can still hold the view. A count of output batches can hide a stationary sky when the spiral keeps moving.
 
 ## What the terminal received
+
+The following tables are the **original three-mode study** with zlib. The [follow-up measurements](rendering-decisions.md#results-after-the-changes) cover the full approach, Hybrid, PNG and the revised painters.
 
 Local diagnostics on 20 December 2026 with an Apple M4 Max, macOS 27.2.1 and a release build. One short run per row at 2560 × 1440, scale 0.5, speed 1 and seed 3. A pseudo-terminal counted completed synchronized updates between the first and last batch, including replacements. Gaps exclude startup. MB/s includes all bytes from the process. CPU is a percentage of one core, RSS is the process peak and wake is time from sending a key to process exit. These measurements exclude the cost of drawing in a client.
 
@@ -83,7 +93,7 @@ The reader drained about 16 megabits/s. The saver targeted 24 ticks/s with `mbps
 | Dense · row edits | 24.0 | 48 ms | 60 ms | 0.68 | 9% | 108 MiB | 23 ms |
 | Filtered · whole images | 1.8 | 882 ms | 882 ms | 0.98 | 7% | 17 MiB | 8 ms |
 
-The row-edit run followed the whole-image runs. Both dense runs took about 306 ms to show the first sky. With edits the saver sent 138 bands. It could move the visible crops between bands while a replacement filled in off screen. The spiral still had to wait for fresh pixels to turn. Use `mode=dense fps=24 mbps=8` as a starting point on a limited connection.
+The row-edit run followed the whole-image runs. Both dense runs took about 306 ms to show the first sky. With edits the saver sent 138 bands. It could move the visible crops between bands while a replacement filled in off screen. The spiral still had to wait for fresh pixels to turn. Use `mode=dense fps=24 mbps=8` as a starting point on a limited connection. The newer `format=png` setting applies to complete images. When the saver splits a large replacement it still sends a zlib base and zlib row edits.
 
 With pacing on, the retained modes check for a separate acknowledgement of a [Kitty frame edit](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data). If supported, they split large replacements into independent row edits. The first sky always arrives whole. Without a reply all images arrive whole. Pacing delays the next transfer based on bytes already sent. It allows a burst of one transfer and excludes placement commands. Resize or wake can [cancel an upload](https://sw.kovidgoyal.net/kitty/graphics-protocol/#deleting-images) between protocol chunks. A blocked system write must return first.
 
@@ -93,7 +103,9 @@ After building, run these checks from the repository root on macOS or Linux. The
 
 ```fish
 python3 tests/terminal.py --rust --stats --check-motion --seconds 2 --pane 128x36x8x16
-python3 tests/terminal.py --rust --check-motion --click --seconds 2 --pane 128x36x8x16 mode=filtered
+python3 tests/terminal.py --rust --check-motion --click --seconds 2 --pane 128x36x8x16 mode=filtered format=png
+python3 tests/terminal.py --rust --stats --check-motion --seconds 2 --pane 128x36x8x16 mode=hybrid format=png
+python3 tests/terminal.py --rust --no-png mode=filtered format=png
 python3 tests/terminal.py --rust --check-motion --stats --frame-edits --seconds 3 --pane 320x80x8x18 --read-mbps 16 mode=dense fps=24 mbps=8
 python3 tests/terminal.py --rust --no-graphics
 ```
@@ -109,6 +121,6 @@ end
 $reader --seconds 7 --frame-edits --read-mbps 16 mode=dense fps=24 mbps=8
 ```
 
-`--stats` on the binary reports ticks, changed batches, base uploads, image-transfer bytes and edits. It also totals paint, encode and transfer time and gives the longest transfer in milliseconds. Those times can overlap. Transfer time includes input checks and flushing. It excludes deliberate delays between transfers.
+`--stats` on the binary reports ticks, changed batches, base uploads, image-transfer bytes and edits. `skies` and `spirals` count new views of each layer placed on screen. Moving a crop alone increments neither counter. A composite frame counts for both unless the scene is stars only. It also totals paint, encode and transfer time and gives the longest transfer in milliseconds. Those times can overlap. Transfer time includes input checks and flushing. It excludes deliberate delays between transfers.
 
-On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, all three modes opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. No graphical Rex client or remote viewer was measured. Compare the slow sky, sheet change and closest pass in an attached client before choosing a production default.
+On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, the three original modes and later the PNG Filtered and Hybrid paths opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. No graphical Rex client or remote viewer was measured. Compare the slow sky, sheet change and closest pass in an attached client before choosing a production default.
