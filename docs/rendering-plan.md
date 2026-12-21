@@ -4,7 +4,7 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. The [flight guide](rust-flight.md) covers building, running and checking the prototype. Update this plan as each decision changes.
 
-**Current choice, 21 December 2026.** Use `scene=pass mode=filtered format=auto scale=0.375 fps=60` for the local fly-through and the [tested iPad connection](rex-profile.md#a-remote-ipad-and-a-local-viewer). Leave adaptation off when judging motion. The updated flight has [Mac CPU and client stream measurements](rex-traffic.md). Dense remains the binary default and the installed plugin is unchanged.
+**Current choice, 21 December 2026.** Finish the Rust field before tuning the renderer again. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). Leave adaptation off when judging motion. Dense remains the binary default and the installed plugin is unchanged.
 
 ## 1. Establish the visual reference · complete
 
@@ -64,6 +64,15 @@ Recover more slowly than we reduce quality. Test overload, recovery, resize and 
 | Are pauses followed by jumps? | In the [earlier transfer comparison](rex-profile.md#what-happens-during-a-long-gap), 111 of 241 window gaps above 25 ms were followed by one below 12.5 ms. | Track pairs of intervals and unchanged samples alongside average update rate. Obtain client timestamps before assigning a cause. |
 | How much motion does recovery cost? | A [slow-reader comparison](rendering-decisions.md#when-should-the-rate-change) halved uploads during seconds 2–6, even after the reader recovered. Camera speed stayed within 0.2% of real time. | Keep cadence changes opt-in. Test an actual viewer before shortening the recovery window. |
 | Can the direct sky cost less? | [Skipping zero contributions](rendering-decisions.md#which-star-samples-can-we-skip) reduced mean painting CPU by 5.9% for the 0.375 pass. All compared RGB bytes matched. | Keep the tighter bounds. Leave out [two slower layer changes](rendering-decisions.md#two-shortcuts-we-left-out). Reuse the fixed camera profile for new ideas. |
+
+## 7. Port the complete field first
+
+The fixed pass reuses two spiral textures and one gas curtain. Hubble continually paints new galaxies, steers through them and replenishes several depths of the field. Texture preparation, memory, the work per pose and even the number of compressed bytes can change. A timing improvement on the repeating flight could miss the cost that matters in the saver.
+
+1. Add `scene=field` with the seven spiral styles and ten other kinds, including interacting pairs. Check morphology and the `only` selector against [the Lua gallery](galaxies.md).
+2. Restore continuous travel, changes of heading, groups and companions, foreground stars, dust relief, gas and supernovae. Keep fractional motion, timed comparisons, transfer negotiation and independent rate control. Bound the scene's memory and keep expensive galaxy preparation away from input handling.
+3. Let the existing Lua module launch a specified Rust binary directly. Keep the character saver and the established LuaJIT configuration available. Leave the installed configuration alone.
+4. Check seeded motion, scene transitions, resizing, dismissing and the terminal protocol offline. Inspect the full flight, compare its resource use with the control and identify what still needs to be measured in Rex.
 
 ## Next comparison
 
