@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Match a marked Filtered trace to window samples from the same flight."""
+
+import argparse
+import csv
+from pathlib import Path
+
+from flight_profile import read_trace, scheduled_ticks
+
+
+def read_samples(source):
+    for row in csv.DictReader(source):
+        yield int(row["sample_us"]), None if row["pose"] == "?" else int(row["pose"])
+
+
+def compare(rows, samples, fps=60, speed=1):
+    """Compare intervals, never absolute timestamps from different clocks."""
+    updates = []
+    for i, row in enumerate(rows):
+        if "scheduled_us" in row and 1 <= fps <= 60:
+            tick = i + row["expired_ticks"]
+            if row["scheduled_us"] != tick * round(1e9 / fps) // 1000:
+                raise ValueError("trace deadlines disagree with fps")
+        if row["skies"] != len(updates):
+            if (row["skies"] != len(updates) + 1
+                    or row["batches"] != (rows[i-1]["batches"] if i else 0) + 1):
+                raise ValueError("expected one new composite per update")
+            updates.append(row)
+    slots = scheduled_ticks([r["pose_us"] for r in updates], fps, speed)
+    index = {slot: i for i, slot in enumerate(slots)}
+    steps = []
+    first = previous = last_sample = None
+    repeats = unreadable = outside = 0
+    for when, pose in samples:
+        if when < 0 or (last_sample is not None and when <= last_sample):
+            raise ValueError("sample times must increase")
+        last_sample = when
+        if pose is None:
+            unreadable += 1
+            continue
+        if pose not in index or not 0 <= pose <= 65535:
+            raise ValueError(f"sampled pose {pose} absent from the marked sender trace")
+        if previous is None:
+            first, outside = pose, unreadable
+        else:
+            before, start = previous
+            if pose < before:
+                raise ValueError("sampled pose went backwards")
+            if pose == before:
+                repeats += 1
+                continue
+            a, b = index[before], index[pose]
+            skipped = pose - before - (b - a)
+            unseen = b - a - 1
+            if unreadable:
+                kind = "unknown"
+            elif skipped and unseen:
+                kind = "both"
+            elif skipped:
+                kind = "sender-skip"
+            elif unseen:
+                kind = "unsampled"
+            else:
+                kind = "consecutive"
+            steps.append(dict(before=before, after=pose, kind=kind, repeats=repeats,
+                              unreadable=unreadable, skipped=skipped, unseen=unseen,
+                              sample_ms=(when - start) / 1000,
+                              sender_ms=(updates[b]["elapsed_us"] - updates[a]["elapsed_us"]) / 1000))
+        previous = pose, when
+        repeats = unreadable = 0
+    if not steps:
+        raise ValueError("need at least two distinct readable poses")
+    totals = dict(sent=len(slots), observed=len(steps)+1, first=first, last=previous[0],
+                  before=index[first], after=len(slots)-index[previous[0]]-1,
+                  outside_unknown=outside+unreadable, trailing_repeats=repeats)
+    return totals, steps
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trace", type=Path)
+    parser.add_argument("samples", type=Path)
+    parser.add_argument("--fps", type=int, default=60)
+    parser.add_argument("--speed", type=float, default=1)
+    parser.add_argument("--all", action="store_true", help="also show routine consecutive steps")
+    args = parser.parse_args()
+    try:
+        with args.trace.open() as source, args.samples.open() as samples:
+            totals, steps = compare(read_trace(source), read_samples(samples), args.fps, args.speed)
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        parser.error(str(error))
+    print(" ".join(f"{k}={v}" for k, v in totals.items()))
+    print("before after  sender_ms  sample_ms  next_ms  repeats  unreadable  skipped  unseen  result")
+    for i, step in enumerate(steps):
+        if args.all or step["kind"] != "consecutive" or max(step["sender_ms"], step["sample_ms"]) > 1500/args.fps:
+            following = f'{steps[i+1]["sample_ms"]:.3f}' if i+1 < len(steps) else "-"
+            print(("{before:6} {after:5} {sender_ms:10.3f} {sample_ms:10.3f} {next:>8} "
+                   "{repeats:8} {unreadable:11} {skipped:8} {unseen:7}  {kind}").format(next=following, **step))
+
+
+if __name__ == "__main__":
+    main()

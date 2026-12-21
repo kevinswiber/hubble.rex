@@ -191,7 +191,13 @@ impl Painter {
                 };
                 encode(galaxy.pixels.into_flattened())?
             }
-            Layer::Composite => encode(self.scene.filtered(source, at).pixels.into_flattened())?,
+            Layer::Composite => {
+                let mut view = self.scene.filtered(source, at);
+                if self.config.mark_poses {
+                    mark_pose(&mut view, at, self.config.fps, self.config.speed);
+                }
+                encode(view.pixels.into_flattened())?
+            }
         };
         Ok(Upload {
             request,
@@ -206,5 +212,75 @@ impl Painter {
             paint_cpu: cpu.saturating_sub(cpu_start),
             encode_cpu: thread_cpu(self.config.trace).saturating_sub(cpu),
         })
+    }
+}
+
+/// The unpaced camera advances on the rounded period of the terminal clock.
+/// Number that grid, not uploads or alternating Kitty IDs. A resized repaint
+/// keeps its number and missed deadlines leave holes. Never wrap a long run.
+fn mark_pose(view: &mut crate::raster::Raster<3>, at: f64, fps: u32, speed: f64) {
+    let period = Duration::from_secs_f64(1. / f64::from(fps));
+    let slot = (at / (period.as_secs_f64() * speed)).round() as u64;
+    let Ok(number) = u16::try_from(slot) else {
+        return;
+    };
+    let [hi, lo] = number.to_be_bytes();
+    let check = hi.wrapping_mul(17).wrapping_add(lo.wrapping_mul(37)) ^ 0xa5;
+    let bits = u32::from_be_bytes([0, hi, lo, check]);
+    let [w, h] = view.size.map(|n| n as usize);
+    let cell = w.div_ceil(92).max(2).min(w / 28).min(h / 6);
+    if cell < 2 {
+        return;
+    }
+    // A black margin, two white locator bars and two complementary data
+    // rows. Each pair has constant brightness even as the number changes.
+    for y in 0..6 {
+        for x in 0..28 {
+            let white = match (x, y) {
+                (1..=26, 1 | 4) => true,
+                (2..=25, 2 | 3) => (bits >> (25 - x)) & 1 == u32::from(y == 2),
+                _ => false,
+            };
+            for row in y * cell..(y + 1) * cell {
+                let start = row * w + x * cell;
+                view.pixels[start..start + cell].fill([if white { 255 } else { 0 }; 3]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::raster::Raster;
+
+    #[test]
+    fn mark_uses_the_camera_grid_and_never_wraps() {
+        let mut view = Raster {
+            size: [184, 60],
+            pixels: vec![[33; 3]; 184 * 60],
+        };
+        let step = Duration::from_secs_f64(1. / 37.).as_secs_f64() * 0.37;
+        for n in [0_u32, 1, 259, 3600, 65535] {
+            mark_pose(&mut view, f64::from(n) * step, 37, 0.37);
+            let cell = |x: usize, y: usize| view.pixels[y * 2 * 184 + x * 2][0];
+            let mut word = 0;
+            for x in 2..26 {
+                assert_eq!(cell(x, 2), 255 - cell(x, 3));
+                word = (word << 1) | u32::from(cell(x, 2) == 255);
+            }
+            assert_eq!(word >> 8, n);
+            assert_eq!(word & 255, ((17 * (n >> 8) + 37 * (n & 255)) & 255) ^ 0xa5);
+            assert_eq!(
+                (cell(0, 1), cell(26, 4), cell(27, 4), cell(28, 4)),
+                (0, 255, 0, 33)
+            );
+        }
+        view.pixels.fill([33; 3]);
+        mark_pose(&mut view, 65536. * step, 37, 0.37);
+        view.size = [2, 2];
+        view.pixels.truncate(4);
+        mark_pose(&mut view, 0., 37, 0.37);
+        assert_eq!(view.pixels, [[33; 3]; 4]);
     }
 }

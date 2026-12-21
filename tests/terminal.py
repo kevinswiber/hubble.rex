@@ -29,6 +29,7 @@ import re
 import select
 import signal
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
@@ -141,6 +142,7 @@ parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WI
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
 parser.add_argument("--check-trace", action="store_true", help="verify a short Rust CPU trace against the actual transfers")
+parser.add_argument("--check-marks", metavar="POSE_WATCH", help="verify marked shared RGB or PNG8 images with the offline reader")
 parser.add_argument("--expect-rate-changes", type=int, help="check the number of adaptive rate transitions in a trace")
 parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
                     help="also report rates between these seconds with --timing-only (repeatable)")
@@ -172,6 +174,11 @@ probe_shm = ((requested == "shm" and not options.no_graphics) or
 refused = options.shm_reader in ("reject", "false-ok")
 shared = probe_shm and not refused
 indexed = requested == "png8"
+if options.check_marks and (not options.check_trace or not composite or mbps or not (shared or indexed)
+                            or options.seconds > 2):
+    parser.error("--check-marks requires --check-trace, unpaced Filtered, shared RGB or PNG8 and --seconds <= 2")
+if options.check_marks and options.check_motion:
+    parser.error("check motion separately because the mark itself changes the pixels")
 probe_png = ((requested in ("png", "png8") and not trusted and not options.no_graphics) or
              (negotiate and not shared))
 png = indexed or requested == "png" or (probe_png and not options.no_png)
@@ -185,7 +192,7 @@ if probe_shm:
         parser.error("shared memory requires normal payload checks without row edits or split uploads")
     if shm_error and options.check_trace:
         parser.error("failed runs have no trace")
-    reader = Reader(options.shm_reader)
+    reader = Reader(options.shm_reader, check_marks=bool(options.check_marks))
 if options.no_png and (not probe_png or options.timing_only):
     parser.error("--no-png requires a PNG probe")
 if options.check_trace and (not options.rust or options.no_graphics or png_error or options.timing_only
@@ -210,6 +217,8 @@ if options.expect_timer and not (options.rust and options.stats and not (options
 program = [options.luajit, script, *options.settings]
 if options.rust:
     program = [os.path.join(os.path.dirname(script), "rust/target/release/hubble-hd"), *options.settings]
+    if options.check_marks:
+        program.append("--mark-poses")
     if options.stats:
         program.append("--stats")
 
@@ -353,9 +362,10 @@ elif not options.timing_only:
     needs_edits = set()
     moved = resized = False
     palettes, index_frames = set(), set()
+    marks, samples = {}, bytearray()
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
 
-    def png_size(data):
+    def png_size(data, image):
         """Check PNG chunks, color model, filters and decoded scanline lengths."""
         if data[:8] != b"\x89PNG\r\n\x1a\n":
             raise ValueError("invalid PNG signature")
@@ -383,20 +393,26 @@ elif not options.timing_only:
                 raise ValueError("expected a full RGB palette")
             palettes.add(parts[1])
             index_frames.add(zlib.crc32(rows))
+            if options.check_marks:
+                green = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride))
+                marks[image] = green.translate(parts[1][1::3])
         return width, height
 
     def finish(keys, chunks):
         """An upload's last part has come: the image is as large as it says, and is kept."""
         global edits
         pixels = base64.b64decode(b"".join(chunks), validate=True)
+        image = int(keys["i"])
         if shared:
             if keys["t"] != "s" or pixels.decode("ascii") not in reader.frames:
                 problems.append("expected a validated shared object")
             width, height = int(keys["s"]), int(keys["v"])
+            if options.check_marks:
+                marks[image] = reader.marks.pop(pixels.decode("ascii"))
         elif keys["f"] == "100":
             if "o" in keys or keys["a"] != "t" or not png:
                 problems.append(f"unexpected PNG transfer: {keys}")
-            width, height = png_size(pixels)
+            width, height = png_size(pixels, image)
         else:
             if auto and keys.get("o") != "z":
                 problems.append("expected zlib fallback")
@@ -409,7 +425,6 @@ elif not options.timing_only:
             width, height = int(keys["s"]), int(keys["v"])
             if len(pixels) != width * height * int(keys["f"]) // 8:
                 problems.append(f"image {keys} came as {len(pixels)} bytes")
-        image = int(keys["i"])
         size = sum(len(chunk) for chunk in chunks)
         if keys["a"] == "f":
             first = int(keys.get("y", 0))
@@ -490,6 +505,17 @@ elif not options.timing_only:
                     moved = True
             placements[(image, keys["p"])] = keys
             if image in sent:
+                if options.check_marks:
+                    # Fit the width, preserving cell shape. Crop or pad below
+                    # the mark. Resize-only placements reuse the same number.
+                    green = marks.pop(image)
+                    columns = [(2*i + 1) * width // 768 for i in range(384)]
+                    for j in range(240):
+                        start = columns[j] * width
+                        if start >= len(green):
+                            samples.extend(bytes((240-j) * 384))
+                            break
+                        samples.extend(green[start+i] for i in columns)
                 layer = layers.setdefault(int(keys.get("z", 0)), [0, 0])
                 layer[0], layer[1] = layer[0] + 1, layer[1] + sent.pop(image)
         elif action == "d" and keys["d"] == "I":
@@ -549,7 +575,14 @@ elif not options.timing_only:
                           "{work_ms:.3f} after, {expired_ticks} expired, {shm_waits} shared waits".format(**longest))
             if composite and not mbps:
                 try:
-                    scheduled_ticks(poses(rows), fps, float(settings.get("speed", 1)))
+                    slots = scheduled_ticks(poses(rows), fps, float(settings.get("speed", 1)))
+                    if options.check_marks:
+                        seen = subprocess.check_output([options.check_marks, "--decode"], input=samples,
+                                                       timeout=10).decode().splitlines()
+                        if seen != list(map(str, slots)):
+                            problems.append(f"expected camera slots {slots}, read {seen}")
+                        else:
+                            print(f"matched {len(slots)} marked placements to their trace")
                 except ValueError as error:
                     problems.append(str(error))
             if settings.get("adaptive") == "1":

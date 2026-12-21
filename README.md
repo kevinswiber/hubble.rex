@@ -254,6 +254,7 @@ cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
 - `tests/module_spec.lua` tests the module under LuaJIT, Lua, and Rex's own Lua.
 - `tests/render_spec.lua` checks scaling, empty layers and buffer sizes without starting a terminal.
 - `tests/flight_profile.py` [checks a saved Rust trace](docs/rex-profile.md#collect-another-trace) for uneven camera steps and late writes. The test suite checks its clock arithmetic with synthetic traces.
+- `tests/pose_profile.py` [matches marked camera positions to window samples](docs/pose-tracking.md). The optional Mac reader records numbers and timestamps only.
 - `tests/rex_traffic.py` [measures the Mac server's built-in Tailscale traffic](docs/rex-traffic.md#measure-a-remote-flight) around a Rust flight. Its offline tests need neither Rex nor a network.
 - `tests/terminal.py` runs `hubble-hd.lua` in a pty that plays the terminal. Pass `--rust` to run the [standalone Rust build](docs/rust-flight.md#try-it) instead. It checks every graphics command the saver sends, dismissal with a key or the optional Rust timer, and terminal restoration. It needs macOS or Linux. With `--stats` it also says what the saver cost, which is how the numbers in [What `hubble-hd` costs](docs/performance.md) were made.
 

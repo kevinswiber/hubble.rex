@@ -295,6 +295,8 @@ python3 tests/terminal.py --rust --pane 128x36x8x16 --stats --seconds 1.55 --che
 
 We checked the public API and local method schemas on Rex `1.1.0-snapshot.3518`, API revision 57, on 21 December 2026. We also tried competing size requests on a private server with CLI clients. We didn't measure three screens at once.
 
+We rechecked the [server methods](https://www.superlogical.com/rex/docs/reference/api#clientlist), [events](https://www.superlogical.com/rex/docs/reference/events#session-events) and installed `client.list`, `client.inspect` and `com.superlogical.terminal.size` schemas on `1.1.0-snapshot.3640`, revision 64. We still found no per-viewer presentation times or queue depth. The session filter also leaves out connections that used only `session.attach_all`. A list of attached clients cannot certify which screens are showing this pane.
+
 | Question | What a Rex adapter can learn | Limit |
 | --- | --- | --- |
 | Which apps are attached? | [`client.list`](https://www.superlogical.com/rex/docs/reference/api#clientlist) with an explicit `session_id` and `kinds = { "app" }` returns app connections. [Session events](https://www.superlogical.com/rex/docs/reference/events#session-events) include `client_connected`, `client_disconnected` and `client_connection_changed` on loss or recovery. | An attachment doesn't prove the app is watching the block. A lost client can stay listed for 60 seconds. Both phones and tablets can report `ios`. A name, label or transport can't predict available bandwidth. |

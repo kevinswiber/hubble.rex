@@ -1,7 +1,7 @@
 use crate::catalog::Selection;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace]
+pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace [--mark-poses]]
 
 Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   mode=dense|retained|filtered|hybrid
@@ -38,7 +38,8 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     companions=1 novae=10       Satellites and supernova rate per minute
     crowd=1 stars=5             Distant galaxies and foreground stars
   --stats                       Print transfer, sender cadence and timing totals on exit
-  --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)";
+  --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)
+  --mark-poses                  Draw a camera slot in the corner (--trace, filtered, mbps=0)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -186,6 +187,7 @@ pub struct Config {
     pub trust: bool,
     pub stats: bool,
     pub trace: bool,
+    pub mark_poses: bool,
 }
 
 impl Config {
@@ -216,6 +218,7 @@ impl Config {
             trust: false,
             stats: false,
             trace: false,
+            mark_poses: false,
         };
         for arg in args {
             if arg == "--stats" {
@@ -224,6 +227,10 @@ impl Config {
             }
             if arg == "--trace" {
                 c.trace = true;
+                continue;
+            }
+            if arg == "--mark-poses" {
+                c.mark_poses = true;
                 continue;
             }
             let invalid = || format!("invalid option {arg:?} (see --help)");
@@ -302,6 +309,9 @@ impl Config {
         }
         if c.trace && c.stats {
             return Err("choose either --trace or --stats".into());
+        }
+        if c.mark_poses && (!c.trace || c.mode != Mode::Filtered || c.mbps != 0.) {
+            return Err("--mark-poses requires --trace, mode=filtered and mbps=0".into());
         }
         if c.trace && !cfg!(any(target_os = "macos", target_os = "linux")) {
             return Err("--trace requires a macOS or Linux thread CPU clock".into());
@@ -437,6 +447,26 @@ mod tests {
         assert_eq!(c.format.name(), "png8");
         for mode in ["mode=dense", "mode=retained", "mode=hybrid"] {
             assert!(Config::parse([mode, "format=png8"].into_iter()).is_err());
+        }
+    }
+
+    #[test]
+    fn pose_marks_require_a_traced_camera_grid() {
+        assert!(
+            !Config::parse(["scene=field"].into_iter())
+                .unwrap()
+                .mark_poses
+        );
+        for args in [
+            vec!["--mark-poses", "scene=field"],
+            vec!["--mark-poses", "--trace"],
+            vec!["--mark-poses", "--trace", "scene=field", "mbps=12"],
+        ] {
+            assert!(Config::parse(args.into_iter()).is_err());
+        }
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
+            let c = Config::parse(["scene=field", "--trace", "--mark-poses"].into_iter()).unwrap();
+            assert!(c.mark_poses);
         }
     }
 

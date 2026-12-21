@@ -1,0 +1,74 @@
+"""Offline checks for the marked flight. Set POSE_WATCH to test the Mac reader."""
+
+from io import StringIO
+import os
+import subprocess
+import unittest
+
+from pose_profile import compare, read_samples
+
+
+def trace(*slots):
+    return [dict(skies=i+1, batches=i+1, elapsed_us=20000 + 16000*i, pose_us=round(n*1e6/60))
+            for i, n in enumerate(slots)]
+
+
+class PoseProfile(unittest.TestCase):
+    def test_repeat_skip_and_unreadable_are_different(self):
+        samples = read_samples(StringIO(
+            "sample_us,pose\n5000,?\n10000,0\n25000,0\n51000,1\n59000,3\n90000,5\n"
+            "94000,?\n123000,7\n160000,10\n170000,10\n200000,?\n"
+        ))
+        totals, steps = compare(trace(0, 1, 3, 4, 5, 6, 7, 9, 10, 11), samples)
+        self.assertEqual(totals, dict(sent=10, observed=6, first=0, last=10, before=0, after=1,
+                                      outside_unknown=2, trailing_repeats=1))
+        self.assertEqual([s["kind"] for s in steps],
+                         ["consecutive", "sender-skip", "unsampled", "unknown", "both"])
+        self.assertEqual([s["skipped"] for s in steps], [0, 1, 0, 0, 1])
+        self.assertEqual([s["unseen"] for s in steps], [0, 0, 1, 1, 1])
+        self.assertEqual((steps[0]["repeats"], steps[0]["sample_ms"], steps[0]["sender_ms"]), (1, 41, 16))
+        self.assertEqual((steps[3]["unreadable"], steps[3]["sender_ms"]), (1, 32))
+
+    def test_incomplete_or_inconsistent_samples_cannot_explain_a_pause(self):
+        for samples in ([], [(1, None)], [(1, 0), (2, 0)], [(2, 0), (1, 1)],
+                        [(1, 0), (1, 1)], [(1, 1), (2, 0)], [(1, 0), (2, 2)]):
+            with self.subTest(samples=samples), self.assertRaises(ValueError):
+                compare(trace(0, 1, 3), samples)
+
+    def test_resize_only_batch_does_not_count_as_a_new_pose(self):
+        start, end = trace(0, 1)
+        rows = [start, dict(start, batches=2, elapsed_us=27000), dict(end, batches=3)]
+        totals, steps = compare(rows, [(500, 0), (700, 0), (900, 1)])
+        self.assertEqual((totals["sent"], steps[0]["sender_ms"]), (2, 16))
+        rows[2]["batches"] = 2
+        with self.assertRaises(ValueError):
+            compare(rows, [(500, 0), (900, 1)])
+
+
+def fixture(number, cell=3, damage=None):
+    """A marker in a window with margins. Damage one row or both together."""
+    check = (17*(number >> 8) + 37*(number & 255)) % 256 ^ 165
+    bits = f"{number:016b}{check:08b}"
+    window = bytearray(384 * 240)
+    for i, bit in enumerate("0" + bits + "0"):
+        for row in (1, 2, 3, 4):
+            white = row in (1, 4) or (0 < i < 25 and int(bit) == 3-row)
+            if i == 7 and row in (damage or ()):
+                white = not white
+            for y in range(cell):
+                pos = (19 + row*cell + y)*384 + 54 + i*cell
+                window[pos:pos+cell] = bytes([235 if white else 10]) * cell
+    return window
+
+
+@unittest.skipUnless(os.getenv("POSE_WATCH"), "set POSE_WATCH to the compiled Swift reader")
+class WindowReader(unittest.TestCase):
+    def test_known_ids_and_corruption(self):
+        frames = [fixture(n, cell) for n, cell in ((0, 3), (0, 3), (2, 4), (605, 3), (65535, 5))]
+        frames.extend([fixture(0, damage=(2,)), fixture(0, damage=(2, 3)), fixture(1, 1), bytes(384*240)])
+        result = subprocess.check_output([os.environ["POSE_WATCH"], "--decode"], input=b"".join(frames))
+        self.assertEqual(result.splitlines(), b"0 0 2 605 65535 ? ? ? ?".split())
+
+
+if __name__ == "__main__":
+    unittest.main()

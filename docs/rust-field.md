@@ -60,7 +60,7 @@ The [LuaJIT settings](../README.md#settings) describe the same visual controls. 
 | `companions`, `novae` | `1`, `10` | Companion multiplier from 0 to 10 and target flares per minute from 0 to 600. An eligible disk must be available. |
 | `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. |
 
-Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats` and `--trace` are for direct commands. The Lua launcher selects the field and its required Filtered mode.
+Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the [`--mark-poses` diagnostic](pose-tracking.md) are for direct commands. The Lua launcher selects the field and its required Filtered mode.
 
 ## Rate and transfer
 

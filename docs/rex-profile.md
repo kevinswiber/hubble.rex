@@ -487,7 +487,7 @@ For an **unpaced Filtered** trace from `6eb0cf9` or later, supply the actual `fp
 python3 tests/flight_profile.py $trace --check-poses 60 1 --window 1 24
 ```
 
-The check requires the first pose at zero and each new one on a later scheduled tick. It allows whole skipped ticks. `pose_multi_tick_steps` counts transitions spanning two or more ticks, including intentional reductions with `adaptive=1`. Compare it with `pose_steps` and with `sender_gt25` and `sender_gt_two_periods`, which count gaps between **completed batches** longer than 25 ms and two requested periods. Both endpoints must be inside the interval. The sender can finish late even when the camera steps evenly. These counts cannot tell us what was visible.
+The check requires the first pose at zero and each new one on a later scheduled tick. It allows whole skipped ticks. `pose_multi_tick_steps` counts transitions spanning two or more ticks, including intentional reductions with `adaptive=1`. Compare it with `pose_steps` and with `sender_gt25` and `sender_gt_two_periods`, which count gaps between **completed batches** longer than 25 ms and two requested periods. Both endpoints must be inside the interval. The sender can finish late even when the camera steps evenly. To identify individual poses at the window, [mark the images and compare the numbers](pose-tracking.md).
 
 Match the renderer's clock resolution when checking a long run. At 60 Hz it schedules a period of 16,666,667 ns and rounds each scaled pose to microseconds. Multiplying the tick number by exactly 1/60 second can flag correct timestamps as early as tick 500. Older traces, other modes and a positive `mbps` budget can still be summarized without this check.
 

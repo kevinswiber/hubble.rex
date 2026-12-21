@@ -43,6 +43,7 @@ if have rex; then
 fi
 if have python3; then
   python3 tests/test_flight_profile.py || failed=1
+  python3 tests/test_pose_profile.py || failed=1
   python3 tests/test_rex_traffic.py || failed=1
   if have luajit; then
     python3 tests/terminal.py || failed=1
