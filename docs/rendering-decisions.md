@@ -359,6 +359,22 @@ Keep eight batches of births at each depth and reuse their slots. At `crowd=1` t
 
 [Reducing texture detail](rust-field.md#how-much-memory-can-detail-save) saved much more memory than frame CPU. Keep detail 2 as the reference and offer 0 for a smaller working set. Switching detail during the approach could move individual stars. When sustained load is the problem, adjust cadence first.
 
+### How long do we need the textures?
+
+Two changes reduced the offline peak without lowering detail. Each [resource trial](field-resources.csv) ran in a fresh process with the [same release profile](rust-field.md#reproduce-the-checks). Compare the detail 2 rows in order.
+
+| Run | What changed | Peak resident memory | CPU for eight portraits |
+| --- | --- | ---: | ---: |
+| `detail2` | Full dust map and a 16 camera second lead | 109.69 MiB | 2.086 s |
+| `dust` | Keep only adjacent rows of dust | 106.11 MiB | 2.082 s |
+| `final2` | Also start the next portraits closer to their first use | 94.00 MiB | 2.063 s |
+
+**Look at allocation lifetime.** A 1536 × 1536 spiral used 9 MiB of dust samples. To light one row, the steepest slope needs only six rows on either side, including the extra sample for interpolation. Recycle 13 rows, or 78 KiB of samples. Keep absolute coordinates for the interpolation weights. All three floating-point channels matched bit for bit on 5,125,633 test pixels across six sizes. The whole process peak fell by only 3.58 MiB. Adding up buffer sizes can overstate the effect on resident memory.
+
+**Use wall time for preparation.** A detailed portrait can start to appear six camera seconds before entry. The original worker could start ten camera seconds before that. At speed 0.05 the portrait could sit unused for nearly 200 real seconds. The revised schedule allows six real seconds for preparation, one per slot and a spare tick at 1 Hz. Cap the total lead at the original 16 camera seconds for fast flights. At normal speed two requests that used to start at 14.25 seconds now start at 18.25, after the first group has left. The visible blend still follows the camera. A busy worker can miss the preferred start and leave the preview visible longer.
+
+The two changes together cut this peak by **14.3%** at detail 2. All three tiers prepared the same eight portraits before and after. All 540 RGB checksums matched at corresponding detail and time. All 15 saved stills also matched byte for byte. The small CPU differences are inconclusive. This experiment covers a seeded offline flight. In the [earlier terminal test](rust-field.md#what-the-port-costs) the worker ran concurrently, so the 119 MiB terminal peak needs its own follow-up.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

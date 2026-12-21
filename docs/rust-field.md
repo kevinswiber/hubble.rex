@@ -90,19 +90,21 @@ On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Ma
 
 The [run records](field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage.
 
+These two timed runs preceded the [memory changes](rendering-decisions.md#how-long-do-we-need-the-textures). The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. Its new 45-second peak in a terminal remains unmeasured.
+
 Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the small commands that refer to them are separate from traffic between the Rex server and an app. The [earlier Mac viewer measurements](rex-profile.md#original-luajit-and-rust-in-the-mac-app) covered the fixed pass. This test excludes the server, viewer and network. It cannot establish a CPU win over LuaJIT or rule out visible jitter.
 
 ### How much memory can detail save?
 
-We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, in order 1, 0, 2. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame.
+We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, first in order 1, 0, 2 and then in order 2, 0, 1 after two memory changes. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame. These are the [updated results](field-resources.csv) at `906656a`.
 
 | Detail | Texture side | Peak test RSS | CPU for eight textures | Mean CPU per frame |
 | --- | ---: | ---: | ---: | ---: |
-| 0 | 1024 | 52.36 MiB | 0.892 s | 3.708 ms |
-| 1 | 1280 | 84.52 MiB | 1.434 s | 3.749 ms |
-| 2 | 1536 | 109.69 MiB | 2.086 s | 3.804 ms |
+| 0 | 1024 | 46.55 MiB | 0.895 s | 3.705 ms |
+| 1 | 1280 | 67.23 MiB | 1.420 s | 3.795 ms |
+| 2 | 1536 | 94.00 MiB | 2.063 s | 3.812 ms |
 
-Detail 0 cut the test process peak by **52%** and preparation CPU by **57%** relative to 2. The 1.19 CPU seconds saved over 45 seconds of travel would amount to about 2.7 percentage points of a core for preparation alone at normal speed. Per-frame CPU changed little. These offline values exclude terminal work and measure CPU time on one thread. The timed flight above reports elapsed paint time with concurrent work and all-process CPU.
+Detail 0 cut the test process peak by **50%** and preparation CPU by **57%** relative to 2. The 1.17 CPU seconds saved over 45 seconds of travel would amount to about 2.6 percentage points of a core for preparation alone at normal speed. Per-frame CPU changed little. These offline values exclude terminal work and measure CPU time on one thread. The timed flight above reports elapsed paint time with concurrent work and whole-process CPU.
 
 Detail changes where small stars and bright regions form. At six seconds, just 0.36% of color channels differed by more than eight levels between detail 0 and 2. At 23.5 seconds that rose to 7.13%. Detail 1 does not always look closer to 2. Keep the choice fixed for a flight. Try 0 first when memory matters. Keep 2 as the visual reference. See [the decision log](rendering-decisions.md#why-port-the-field-first) for the cache, camera and transition checks.
 
@@ -137,4 +139,4 @@ To measure resident memory on macOS, use the **test executable** printed after `
 
 The Lua tests cover argument validation, the character saver, LuaJIT discovery, Rust precedence, large decimal seeds and simulated Windows paths. A real Rex configuration check with screensaver.rex `333dc45` resolved the Rust command with LuaJIT disabled and the script missing. We passed those arguments to the test terminal, added `--trace`, resized and dismissed by click. Separate checks exercised shared memory refusal, PNG refusal and a terminal without graphics.
 
-On an isolated Rex server with no viewer, a temporary home, no restored sessions and the idle watcher disabled, we invoked the plugin's `screensaver_start` action for `hubble-hd`. The focused floating pane ran the exact release binary with `scene=field seed=3`. It remained active through a resize. A targeted `q` removed the saver and restored focus to the original pane. The empty test session and isolated server were removed. The installed configuration was left alone.
+On an isolated Rex server with no viewer, a temporary home, no restored sessions and the idle watcher disabled, we invoked the plugin's `screensaver_start` action for `hubble-hd`. The focused floating pane ran the release binary from `f7f31eb` with `scene=field seed=3`. It remained active through a resize. A targeted `q` removed the saver and restored focus to the original pane. The empty test session and isolated server were removed. The installed configuration was left alone.
