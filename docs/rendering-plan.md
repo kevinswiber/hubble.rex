@@ -74,9 +74,15 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 3. The [Lua launcher](rust-field.md#in-rex) can run a specified Rust binary directly. A [real plugin launch](rust-field.md#check-the-launcher-separately) on a private server passed the resize, dismissal and focus checks without a graphical client.
 4. At the [same sender rate](rust-field.md#what-the-port-costs) the full field used 10.68 percentage points more of one core and 104 MiB more peak memory than the pass in the test terminal. [Reusing distant galaxy traits](rendering-decisions.md#reuse-the-description-of-the-sky) saved about 5% of layer CPU at the same camera times with matching pixels.
 5. [Holding fewer textures in advance and lighting dust a row at a time](rendering-decisions.md#how-long-do-we-need-the-textures) reduced peak memory at detail 2 from 109.69 to 94.00 MiB in the offline test. All 540 frame checksums matched across the three detail levels. Check the effect on peak memory with a viewer next.
-6. The first [iPhone field run](rex-profile.md#an-iphone-viewing-the-full-field) reported 59.97 sender updates/s, two resizes and one 83.717 ms gap. The [new counters](rust-flight.md#read-the-exit-summary) separate new images from placements and record the longest sender interval. Check those counters on the next real run before adjusting the rate controller.
+6. The first [iPhone field run](rex-profile.md#an-iphone-viewing-the-full-field) showed frequent pauses, flashes and catch-up despite 59.97 sender updates/s. At 30 Hz and 0.25 scale the viewer saw a few short stalls. The log showed 14 requests to connect to the same block in 107 seconds around the first run and no similar burst around the second. [Compare new images with completed placements](rust-flight.md#read-the-exit-summary) and measure the remote connection separately.
 
 **Decision.** Use the full field for performance decisions. Keep detail 2 for quality and try 0 to reduce memory. Keep the texture level fixed while the camera moves.
+
+## 8. Keep the phone stream continuous
+
+1. Use Filtered at 30 Hz and 0.25 as the phone reference. [Smaller images](rex-profile.md#smaller-images-at-the-same-rate) at 0.1875 saved another 37.6% in a local PNG test with the same number of updates. Confirm fine detail and stalls on a real device. Keep the local default.
+2. Separate visible holds around a resize from interruptions at a steady size. Test a rows-only resize and a delayed shared reader independently. Try preparing the new dimensions before the next tick without stretching an obsolete upload or restarting the camera.
+3. Include an optional check for repeat stream requests in the [traffic diagnostic](rex-traffic.md#measure-a-remote-flight). Compare the two 30 Hz scales at a stable size with the same seed. Collect the viewer's report separately. Hubble's local completion clock cannot trigger a reliable remote quality change on its own.
 
 ## Next comparison
 

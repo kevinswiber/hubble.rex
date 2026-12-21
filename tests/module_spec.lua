@@ -173,7 +173,9 @@ test("Rust checks its own settings before opening a pane", function()
   for _, format in ipairs({ "auto", "shm", "png", "zlib" }) do
     check({ format = format, trust = 0, mbps = 0 })
   end
-  check({ speed = 0.05, fps = 1, scale = 0.25, mbps = 1e6, seed = 0, adaptive = 0, trust = 1 })
+  check({ speed = 0.05, fps = 1, scale = 0.125, mbps = 1e6, seed = 0, adaptive = 0, trust = 1 })
+  check({ fps = 30, scale = 0.1875 })
+  eq(rust.options.settings.scale, "0.1875")
   check({ speed = 4, fps = 60, scale = 1, mbps = 0, seed = 3.0, only = "spiral, edge" })
   eq(rust.options.settings.only, "spiral,edge")
   eq(rust.options.settings.seed, "3")
@@ -181,7 +183,7 @@ test("Rust checks its own settings before opening a pane", function()
     fps = { 0, 60.1, 61, 12.5 },
     seed = { -1, 1.5, 1 + 1e-15, math.huge, "18446744073709551616", "abc" },
     speed = { 0.049, 4.01 },
-    scale = { 0.24, 1.01 },
+    scale = { 0.1249, 1.01 },
     mbps = { -0.1, 1e6 + 1 },
     trust = { 2, -1 },
     adaptive = { 0.1, 2 },

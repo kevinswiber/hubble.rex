@@ -145,7 +145,7 @@ local function rust_binary(path)
   return first ~= nil and #first == 1
 end
 
-local RUST_RANGES = { speed = { 0.05, 4 }, mbps = { 0, 1e6 }, scale = { 0.25, 1 } }
+local RUST_RANGES = { speed = { 0.05, 4 }, mbps = { 0, 1e6 }, scale = { 0.125, 1 } }
 
 -- Rust parses the seed as u64. A decimal string can carry all its digits even in Lua 5.1.
 local function rust_seed(value)

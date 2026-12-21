@@ -22,6 +22,7 @@ import argparse
 import base64
 import bisect
 import fcntl
+import math
 import os
 import pty
 import re
@@ -41,9 +42,27 @@ LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
 TAIL_SIZE = 2048  # Screen restoration plus the full --stats line.
 
 
-def check_gaps(fields, composite, shared):
+def field_raster(width, height, scale):
+    """The Rust field caps its even grid before rounding the scaled raster."""
+    limit = min(1, math.sqrt(2_400_000 / (width * height)))
+    grid = (2 * max(1, int(n * limit / 2)) for n in (width, height))
+    return tuple(max(2, int(n * scale + 0.5)) for n in grid)
+
+
+def check_gaps(fields, composite, shared, fps):
     """Check sender counters without treating PTY timestamps as send times."""
+    def check_rate(prefix, count):
+        late, gt25 = int(fields[prefix + "_late"]), int(fields[prefix + "_gt25"])
+        longest = float(fields[prefix + "_max_ms"])
+        threshold = 1500 / fps
+        if not 0 <= late <= gt25 <= max(0, count - 1) or (fps == 60 and late != gt25):
+            raise ValueError(f"{prefix} long gaps disagree with the target rate")
+        # The exit report rounds the longest interval to 0.001 ms.
+        if (late and longest < threshold - 0.0005) or (not late and longest > threshold + 0.0005):
+            raise ValueError(f"{prefix} late count disagrees with the longest interval")
+
     batches, ticks = int(fields["batches"]), int(fields["ticks"])
+    check_rate("sender", batches)
     start = int(fields["first_batch_tick"])
     empty = ticks - batches - max(start - 1, 0)
     gap_empty, gap_waits = int(fields["gap_empty_ticks"]), int(fields["gap_shm_waits"])
@@ -69,12 +88,21 @@ def check_gaps(fields, composite, shared):
             raise ValueError("reported composite timing in a retained mode")
         return
     fresh = int(fields["skies"])
+    check_rate("fresh", fresh)
     if not 0 <= int(fields["fresh_resize_gt25"]) <= min(resizes, int(fields["fresh_gt25"])):
         raise ValueError("invalid count of long intervals spanning a resize")
-    if not 0 <= int(fields["fresh_gt25"]) <= max(0, fresh - 1):
-        raise ValueError("too many long intervals between composites")
-    if fresh == batches and any(fields["fresh_" + k] != fields["sender_" + k] for k in ("hz", "max_ms", "gt25")):
-        raise ValueError("timing disagrees on a run with a new composite in every batch")
+    if not 0 <= int(fields["fresh_resize_late"]) <= min(int(fields["fresh_resize_gt25"]), int(fields["fresh_late"])):
+        raise ValueError("invalid count of late composites spanning a resize")
+    last, changes = float(fields["fresh_gap_end_ms"]), int(fields["fresh_gap_resizes"])
+    if not 0 <= changes <= resizes or (fresh < 2 and (last or changes)):
+        raise ValueError("invalid longest fresh gap")
+    earliest = float(fields["first_batch_ms"]) + float(fields["fresh_max_ms"]) - 0.1
+    if fresh >= 2 and not earliest <= last <= float(fields["elapsed_ms"]) + 0.1:
+        raise ValueError("longest fresh gap falls outside the sender run")
+    if fresh == batches:
+        match = all(fields["fresh_" + k] == fields["sender_" + k] for k in ("hz", "max_ms", "gt25", "late"))
+        if not match or last != end or changes != int(fields["gap_resizes"]):
+            raise ValueError("timing disagrees on a run with a new composite in every batch")
 
 
 def report_window(start, end, times, counts, origin):
@@ -110,7 +138,7 @@ parser.add_argument("--window", type=float, nargs=2, action="append", default=[]
                     help="also report rates between these seconds with --timing-only (repeatable)")
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
 parser.add_argument("--resume-after", type=float, help="remove the reader limit after this many seconds")
-parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame, keeping cell size and aspect")
+parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame (Rust field allows a new aspect)")
 parser.add_argument("--resize-in-flight", action="store_true", help="resize during the first Rust upload")
 parser.add_argument("--check-motion", action="store_true", help="require a moving crop and a replacement near image")
 parser.add_argument("--frame-edits", action="store_true", help="support and require a replacement using Kitty frame edits")
@@ -179,8 +207,10 @@ if options.rust:
 resize = None
 if options.resize:
     cols, rows = map(int, options.resize.split("x"))
-    if cols == COLUMNS or rows * COLUMNS != ROWS * cols:
-        parser.error("--resize must change size and keep the same aspect ratio")
+    if min(cols, rows) <= 0 or (cols, rows) == (COLUMNS, ROWS):
+        parser.error("--resize must change to a positive size")
+    if not field and rows * COLUMNS != ROWS * cols:
+        parser.error("only the Rust field accepts a change in aspect ratio in this test")
     resize = struct.pack("HHHH", rows, cols, cols * CELL_WIDTH, rows * CELL_HEIGHT)
 
 trace = tempfile.TemporaryFile(mode="w+") if options.check_trace else None
@@ -425,7 +455,13 @@ elif not options.timing_only:
                     problems.append(f"a placement is offset by more than a cell: {keys}")
             previous = placements.get((image, keys["p"]))
             if "c" in keys:
-                if options.resize and (int(keys["c"]), int(keys["r"])) == (cols, rows):
+                c, r = int(keys["c"]), int(keys["r"])
+                if field and image in sent:
+                    expected_size = field_raster(c * CELL_WIDTH, r * CELL_HEIGHT, float(settings.get("scale", 0.375)))
+                    if (width, height) != expected_size:
+                        problems.append(f"field raster {width}x{height} does not match {expected_size} at {c}x{r}")
+                # The old image may be stretched for a tick. Wait for a new one.
+                if options.resize and (c, r) == (cols, rows) and (not field or image in sent):
                     resized = True
                 if previous and any(previous[name] != keys[name] for name in "xywh"):
                     moved = True
@@ -520,12 +556,12 @@ if not options.no_graphics and not png_error and not shm_error:
         fields = dict(re.findall(r"(\w+)=(\S+)", report))
         selected = "shm" if shared else "png" if png else "zlib"
         pane = f"{COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}"
-        for key, value in dict(expected_counts, format=selected, pane_px=pane,
+        for key, value in dict(expected_counts, format=selected, pane_px=pane, target_fps=fps,
                                resizes=int(bool(options.resize)), limit_reached=int(options.expect_timer)).items():
             if fields.get(key) != str(value):
                 problems.append(f"stats {key}={fields.get(key)}, expected {value}")
         try:
-            check_gaps(fields, composite, shared)
+            check_gaps(fields, composite, shared, fps)
             requested_seed = int(settings.get("seed", 0 if field else 3))
             actual_seed = int(fields["seed"])
             if field and requested_seed == 0:

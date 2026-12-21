@@ -8,14 +8,30 @@ The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex ser
 
 ## An iPhone viewing the full field
 
-On 21 December 2026 a manual [Rust field](rust-field.md) run viewed from an iPhone reported **59.97 updates/s** and **48.05% of one CPU core** for Hubble. The initial pane was 1219 × 2385 pixels and changed size twice. The only sender gap over 25 ms lasted **83.717 ms**, about five periods at 60 Hz. Keep this as a real usage observation. It has no matched local control, viewer timestamps or network counters.
+**Start this phone at 30 Hz and 0.25 scale.** On 21 December 2026 the viewer reported frequent pauses, a flash and a catch-up at the default rate. Lowering both the rate and the scale left a few short stalls. We initially recommended keeping 60 Hz because Hubble reported just one gap over 25 ms. The viewing report and the Rex log changed that recommendation.
+
+| [Rust field](rust-field.md), seed 3 | 60 Hz · 0.375 | 30 Hz · 0.25 |
+| --- | ---: | ---: |
+| Initial pane, pixels | 1219 × 2385 | 1219 × 2205 |
+| Duration | 124.146 s | 92.524 s |
+| Size changes | 2 | 2 |
+| Hubble CPU, one core | 48.05% | 19.64% |
+| Shared RGB per second on the Mac | 59.86 MB | 13.42 MB |
+| Completed updates per second | 59.97 | 30.00 |
+| Longest gap between updates | 83.717 ms | 45.237 ms |
+| Longest gap between new images | Unavailable | 66.088 ms |
+
+These are two manual observations. The second used a newer binary with more counters. Duration, starting height and the part of the flight visited differed. Both used `format=shm`. The **77.6% drop in raw bytes per second** is `1 - (1241713920 / 92.524) / (7431176868 / 124.146)`. Rex still had to send images to the phone. Neither run measured network traffic or iOS presentation time.
+
+**What the server saw.** In the time window matching the first run, Rex logged 14 successful `data.connect` requests from one Tailscale iPhone for the same block in 107 seconds. The 13 intervals were 8, 7, 7, 8, 7, 6, 9, 10, 9, 8, 11, 8 and 9 seconds. The median was 8 seconds. The same phone's `/api/data` streams ended shortly before the requests while its control connection stayed open. Those end records lack a block ID. The pattern fits repeated interruptions but cannot identify who closed a stream, why, or the exact time of any flash. We saw no similar burst around the second run. These are approximate matches by time, without a shared start marker.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 --stats
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 --stats
 ```
 
 <details>
-<summary>Original sender report, wrapped for readability</summary>
+<summary>Sender reports in order, wrapped for readability</summary>
 
 ```text
 ticks=7449 batches=7443 uploads=7441 upload_bytes=654593 edits=0 skies=7441 spirals=7441 shared_bytes=7431176868
@@ -24,6 +40,15 @@ paint_ms=54113.7 encode_ms=362.4 write_ms=864.9 max_write_ms=0.4
 elapsed_ms=124146.0 saver_cpu_pct=48.05 first_batch_tick=3 first_batch_ms=36.3
 sender_hz=59.97 sender_max_ms=83.717 sender_gt25=1
 pane_px=1219x2385 resizes=2 limit_reached=0 seed=3 format=shm
+
+ticks=2776 batches=2775 uploads=2773 upload_bytes=241251 edits=0 skies=2773 spirals=2773 shared_bytes=1241713920
+paint_waits=0 paint_arrivals=0 rate_changes=0 skipped_ticks=0
+paint_ms=14560.3 encode_ms=147.7 write_ms=357.0 max_write_ms=10.0
+elapsed_ms=92524.0 saver_cpu_pct=19.64 first_batch_tick=2 first_batch_ms=33.7
+sender_hz=30.00 sender_max_ms=45.237 sender_gt25=2773 gap_end_ms=57945.779
+gap_empty_ticks=0 gap_expired=0 gap_resizes=0 gap_shm_waits=0 expired_ticks=0 shm_waits=0
+fresh_hz=29.98 fresh_max_ms=66.088 fresh_gt25=2771 fresh_resize_gt25=2
+pane_px=1219x2205 resizes=2 limit_reached=0 seed=3 format=shm
 ```
 
 </details>
@@ -32,7 +57,31 @@ pane_px=1219x2385 resizes=2 limit_reached=0 seed=3 format=shm
 - **Account for the clock.** The first tick is due immediately. At 60 Hz, even a run with no setup would need 124.150 s to reach slot 7,450. Only 7,449 slots fit and the program visited all of them. The four empty ticks fit the length of the pause. This report cannot locate them or either resize within the run. `skipped_ticks=0` refers to the optional rate controller.
 - **Separate the work.** Mean elapsed paint time was 7.27 ms per composite. Both brief waits for the painter returned an image. The longest upload write took 0.4 ms. That excludes the wait for the previous shared image to be released and the final placement flush. The 7.43 GB of shared RGB went from Hubble to the local terminal reader. The [server-to-viewer connection](rex-traffic.md#measure-a-remote-flight) needs a separate measurement.
 
-**Decision.** Keep Filtered at 0.375 and 60 Hz. One long sender interval in two minutes gives little reason to halve the rate. On a repeat, check whether the longest interval spans a resize, includes shared image waits or passed over scheduled ticks. Check actual display timing independently.
+**What changed at 30 Hz.** From tick 2 through 2,776 every tick completed a batch. The clock missed no scheduled slots and the local shared reader held up no ticks. Two batches only resized the existing picture. The longest fresh gap (66.088 ms) exceeded every batch interval (maximum 45.237 ms), so it necessarily included a resize placement. This accounts for a hold at the sender. It cannot explain which pauses the viewer saw.
+
+At 30 Hz a regular interval already takes 33.3 ms. The 2,773 intervals over 25 ms are a poor indicator of hitches. The updated [exit summary](rust-flight.md#read-the-exit-summary) counts gaps over 1.5 requested periods. None of the second run's batch intervals exceeded 50 ms. At least one interval between new images did.
+
+### Smaller images at the same rate
+
+We held the pane at 1219 × 2385, ran the same seed for 20 seconds per setting and forced inline PNG to count actual encoded bytes at the terminal input. The installed Rex CLI advertises `block stream` but returned “not implemented” in a private test session. These measurements use a simulated terminal, without Rex compression or a network. They do not predict phone throughput.
+
+| Target · scale | Raster | Batches | Hubble CPU | PNG commands | Average | Longest batch gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 60 Hz · 0.375 | 415 × 812 | 1,172 | 83.25% | 752.06 MB | 37.60 MB/s | 35.672 ms |
+| 30 Hz · 0.25 | 277 × 542 | 598 | 48.18% | 197.20 MB | 9.86 MB/s | 46.347 ms |
+| 30 Hz · 0.1875 | 207 × 406 | 598 | 45.23% | 123.13 MB | 6.16 MB/s | 50.330 ms |
+
+The smaller 30 Hz raster carried **44.0% fewer RGB pixels** and saved **37.6% of encoded bytes** for the same number of poses. The change in CPU was smaller. One gap exceeded 50 ms at 0.1875 and none did at 0.25. These single trials support trying a smaller image when the connection struggles. They cannot establish smoother playback. Keep 0.25 as the phone reference and compare [what reaches the remote viewer](rex-traffic.md#measure-a-remote-flight).
+
+```fish
+set run python3 tests/terminal.py --rust --timing-only --expect-timer --seconds 23 --pane 53x53x23x45
+set field scene=field seed=3 format=png seconds=20
+$run $field fps=60 scale=0.375
+$run $field fps=30 scale=0.25
+$run $field fps=30 scale=0.1875
+```
+
+The first two trials used the release binary from `e6df858`. The third added the lower field scale and rate-relative counters. Painting and PNG encoding were unchanged. Before timing, check payloads with `--stats --check-motion` in place of `--timing-only` and a shorter timer.
 
 ### How to tell the pauses apart
 

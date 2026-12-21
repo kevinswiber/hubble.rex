@@ -66,10 +66,21 @@ Scene-specific numbers are clamped to these ranges. `group` and `stars` round do
 
 - **For less memory**, start with `detail=0`. This changes the large textures and the fine structure of their stars. It keeps the frame dimensions and the same camera path.
 - **For less work per second**, try `fps=30`. The field sends a whole image per update. `fps` accepts integers from 1 to 60. `adaptive=1` [halves the rate under sustained pressure](rust-flight.md#adapt-to-a-slow-machine-or-reader) and recovers more slowly. It keeps Filtered, scale and detail fixed. The default is off.
-- **For fewer pixels per frame**, try `scale=0.333`. Scale ranges from 0.25 to 1. It acts on both dimensions after the grid is limited to about 2.4 million pixels. Smaller features can disappear.
+- **For fewer pixels per frame**, try `scale=0.333`. The Rust field accepts 0.125 to 1. The study scenes still start at 0.25. Scale acts on both dimensions after the grid is limited to about 2.4 million pixels. Smaller features can disappear.
 - **For a slow connection**, start by measuring [what the client receives](rex-traffic.md#measure-a-remote-flight). `format=auto` probes shared memory, PNG and finally uses zlib. A local Rex server can accept `shm` even with a remote viewer. The server controls the next hop. A positive `mbps` paces inline uploads to the server and disables shared memory. Zero turns pacing off. A positive value below 1 is raised to 1. The largest accepted value is 10⁶.
 
 Use `format=png`, `format=zlib` or `format=shm` to force a transfer. See [transfer negotiation](rust-flight.md#choose-a-transfer-at-startup) for the restrictions. The command has no client presentation or battery signal. See the [power and plugin design notes](rendering.md#can-a-saver-adjust-while-it-runs).
+
+### Viewing from a phone
+
+Start with `fps=30 scale=0.25` on a connection that struggles with the default. The [iPhone viewer](rex-profile.md#an-iphone-viewing-the-full-field) reported a few short stalls here, a substantial improvement over frequent pauses and flashes. To reduce the traffic further while keeping the cadence, try `scale=0.1875`. Expect softer stars. Both commands keep Filtered sampling, normal camera speed and automatic transfer.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 --stats
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.1875 --stats
+```
+
+For the same first choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25 }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time.
 
 ## What the port costs
 

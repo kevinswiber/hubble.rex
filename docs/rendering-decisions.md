@@ -269,7 +269,9 @@ Results depend on the machine. Omit `--expect-rate-changes` to inspect transitio
 
 ## Should a remote viewer trigger a lower rate?
 
-**Keep the rate for now.** In the [iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer), the viewer liked the motion and Hubble spent an average of 0.118 ms writing each image on the Mac. A local viewer gave 0.128 ms. In both cases Rex read shared images locally. The viewer's location alone tells us little about the link or its ability to keep up.
+**Offer a lower rate when playback suffers.** In the [iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer), the viewer liked the motion and Hubble spent an average of 0.118 ms writing each image on the Mac. A local viewer gave 0.128 ms. In both cases Rex read shared images locally. The viewer's location alone tells us little about the link or its ability to keep up.
+
+The [iPhone field comparison](rex-profile.md#an-iphone-viewing-the-full-field) changed our advice for a viewer seeing frequent pauses and flashes. Start at 30 Hz and 0.25 scale there. Rex logged repeated data requests while the sender was close to 60 Hz. A controller using only Hubble write times would have little evidence to change rates. Keep the action explicit until we have a reliable viewer signal. A diagnostic can consult a server log without making the portable renderer depend on Rex.
 
 Both exit reports showed five ticks without an update. That number combines startup with any later holds and misses deadlines the clock skipped entirely. The [exit summary](rust-flight.md#read-the-exit-summary) now records when the first batch finished and times the gaps between batches for the whole flight. Compare those gaps with viewer timestamps. If the sender is regular while the viewer stalls, look downstream before changing the painter.
 

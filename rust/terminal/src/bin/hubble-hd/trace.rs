@@ -73,10 +73,12 @@ struct Intervals {
     longest: [Completion; 2],
     gt25: u64,
     resize_gt25: u64,
+    late: u64,
+    resize_late: u64,
 }
 
 impl Intervals {
-    fn record(&mut self, end: Completion) {
+    fn record(&mut self, end: Completion, target_fps: u32) {
         if self.last.tick == 0 {
             self.first = end;
         } else {
@@ -84,9 +86,16 @@ impl Intervals {
             if gap > self.max_gap() {
                 self.longest = [self.last, end];
             }
+            let resized = u64::from(self.last.resizes != end.resizes);
             if gap > Duration::from_millis(25) {
                 self.gt25 += 1;
-                self.resize_gt25 += u64::from(self.last.resizes != end.resizes);
+                self.resize_gt25 += resized;
+            }
+            // More than 1.5 requested periods. Compare before rounding so
+            // 60 Hz agrees exactly with gt25 and 30 Hz counts gaps over 50 ms.
+            if gap.as_nanos() * u128::from(target_fps) > 1_500_000_000 {
+                self.late += 1;
+                self.resize_late += resized;
             }
         }
         self.last = end;
@@ -112,6 +121,7 @@ pub struct Summary {
     pub limit_reached: bool,
     pub shm_waits: u64,
     expired: u64,
+    target_fps: u32,
     start: Instant,
     cpu_start: Duration,
     sender: Intervals,
@@ -119,13 +129,14 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn start(filtered: bool) -> Self {
+    pub fn start(filtered: bool, target_fps: u32) -> Self {
         Self {
             initial_pixels: [0, 0],
             resizes: 0,
             limit_reached: false,
             shm_waits: 0,
             expired: 0,
+            target_fps,
             start: Instant::now(),
             cpu_start: cpu_time(false),
             sender: Intervals::default(),
@@ -151,11 +162,11 @@ impl Summary {
             shm_waits: self.shm_waits,
             expired: self.expired,
         };
-        self.sender.record(end);
+        self.sender.record(end, self.target_fps);
         // A resize can place the previous image at a new cell size
         // without a new composite. Do not end a fresh interval there.
         if replacement && let Some(fresh) = &mut self.fresh {
-            fresh.record(end);
+            fresh.record(end, self.target_fps);
         }
     }
 }
@@ -177,12 +188,20 @@ impl Stats {
         let sender = &summary.sender;
         let [before, after] = sender.longest;
         let fresh = summary.fresh.as_ref().map_or_else(String::new, |f| {
+            let [start, end] = f.longest;
             format!(
-                "fresh_hz={:.2} fresh_max_ms={:.3} fresh_gt25={} fresh_resize_gt25={} ",
+                concat!(
+                    "fresh_hz={:.2} fresh_max_ms={:.3} fresh_gt25={} fresh_resize_gt25={} ",
+                    "fresh_late={} fresh_resize_late={} fresh_gap_end_ms={:.3} fresh_gap_resizes={} ",
+                ),
                 f.hz(self.skies),
                 ms(f.max_gap()),
                 f.gt25,
-                f.resize_gt25
+                f.resize_gt25,
+                f.late,
+                f.resize_late,
+                ms(end.at),
+                end.resizes - start.resizes,
             )
         });
         eprintln!(
@@ -192,7 +211,7 @@ impl Stats {
                 "rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} ",
                 "write_ms={:.1} max_write_ms={:.1} elapsed_ms={:.1}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
-                "sender_max_ms={:.3} sender_gt25={} ",
+                "sender_max_ms={:.3} sender_gt25={} target_fps={} sender_late={} ",
                 "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
                 "gap_resizes={} gap_shm_waits={} expired_ticks={} shm_waits={} {}",
                 "pane_px={}x{} resizes={} limit_reached={} seed={} format={}"
@@ -220,6 +239,8 @@ impl Stats {
             sender.hz(self.batches),
             ms(sender.max_gap()),
             sender.gt25,
+            summary.target_fps,
+            sender.late,
             ms(after.at),
             (after.tick - before.tick).saturating_sub(1),
             after.expired - before.expired,
@@ -294,7 +315,7 @@ mod tests {
 
     #[test]
     fn sender_rate_excludes_startup_and_counts_only_completed_intervals() {
-        let mut summary = Summary::start(false);
+        let mut summary = Summary::start(false, 60);
         assert!(summary.fresh.is_none());
         assert_eq!(summary.sender.hz(0), 0.);
         summary.record(6, 0, true, Duration::from_millis(100));
@@ -306,12 +327,13 @@ mod tests {
         summary.record(12, 0, true, Duration::from_millis(175));
         assert_eq!(summary.sender.hz(4), 40.);
         assert_eq!(summary.sender.gt25, 1);
+        assert_eq!(summary.sender.late, 1);
         assert_eq!(summary.sender.max_gap(), Duration::from_millis(40));
     }
 
     #[test]
     fn a_resize_placement_can_hide_a_gap_between_composites() {
-        let mut summary = Summary::start(true);
+        let mut summary = Summary::start(true, 60);
         for (tick, changes, replaced, ms) in [
             (3, 1, true, 40),
             (4, 2, false, 56),
@@ -328,11 +350,35 @@ mod tests {
         assert_eq!(fresh.max_gap(), Duration::from_millis(34));
         assert_eq!(fresh.gt25, 1);
         assert_eq!(fresh.resize_gt25, 1); // Two changes in one interval.
+        assert_eq!(fresh.resize_late, 1);
+    }
+
+    #[test]
+    fn at_thirty_hz_only_gaps_longer_than_fifty_ms_are_late() {
+        let mut summary = Summary::start(true, 30);
+        for (tick, resizes, new, ms) in [
+            (1, 0, true, 30),
+            (2, 0, true, 63),
+            (3, 1, false, 96),
+            (4, 1, true, 129),
+            (5, 1, true, 179),
+        ] {
+            summary.record(tick, resizes, new, Duration::from_millis(ms));
+        }
+        assert_eq!(summary.sender.gt25, 4);
+        assert_eq!(summary.sender.late, 0);
+        let fresh = summary.fresh.as_ref().unwrap();
+        assert_eq!((fresh.gt25, fresh.late, fresh.resize_late), (3, 1, 1));
+        assert_eq!(fresh.longest[1].at, Duration::from_millis(129));
+        summary.record(7, 1, true, Duration::from_nanos(229_000_001));
+        assert_eq!(summary.sender.late, 1);
+        let fresh = summary.fresh.unwrap();
+        assert_eq!((fresh.late, fresh.resize_late), (2, 1));
     }
 
     #[test]
     fn longest_interval_uses_only_the_counters_between_its_endpoints() {
-        let mut summary = Summary::start(true);
+        let mut summary = Summary::start(true, 60);
         let period = Duration::from_nanos(16_666_667);
         // One expired slot before the first batch and two more inside
         // the longest interval. Three observed ticks sent no update.
@@ -356,7 +402,7 @@ mod tests {
 
     #[test]
     fn summary_continues_after_the_trace_limit() {
-        let mut summary = Summary::start(true);
+        let mut summary = Summary::start(true, 60);
         for i in 1..=LIMIT as u64 {
             summary.record(i, 0, true, Duration::from_millis(16 * i));
         }

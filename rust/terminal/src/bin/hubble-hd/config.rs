@@ -17,7 +17,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   fps=60                        Target ticks per second (1..60)
   seconds=24.3                  Optional run time after probes (default unlimited)
   adaptive=0                    1 permits half-rate updates under load (filtered)
-  scale=0.5                     Painting resolution (0.25..1)
+  scale=0.5                     Painting resolution (field 0.125..1, others 0.25..1)
   speed=1                       Camera speed (0.05..4)
   seed=3                        Unsigned seed for the study scenes
   mbps=0                        Pace image data in megabits/s (0 off, minimum 1)
@@ -254,7 +254,7 @@ impl Config {
                         .filter(|n| (1..=60).contains(n))
                         .ok_or_else(invalid)?
                 }
-                ("scale", _) => c.scale = number(0.25, 1.)?,
+                ("scale", _) => c.scale = number(if full { 0.125 } else { 0.25 }, 1.)?,
                 ("seconds", _) => {
                     let seconds = value.parse().map_err(|_| invalid())?;
                     let limit = Duration::try_from_secs_f64(seconds).map_err(|_| invalid())?;
@@ -410,6 +410,17 @@ mod tests {
             let c = Config::parse(["mode=filtered", "format=auto", arg].into_iter()).unwrap();
             assert!(!c.can_share(), "{arg}");
         }
+    }
+
+    #[test]
+    fn smaller_field_frames_keep_the_requested_cadence() {
+        for scale in ["scale=0.125", "scale=0.1875"] {
+            let c = Config::parse([scale, "scene=field", "fps=30"].into_iter()).unwrap();
+            assert_eq!((c.mode, c.fps, c.speed), (Mode::Filtered, 30, 1.));
+            assert!(c.scale < 0.25);
+            assert!(Config::parse(["scene=field", "scene=pass", scale].into_iter()).is_err());
+        }
+        assert!(Config::parse(["scene=field", "scale=0.1249"].into_iter()).is_err());
     }
 
     #[test]
