@@ -110,11 +110,17 @@ The [Mac window observation](pose-tracking.md#what-reached-the-mac-window) match
 
 The [marked iPhone recording](pose-tracking.md#what-reached-the-iphone-recording) took 114.53 seconds to cover 29.87 seconds of the sender trace. We read 631 distinct poses out of 894 sent between the matching endpoints. The recording had 12 holds over a second. Even during those holds Hubble never took more than 40.831 ms between new images. The brief bursts of catch-up left the recording 84.67 seconds further behind by the end.
 
-**Decision.** Treat accumulated delay as a separate problem from jitter. Compare elapsed time between the same two poses on both clocks. The producer's rate controller cannot see this delay. Keep the private recording out of the repo and distinguish these capture times from actual display times. Test without the recorder before choosing a different preset.
+**Decision.** Treat accumulated delay as a separate problem from jitter. Compare elapsed time between the same two poses on both clocks. The producer's rate controller cannot see this delay. Keep the private recording out of the repo and distinguish these capture times from actual display times.
+
+## 13. Check whether the Mac keeps sending
+
+In the [ten-second iPhone control](rex-traffic.md#ten-seconds-on-the-iphone), the viewer estimated eight or nine seconds of visible animation. The Mac helper sent only 17,331 bytes in the 30 intervals after the flight. Hubble spent 7.293 seconds writing, up from 0.385 seconds in the first ten seconds of the marked run. The 165.292 ms worst gap included a 165.229 ms image transfer. The long playback delay didn't recur. We can't isolate the effect of recording from these two runs.
+
+**Decision.** Keep the phone reference and the optional controller. In a [simulated 20 Mbit/s terminal](rex-traffic.md#can-we-keep-30-hz-under-write-pressure), 0.21875 scale at 30 Hz preserved nearly every update. At 0.25 the controller deliberately slowed to 15 Hz and saved more CPU. Use these results to pick a trial. They can't predict how the phone will display it.
 
 ## Next comparison
 
-**Check for traffic after Hubble exits.** Run the [ten-second phone control](rex-traffic.md#does-traffic-continue-after-exit) without screen recording. Compare visible duration with the traffic leaving the Mac during the next 30 seconds. If the animation runs long, the result will help decide whether to reduce uploads or investigate the viewer first. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
+**Change only the phone's scale.** Repeat the [ten-second control at 0.21875](rex-traffic.md#can-we-keep-30-hz-under-write-pressure). Keep 30 Hz, seed 3 and PNG8. Compare motion and lost detail with 0.25 as well as fresh updates, missed deadlines, time spent writing and traffic after exit. If the result favors 0.21875, compare in reverse order before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 
 **Separate a late wake from late painting.** The longest new gap skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. The [gap report](rex-profile.md#split-a-sender-gap) now separates these phases for each interval. In the next comparison, collect traces in both orders on the same power source. Keep the same timing instrumentation in both builds. Check whole deadlines missed, deliberate skips, shared-image waits, painter CPU and write time around each gap. A single run in each build can't tell whether the new code changed the frequency of long holds.
 

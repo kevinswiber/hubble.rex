@@ -119,11 +119,11 @@ python3 tests/rex_traffic.py --observe scene=field seed=3 fps=30 scale=0.25 form
 - **Did Rex see a new stream request?** `data_connects` counts successful Tailscale `data.connect` requests across the server. `max_per_node_block` gives the largest count from one device name for one block. Normal pane changes can request streams too. Neither value proves a stream failure or confirms a presented frame. A viewer can pause with both values at zero.
 - **Did traffic change over time?** `out_mbps_per_10_samples` reports the outbound rate over each full group of ten intervals, in order. Each uses the actual elapsed time. The flight total includes the final partial group. Look for changes near a reported stall and traffic that continues after the flight. The scene itself changes how well the images compress.
 
-The optional check uses the two local client-list records as boundaries, including the before and after samples. It reads the local server's `log_path` from `rex server status --json` and takes a bounded tail of that regular file. It looks at up to 64 lines in 64 KiB at the start and 4,096 lines in 4 MiB at the end. If the file is unavailable, it tries `rex server logs` for the same line counts with the server's explicit Unix endpoint. The script saves no logs or identifiers. The Rust renderer never reads server logs.
+The optional check records the local wall-clock seconds around the two client-list calls that bracket the network samples. After the last sample, it can wait up to one more second before querying the same local server's status. That gives an idle server a log entry in a later second. The script then reads up to 4,096 lines in 4 MiB from the regular file at the server's `log_path`. If the file is unavailable, it tries `rex server logs` with the same line count at the explicit Unix endpoint. The script saves no logs or identifiers. Hubble never reads server logs.
 
 The first phone attempt failed before launch when `rex server logs --lines 64` returned status 1. The same call succeeded outside the pane. Both later flights retained the traffic counts with an unknown log result. The cause is still open. With Rex 1.1.0-snapshot.3518, the local file check found both boundaries in an idle test on the Mac. Applying the parser to the earlier phone interval with synthetic boundaries returned 14 requests and 14 for the busiest pair.
 
-`data_connects=unknown` now distinguishes an unavailable start record, a failed final read and an incomplete or unrecognized window. A rotated log can lose the starting marker. A zero requires both boundaries and means no matching successful requests were found between them.
+`data_connects=unknown` distinguishes an unavailable log from an incomplete or ambiguous interval. Each call must match exactly one successful local `client.list`. The log must extend past both ends of the corresponding whole seconds. If a rotation or a delayed entry cuts a second short, another caller's record could otherwise stand in for ours. The script counts successful Tailscale requests in **record order** between the two matches, including those in the same second. A zero covers only that interval. Elapsed time and transfer rates use the monotonic clock.
 
 - **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates or ends early. The default also rejects resizes. `--observe` retains traffic after a resize and labels any run with resizes or new stream requests as unsuitable for a stable comparison.
 - **Read the intervals.** By default `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for the pass. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings during the flight. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
@@ -150,7 +150,67 @@ Time the visible animation from its first image until the shell screen returns. 
 
 These totals cover the entire helper. A busy second can include background traffic or retransmissions. The first fraction of a second after exit belongs to `flight`. If `after` is still busy at the end, the report covers only part of the transfer.
 
-**Counter check.** In a local loopback test with a simulated exit on 21 December 2026, a Python process sent 128 KiB before the boundary, 384 KiB in the first interval after it and nothing in the second. The live macOS counter and the diagnostic reported exactly 131,072, 393,216 and 0 bytes. This checks the accounting. We still need the phone observation.
+**Counter check.** In a local loopback test with a simulated exit on 21 December 2026, a Python process sent 128 KiB before the boundary, 384 KiB in the first interval after it and nothing in the second. The live macOS counter and the diagnostic reported exactly 131,072, 393,216 and 0 bytes.
+
+### Ten seconds on the iPhone
+
+**The long playback delay did not recur.** On 21 December 2026 the viewer estimated eight or nine seconds of visible animation for the ten-second control above. Hubble's timer ended at 10.0046 seconds. The estimate is too coarse to measure presentation latency. The test called for screen recording to be off. The server reported one direct Tailscale app. The terminal resized twice and ended at 1219 × 2070.
+
+| Whole Rex Tailscale helper | Seconds | Bytes out | Mean Mbit/s |
+| --- | ---: | ---: | ---: |
+| Before launch | 0.990 | 124 | 0.001 |
+| Flight through the first reading after exit | 10.999 | 26,794,727 | 19.489 |
+| Next 30 intervals | 30.001 | 17,331 | 0.005 |
+
+The busiest flight interval was 25.748 Mbit/s. No subsequent interval exceeded 0.061 Mbit/s. **There was no sustained outbound traffic after exit in this run.** The first fraction of a second after exit belongs to the flight. We have no network counters from the earlier recorded flight.
+
+**This time the writer slowed down.** Of 270 intervals between new images, 28 exceeded 50 ms, including two across resizes. The longest ended at 2.473 seconds without a resize. Hubble spent 165.229 ms of that 165.292 ms interval transferring the image. The next batch followed 19.355 ms later. Hubble processed 281 ticks and missed 19 whole deadlines. Adaptation was off. Hubble used 27.27% of a core. Write time includes waiting and can overlap painting on another thread.
+
+| Sender measurement | First 300 ticks of [marked recording](pose-tracking.md#what-reached-the-iphone-recording) | Unmarked control |
+| --- | ---: | ---: |
+| Time covered | 9.969 s | 10.005 s |
+| New images / batches | 296 / 298 | 271 / 273 |
+| Local uploads | 25.64 MB | 24.49 MB |
+| Total time writing images | 0.385 s | 7.293 s |
+| Longest image write | 11.861 ms | 165.2 ms |
+| New image intervals over 50 ms | 2 | 28 |
+| Expired clock ticks | 0 | 19 |
+
+In the earlier test, the recording took 30 seconds to show about 9.7 seconds of motion, yet the writer spent under 4% of the first ten seconds transferring images. Here that fraction was **73%**, and the visible animation finished close to the timer. This is consistent with backpressure reaching Hubble in the second test. We don't know what changed. The trials differed in duration, recording, diagnostic marks and instrumentation. They didn't control the connection, other viewers or exact resize times. We can't blame recording alone or conclude that the earlier backlog has gone away.
+
+The original diagnostic reported an unavailable start record. A separate local log check found exactly two successful local client lists 42 seconds apart, matching the 41.990 seconds sampled. There were zero successful Tailscale `data.connect` requests between those records. We verified that count with the revised parser and checked a fresh idle interval on the Mac with Rex server `1.1.0-snapshot.3640`. A log check cannot establish uninterrupted playback.
+
+### Can we keep 30 Hz under write pressure?
+
+**Try 0.21875 at the same 30 Hz before halving the rate.** The current [adaptive controller](rendering-decisions.md#when-should-the-rate-change) drops to 15 Hz under sustained pressure at this ceiling. The phone's totals don't tell us how many individual transfers exceeded the 33.33 ms period in consecutive half-second windows. We tested the policy separately with a steady, deliberately limited terminal reader.
+
+| Setting | Fresh images/s | Longest sender interval | Expired ticks | Upload MB | Saver CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed 30 Hz, 0.25 | 26.34 | 50.143 ms | 35 | 24.90 | 33.47% |
+| Adaptive 30 Hz, 0.25 | 16.54 | 81.359 ms | 1 | 15.54 | 27.21% |
+| Fixed 20 Hz, 0.25 | 19.97 | 61.512 ms | 0 | 18.78 | 32.51% |
+| Fixed 30 Hz, 0.21875 | 29.94 | 39.707 ms | 0 | 23.04 | 34.77% |
+
+The adaptive run changed rate once, deliberately skipped 132 ticks and delivered 14.98 updates/s to the reader during seconds 2–10. It used the least CPU and sent the fewest bytes. Its `fresh_late` count includes deliberate half-rate intervals because the threshold stays at 50 ms.
+
+At fixed 30 Hz, going from 297 × 505 to 260 × 441 cut bytes per upload by 18.3% on average. Hubble sent 298 images instead of 263 and used 1.30 percentage points more of a core. The two runs sampled different poses. We chose 0.21875 halfway between the reference and the [0.1875 phone test](rex-profile.md#did-01875-help-the-phone). That earlier test used shared RGB. We still need to judge the effect on fine stars and galaxy detail with PNG8.
+
+**Method.** One ten-second run per setting in table order on a Mac on AC using renderer source `40326f8`. We used the phone's final pane size throughout. The [terminal harness](../tests/terminal.py) read at a nominal 20 Mbit/s to put pressure on the writer. This test measures a local pipe. We chose the limit for the experiment. The phone's available bandwidth remains unknown. The local reader produced only one sender interval over 50 ms at the reference setting, compared with 28 in the phone run. The [numbers](phone-reader.csv) distinguish Hubble's fresh image rate from the harness's observed rate. No Rex app, network or screen recorder participated.
+
+```fish
+set reader python3 tests/terminal.py --rust --timing-only --expect-timer --seconds 11 --pane 53x46x23x45 --read-mbps 20 --window 0 2 --window 2 10
+set flight scene=field seed=3 format=png8 seconds=10
+$reader $flight fps=30 scale=0.25 adaptive=0
+$reader $flight fps=30 scale=0.25 adaptive=1
+$reader $flight fps=20 scale=0.25 adaptive=0
+$reader $flight fps=30 scale=0.21875 adaptive=0
+```
+
+**Next phone check.** Keep recording off and repeat the [control](#does-traffic-continue-after-exit) with only the scale changed. Compare visible duration, stutters, detail in the brighter galaxies, `fresh_hz`, `fresh_late`, `expired_ticks`, `write_ms` and traffic after exit. Keep the 0.25 profile available until there's a visible benefit.
+
+```fish
+python3 tests/rex_traffic.py --observe --after 30 scene=field seed=3 fps=30 scale=0.21875 format=png8 seconds=10
+```
 
 ### Why follow one counter continuously?
 

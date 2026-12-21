@@ -1,4 +1,6 @@
 """Offline checks for the optional Mac network diagnostic."""
+from dataclasses import replace
+from datetime import datetime
 import io
 import json
 import subprocess
@@ -10,21 +12,49 @@ from unittest.mock import patch
 import rex_traffic as meter
 
 
+def listing(second):
+    stamp = int(datetime(2026, 12, 21, 15, 10, second).timestamp())
+    return stamp, stamp
+
+
+BEFORE = "2026/12/21 15:10:00 INFO  before"
+AFTER = "2026/12/21 15:10:45 INFO  after"
+
+
 class Traffic(unittest.TestCase):
     def test_only_successful_tailscale_requests_between_local_markers(self):
         header = '2026/12/21 15:10:02 INFO  control request complete command="rex server run" '
         a, b = [header + f'listener=unix request_id={i} netapi_method=client.list rpc_status=200' for i in (1, 2)]
+        b = b.replace('15:10:02', '15:10:44')
         data = (header + 'node="private phone" listener=tailscale request_id=3 '
                 'netapi_method=data.connect block_id=block:one rpc_status=200')
         records = [data, a, data, data.replace("one ", "two "), data.replace("private", "other"),
                    data.replace("200", "400"), data.replace("tailscale", "unix"),
                    data.replace("id=3", "id=4"), b, data]
-        self.assertEqual(meter.stream_counts(a, records), (4, 2))
-        self.assertEqual(meter.stream_counts(a, [a, b]), (0, 0))
-        for invalid in ([], [b], [a], [a, a, b], [a, data.replace("block_id", "unknown"), b],
-                        [a, data.replace("rpc_status", "unknown"), b]):
+        start, end = listing(2), listing(44)
+        self.assertEqual(meter.stream_counts([BEFORE, *records, AFTER], start, end), (4, 2))
+        self.assertEqual(meter.stream_counts([BEFORE, a, b, AFTER], start, end), (0, 0))
+        # A call can straddle a second. Use actual record order within the
+        # boundary seconds and ignore unrelated calls outside both windows.
+        early = a.replace("15:10:02", "15:10:00")
+        late = b.replace("15:10:44", "15:10:45")
+        last = data.replace("15:10:02", "15:10:44")
+        self.assertEqual(meter.stream_counts([early, data, a, data, last, b, last, late],
+                                             (start[0]-1, start[1]), end), (2, 2))
+        for invalid in ([], [early, b], [a, late], [b, a], [a, a, b], [a, b, b.replace("id=2", "id=8")],
+                        [a, data.replace("block_id", "unknown"), b], [a, data.replace("rpc_status", "unknown"), b]):
+            with self.subTest(records=invalid), self.assertRaises(ValueError):
+                meter.stream_counts([BEFORE, *invalid, AFTER], start, end)
+        # Another caller's request is the only visible one after truncation
+        # or before the last record arrives. Neither can prove zero requests.
+        for clipped in ([a.replace("id=1", "id=7"), b, AFTER], [BEFORE, a, b.replace("id=2", "id=7")]):
+            with self.assertRaisesRegex(ValueError, "boundary seconds"):
+                meter.stream_counts(clipped, start, end)
+        for invalid in ((), (start[0]+1, start[0]), (start[0], start[0]+6)):
             with self.assertRaises(ValueError):
-                meter.stream_counts(a, invalid)
+                meter.stream_counts([a, b], invalid, end)
+        with self.assertRaises(ValueError):
+            meter.stream_counts([a, b], end, start)
 
     def test_observed_rates_use_elapsed_time_and_only_complete_groups(self):
         rows = iter((0.9 * i, 0, (i + max(i - 10, 0)) * 900_000) for i in range(1, 23))
@@ -54,38 +84,54 @@ class Traffic(unittest.TestCase):
             helper.assert_not_called()
 
     def test_optional_log_failures_keep_the_counters_and_never_report_zero(self):
-        target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket")
-        first = "INFO  control request complete listener=unix request_id=1 netapi_method=client.list rpc_status=200"
-        error = subprocess.CalledProcessError(1, ["rex", "server", "logs", "--lines", "64"])
-        for logs, reason in (([error], "start record unavailable"),
-                             ([first, error], "end log unavailable"),
-                             ([first, "rotated"], "incomplete or unrecognized log window")):
+        target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", listed=listing(2))
+        error = subprocess.CalledProcessError(1, ["rex", "server", "logs", "--lines", "4096"])
+        for logs, reason in (([error], "server log unavailable"),
+                             (["rotated"], "incomplete or ambiguous log window")):
             output = io.StringIO()
             with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", ["meter", "--observe", "--check"]), \
                     patch.object(sys, "stdout", output), patch.object(meter, "samples") as samples, \
-                    patch.object(meter, "helper", return_value=target), patch.object(meter, "read", side_effect=logs) as read:
+                    patch.object(meter, "helper", side_effect=[target, replace(target, listed=listing(44))]), \
+                    patch.object(meter, "read", side_effect=['{"instance_id":"server"}', *logs]) as read:
                 samples.return_value.__enter__.return_value.side_effect = [(1, 0, 1), (2, 0, 5)]
                 meter.main()
-                self.assertEqual(read.call_args_list[0].args[-6:], ("-S", target.endpoint, "server", "logs", "--lines", "64"))
+                self.assertEqual(read.call_args.args, (*meter.REX, "-S", target.endpoint, "server", "logs",
+                                                       "--lines", "4096"))
             self.assertIn(f"data_connects=unknown ({reason})", output.getvalue())
             self.assertIn("bytes_out=4", output.getvalue())
             self.assertNotIn("private", output.getvalue())
 
     def test_local_status_log_survives_unavailable_log_command_but_rejects_rotation(self):
-        header = "INFO  control request complete rpc_status=200 request_id="
+        header = "2026/12/21 15:10:02 INFO  control request complete rpc_status=200 request_id="
         client = " listener=unix netapi_method=client.list\n"
-        with tempfile.TemporaryDirectory() as directory, patch.object(meter, "read") as read:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(meter, "read", return_value='{"instance_id":"server"}') as read:
             path = meter.Path(directory) / "server.log"
-            target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", str(path))
-            path.write_text("x" * 80_000 + "\n" + header + "1" + client)
-            start = meter.stream_start(target)
+            target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", str(path), listing(2))
+            final = replace(target, listed=listing(44))
+            path.write_text(BEFORE + "x" * 80_000 + "\n")
+            # Neither boundary had to be visible when the first call returned.
             with path.open("a") as stream:
+                stream.write(header + "1" + client)
                 stream.write(header + "2 listener=tailscale netapi_method=data.connect node=phone block_id=a\n")
-                stream.write(header + "3" + client)
-            self.assertEqual(meter.stream_report(target, start), ("Tailscale data_connects=1 max_per_node_block=1", False))
-            path.write_text(header + "4" + client)
-            self.assertIn("unknown", meter.stream_report(target, start)[0])
-            read.assert_not_called()
+                stream.write(header.replace("15:10:02", "15:10:44") + "3" + client)
+                stream.write(AFTER + "\n")
+            self.assertEqual(meter.stream_report(target, final), ("Tailscale data_connects=1 max_per_node_block=1", False))
+            path.write_text(header.replace("15:10:02", "15:10:44") + "4" + client)
+            self.assertIn("unknown", meter.stream_report(target, final)[0])
+            self.assertTrue(all(c.args[-3:] == ("server", "status", "--json") for c in read.call_args_list))
+
+    def test_boundary_wait_is_outside_measurement_and_rejects_changed_server(self):
+        target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", listed=listing(2))
+        final = replace(target, listed=listing(44))
+        with patch.object(meter.time, "time", return_value=final.listed[1]+0.25), \
+                patch.object(meter.time, "sleep") as wait, patch.object(meter, "server_log") as logs, \
+                patch.object(meter, "read", return_value='{"instance_id":"other"}') as read:
+            self.assertEqual(meter.stream_report(target, final),
+                             ("Tailscale data_connects=unknown (server log unavailable)", False))
+            wait.assert_called_once_with(0.75)
+            read.assert_called_once_with(*meter.REX, "-S", target.endpoint, "server", "status", "--json")
+            logs.assert_not_called()
 
     def test_unreadable_log_falls_back_only_to_the_local_server(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(meter, "read", return_value="local\n") as read:
@@ -101,17 +147,19 @@ class Traffic(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
 
     def test_observe_retains_resized_flight_as_anonymous_diagnostic_only(self):
-        target = meter.Helper("server", 42, "now", frozenset({"private-client"}))
-        base = "2026/12/21 03:30:20 INFO  control request complete rpc_status=200 request_id="
+        target = meter.Helper("server", 42, "now", frozenset({"private-client"}), listed=listing(2))
+        base = "2026/12/21 15:10:02 INFO  control request complete rpc_status=200 request_id="
         a, b = [base + str(i) + " listener=unix netapi_method=client.list" for i in (1, 2)]
+        b = b.replace("15:10:02", "15:10:44")
         event = base + "3 listener=tailscale node=private-phone block_id=private-block netapi_method=data.connect"
         output = io.StringIO()
         argv = ["meter", "--observe", "--after", "2", "scene=field", "seconds=10"]
         with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", argv), \
                 patch.object(sys, "stdout", output), patch.object(output, "isatty", return_value=True), \
                 patch.object(sys, "stdin") as stdin, patch.object(sys, "stderr") as stderr, \
-                patch.object(meter, "samples") as samples, patch.object(meter, "helper", return_value=target), \
-                patch.object(meter, "server_log", side_effect=[[a], [a, event, b]]), \
+                patch.object(meter, "samples") as samples, \
+                patch.object(meter, "helper", side_effect=[target, replace(target, listed=listing(44))]), \
+                patch.object(meter, "server_log", return_value=[BEFORE, a, event, b, AFTER]) as logs, \
                 patch.object(meter.time, "monotonic", return_value=2.8), patch.object(meter.subprocess, "run") as run:
             stdin.isatty.return_value = True
             samples.return_value.__enter__.return_value.side_effect = [
@@ -119,6 +167,7 @@ class Traffic(unittest.TestCase):
             run.return_value.returncode = 0
             run.return_value.stderr = b"batches=9 limit_reached=1 resizes=2\n"
             meter.main()
+            logs.assert_called_once()
             run.assert_called_once_with(meter.flight(argv[4:]), stderr=subprocess.PIPE)
             stderr.buffer.write.assert_called_once_with(run.return_value.stderr)
         text = output.getvalue()
@@ -170,8 +219,11 @@ class Traffic(unittest.TestCase):
                    principal=dict(transport="tailscale"), client_id="one")
         clients = [app, dict(app, client_id="two", principal=dict(transport="unix")),
                    dict(app, client_id="three", connection_state="disconnected"), {}]
-        with patch.object(meter, "read", side_effect=[status, "67", "15 now", json.dumps(dict(clients=clients))]):
-            self.assertEqual(meter.helper(), meter.Helper("first", 67, "15 now", frozenset({"one"})))
+        with patch.object(meter, "read", side_effect=[status, "67", "15 now", json.dumps(dict(clients=clients))]), \
+                patch.object(meter.time, "time", side_effect=[100.99, 101.01]):
+            observed = meter.helper()
+            self.assertEqual(observed.listed, (100, 101))
+            self.assertEqual(observed, meter.Helper("first", 67, "15 now", frozenset({"one"})))
         for replies in ([status, "67", "16 now"], [status, "67\n68"], [status.replace("unix", "tailscale")]):
             with patch.object(meter, "read", side_effect=replies), self.assertRaises(ValueError):
                 meter.helper()

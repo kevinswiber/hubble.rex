@@ -34,6 +34,7 @@ class Helper:
     apps: frozenset
     endpoint: str = ""
     log_path: str = field(default="", compare=False)
+    listed: tuple = field(default=(), compare=False)
 
 
 def helper():
@@ -48,11 +49,17 @@ def helper():
     started = read("/bin/ps", "-p", str(pid), "-o", "ppid=,lstart=").strip()
     if not started or started.split()[0] != parent:
         raise ValueError("could not confirm the Tailscale helper's parent")
-    clients = json.loads(read(*REX, "client", "ls", "--json"))
+    # The server logs local wall time to whole seconds. Save the bounds
+    # of this one call, independent of the monotonic network samples.
+    before = int(time.time())
+    raw = read(*REX, "client", "ls", "--json")
+    listed = before, int(time.time())
+    clients = json.loads(raw)
     apps = frozenset(c["client_id"] for c in clients.get("clients") or []
                      if c.get("connection_state") == "connected" and (c.get("info") or {}).get("kind") == "app"
                      and (c.get("principal") or {}).get("transport") == "tailscale")
-    return Helper(status["instance_id"], pid, started, apps, status.get("endpoint") or "", status.get("log_path") or "")
+    return Helper(status["instance_id"], pid, started, apps,
+                  status.get("endpoint") or "", status.get("log_path") or "", listed)
 
 
 def log_tail(log, limit):
@@ -93,23 +100,36 @@ def request(line, method):
     return fields
 
 
-def marker(lines):
-    # helper() ends with a local client.list. Bracket by full records so an
-    # event in the same second as launch or dismissal is still unambiguous.
-    for index in reversed(range(len(lines))):
-        event = request(lines[index], "client.list")
+def marker(lines, listed):
+    # The first client.list may only appear after the flight starts. Find
+    # both markers in the final log. Other local calls can share a second.
+    if not listed or not 0 <= listed[1] - listed[0] <= 5:
+        raise ValueError("invalid client.list clock window")
+    stamps = {time.strftime("%Y/%m/%d %H:%M:%S", time.localtime(t))
+              for t in range(listed[0], listed[1] + 1)}
+    matches = []
+    for index, line in enumerate(lines):
+        if line[:19] not in stamps:
+            continue
+        event = request(line, "client.list")
         if event.get("listener") == "unix" and event["rpc_status"] == "200":
-            return index
-    raise ValueError("no local client.list marker in the Rex server log")
+            matches.append(index)
+    if len(matches) != 1:
+        raise ValueError("missing or ambiguous client.list marker")
+    return matches[0]
 
 
-def stream_counts(start, lines):
-    end = marker(lines)
-    if lines.count(start) != 1:
-        raise ValueError("cannot bracket the flight in the Rex log, possibly rotated or truncated")
-    begin = lines.index(start)
-    if begin >= end:
-        raise ValueError("missing final marker in Rex server log")
+def stream_counts(lines, start, finish):
+    begin, end = marker(lines, start), marker(lines, finish)
+    if begin >= end or start[1] >= finish[0]:
+        raise ValueError("overlapping or reversed client.list markers")
+    # If the tail starts or ends partway through a boundary second, a
+    # concurrent client.list could stand in for a lost or delayed record.
+    first = time.strptime(lines[0][:19], "%Y/%m/%d %H:%M:%S")
+    last = time.strptime(lines[-1][:19], "%Y/%m/%d %H:%M:%S")
+    if first[:6] >= time.localtime(start[0])[:6] or last[:6] <= time.localtime(finish[1])[:6]:
+        raise ValueError("incomplete boundary seconds in the Rex server log")
+    # Read in log order, including requests in either boundary second.
     pairs = Counter()
     for line in lines[begin + 1:end]:
         event = request(line, "data.connect")
@@ -121,26 +141,26 @@ def stream_counts(start, lines):
     return sum(pairs.values()), max(pairs.values(), default=0)
 
 
-def stream_start(target):
+def stream_report(initial, final):
     try:
-        lines = server_log(target, 64)
-        return lines[marker(lines)]
+        # Give even an idle server a record beyond the last client.list.
+        # This read-only check happens after nettop has stopped.
+        if final.listed and final.endpoint.startswith("unix://"):
+            delay = final.listed[1] + 1 - time.time()
+            if 0 < delay <= 1:
+                time.sleep(delay)
+            status = json.loads(read(*REX, "-S", final.endpoint, "server", "status", "--json"))
+            if not isinstance(status, dict) or status.get("instance_id") != final.server:
+                raise ValueError("server changed before the log read")
+        lines = server_log(final, 4096)
     except (OSError, subprocess.SubprocessError, ValueError):
-        # The helper counters are independent of the detached server log.
-        return None
-
-
-def stream_report(target, start):
-    if start is None:
-        reason = "start record unavailable"
+        reason = "server log unavailable"
     else:
         try:
-            total, most = stream_counts(start, server_log(target, 4096))
+            total, most = stream_counts(lines, initial.listed, final.listed)
             return f"Tailscale data_connects={total} max_per_node_block={most}", total == 0
-        except (OSError, subprocess.SubprocessError):
-            reason = "end log unavailable"
         except ValueError:
-            reason = "incomplete or unrecognized log window"
+            reason = "incomplete or ambiguous log window"
     return f"Tailscale data_connects=unknown ({reason})", False
 
 
@@ -297,8 +317,6 @@ def main():
         parser.error("run inside a terminal or use --check")
     cmd = flight(args.settings)
     target = helper()
-    if args.observe:
-        start_record = stream_start(target)
     print(f"Whole Rex Tailscale helper on this Mac. Direct Tailscale apps connected = {len(target.apps)}", flush=True)
     if not target.apps:
         print("No direct Tailscale viewer reported. Traffic could be unrelated to this pane.", flush=True)
@@ -326,10 +344,11 @@ def main():
             finally:
                 sys.stderr.buffer.write(result.stderr)
                 sys.stderr.buffer.flush()
-    if helper() != target:
+    final = helper()
+    if final != target:
         raise ValueError("server, helper or connected Tailscale apps changed during the check")
     if args.observe:
-        message, quiet = stream_report(target, start_record)
+        message, quiet = stream_report(target, final)
         print(message)
         if not quiet or (not args.check and resizes):
             print("Observation only. Could not confirm a stable stream and pane size.")
