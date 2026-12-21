@@ -27,7 +27,7 @@ $flight scene=stars mode=filtered speed=0.25
 $flight --help
 ```
 
-Defaults are `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0`. The seed varies the scene. All modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
+Defaults are `mode=dense format=zlib scene=flight scale=0.5 speed=1 fps=60 seed=3 mbps=0 trust=0 adaptive=0`. The seed varies the scene. All modes use the first heading of Hubble's seed 3 camera throughout. `scale` sets the sampling resolution. `fps` caps ticks and `mbps` paces uploads, with zero disabling pacing. The clock uses elapsed time and skips missed deadlines.
 
 ### Fly through a group of galaxies
 
@@ -57,7 +57,7 @@ opts.savers["hubble-flight"] = {
 }
 ```
 
-Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. [Automatic load and battery adjustments](rendering.md#can-a-saver-adjust-while-it-runs) remain proposals.
+Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. [Battery adjustments](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal.
 
 Use `"scene=pass"` in the command array for the fly-through. On an isolated server, `screensaver.rex` at `333dc45` opened the shared version with `Pane.show`. We verified the foreground process path and that sending `q` removed just the saver and left its parent pane running. This exercised a direct command launch without the idle watcher or a graphical app.
 
@@ -76,6 +76,16 @@ rust/target/release/hubble-hd mode=filtered format=shm fps=60 scale=0.375 --stat
 Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
 After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. `paint_waits` counts waits and `paint_arrivals` counts images received during them. `shared_bytes` counts raw pixels separately from image commands in `upload_bytes`.
+
+### Adapt to a slow machine or reader
+
+Add `adaptive=1` to any Filtered flight. The saver can halve the update rate under sustained pressure and return to the requested rate after recovery. At 60 Hz that means 30 Hz while struggling. The camera keeps its speed, sampling resolution and fractional motion. Keyboard, mouse, resize and shared object checks keep the original clock.
+
+```fish
+rust/target/release/hubble-hd mode=filtered scene=pass format=png scale=0.375 fps=60 adaptive=1 --stats
+```
+
+Watch `rate_changes` for the number of transitions and `skipped_ticks` for the updates deliberately omitted by this policy. An odd number of transitions means Hubble finished at half rate. Keep `adaptive=0` for fixed-rate comparisons. A slow connection may still need an explicit `mbps` upload budget. The saver has no feedback about the client's display, battery or link speed. See the [thresholds and recovery test](rendering-decisions.md#when-should-the-rate-change).
 
 ## Which motion changes?
 

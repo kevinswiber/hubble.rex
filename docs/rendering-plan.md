@@ -38,10 +38,16 @@ Bring multiple galaxies, a fly-through, dust and gas into an opt-in Rust scene i
 
 **Decision.** Verify that the optimization holds on a busy scene, the flight still feels continuous and the binary runs through the existing screensaver command without LuaJIT or FFI.
 
-## 5. Adapt to sustained pressure
+## 5. Adapt to sustained pressure · opt-in prototype tested
+
+[`adaptive=1`](rust-flight.md#adapt-to-a-slow-machine-or-reader) can halve the Filtered update rate under load. It [slowed and recovered](rendering-decisions.md#when-should-the-rate-change) under simulated backpressure. Replaying all twelve recorded Filtered traces produced zero switches. Sampling, rendering mode and camera speed stay fixed. Host power policy remains a separate proposal.
 
 Keep explicit settings and offer adaptation as an option. Measure consecutive missed deadlines, encoding work and blocked writes separately. Try modest changes in sampling or update frequency while preserving fractional motion and elapsed camera time. Keep a byte budget for slow connections. Evaluate Dense only when retaining images is worth the visible change.
 
 Recover more slowly than we reduce quality. Test overload, recovery, resize and dismissal on a controlled clock. Treat battery or energy-saver policy as an independent cap and measure actual energy use before claiming savings. Leave room for a [Rex block](rendering.md#keeping-the-renderer-portable) to supply settings later.
 
 **Decision.** Check transitions for visible jumps, repeated switching and stale frames. Choose a general default only after testing the representative flight with a graphical client.
+
+## Next comparison
+
+Use the fly-through with the same seed, size and scale in a visible local client. Start the observer before warm-up, give each variant the same warm-up and compare PNG then shared RGB, followed by the reverse order. Include the slow approach and the overlap at seconds 15–18.79. Keep adaptation off for this comparison. Check observed motion, large gaps, per-process CPU, wake and resize before considering a new default. Then test an adaptive transition separately. A remote viewer needs its own measurements of link traffic and displayed motion.

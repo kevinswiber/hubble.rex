@@ -6,7 +6,7 @@ use crate::{
     trace::{Stats, Trace, thread_cpu},
 };
 use kitty_graphics::{Image, shared::Lease};
-use saver_terminal::{Clock, Screen};
+use saver_terminal::{Cadence, Clock, Screen};
 use std::{
     io::{self, Write},
     sync::mpsc::{self, RecvTimeoutError, TryRecvError},
@@ -267,6 +267,8 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
     let mut display = Display::default();
     let mut spare = Vec::new();
     let mut clock = Clock::new(config.fps)?;
+    let mut cadence = config.adaptive.then(|| Cadence::new(clock.period()));
+    let mut viewport = clock.current().1.pixels;
     let mut busy = false;
     let mut pending: Option<Upload> = None;
     let mut waiting: Option<(Lease, Duration)> = None;
@@ -287,6 +289,12 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
         let now = elapsed.as_secs_f64();
         let tick = 1. / f64::from(config.fps);
         stats.ticks += 1;
+        if viewport != screen.pixels {
+            viewport = screen.pixels;
+            if let Some(rate) = &mut cadence {
+                rate.reset_samples();
+            }
+        }
         // At most one published object. Poll once per tick so wake and resize
         // remain live even if the reader stops taking shared images.
         if let Some((lease, deadline)) = &mut waiting {
@@ -294,6 +302,9 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
                 Ok(true) => waiting = None,
                 Ok(false) if elapsed < *deadline => {
                     missed_releases += 1;
+                    if let Some(rate) = &mut cadence {
+                        stats.rate_changes += u64::from(rate.observe(elapsed, None));
+                    }
                     if config.trace {
                         trace.record(elapsed, screen, stats);
                     }
@@ -310,6 +321,17 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
                 }
             }
         }
+        // Keep input and shared memory cleanup on the fast clock. The camera
+        // still uses elapsed time even on the first frame after a rate change.
+        if let Some(rate) = &mut cadence
+            && !rate.due(elapsed)
+        {
+            stats.skipped_ticks += 1;
+            if config.trace {
+                trace.record(elapsed, screen, stats);
+            }
+            continue;
+        }
         if busy {
             let grace = if config.format == Format::Shm && stats.batches > 0 {
                 clock.until_next_tick().min(Duration::from_millis(5))
@@ -319,6 +341,11 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
             if let Some(result) = take_frame(&ready, grace, &mut stats)? {
                 busy = false;
                 pending = Some(result?);
+            } else if let Some(rate) = &mut cadence
+                && stats.batches > 0
+                && now >= display.next_upload
+            {
+                stats.rate_changes += u64::from(rate.observe(elapsed, None));
             }
         }
         if let Some(stale) = pending.take_if(|v| {
@@ -389,7 +416,16 @@ pub fn run(config: Config, out: &mut impl Write, trace: &mut Trace) -> io::Resul
                     now + 8. * (stats.bytes - before) as f64 / (config.mbps * 1e6);
             }
             match delivery {
-                Delivery::Show(item) => upload = Some(item),
+                Delivery::Show(item) => {
+                    if let Some(rate) = &mut cadence
+                        && stats.batches > 0
+                    {
+                        let worker = item.paint + item.encode;
+                        let changed = rate.observe(clock.current().0, Some(worker.max(cost)));
+                        stats.rate_changes += u64::from(changed);
+                    }
+                    upload = Some(item);
+                }
                 Delivery::More(item) => pending = Some(item),
                 Delivery::Wake => {
                     if config.trace {

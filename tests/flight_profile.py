@@ -55,6 +55,9 @@ def summarize(rows, start=0, end=math.inf):
     if "paint_waits" in first:
         result["paint_waits"] = delta("paint_waits")
         result["paint_arrivals"] = delta("paint_arrivals")
+    if "rate_changes" in first:
+        result["rate_changes"] = delta("rate_changes")
+        result["skipped_ticks"] = delta("skipped_ticks")
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):

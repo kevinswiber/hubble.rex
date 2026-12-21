@@ -124,7 +124,7 @@ The [Rex 1.1 preview](https://www.superlogical.com/rex/changelog?platform=server
 
 ## Can a saver adjust while it runs?
 
-Hubble skips missed ticks today. It reads `fps`, `scale`, `detail` and `mbps` at launch. Automatic quality and power changes are proposals.
+The Lua saver skips missed ticks and reads `fps`, `scale`, `detail` and `mbps` at launch. The Rust flight can also [halve the Filtered update rate under load](rust-flight.md#adapt-to-a-slow-machine-or-reader). Its optional controller measures the local producer. Automatic changes to resolution and power policy remain proposals.
 
 | Signal on the rendering host | First adjustment to try |
 | --- | --- |

@@ -5,7 +5,7 @@
 | Package | What another saver can reuse |
 | --- | --- |
 | [`rex-saver`](src/lib.rs) | The encoder writes zlib or PNG uploads, edits, placements and deletes to any `std::io::Write`. It also has an optional bridge for [LuaJIT Hubble](../README.md). |
-| [`saver-terminal`](terminal/src/lib.rs) | The terminal session, graphics checks, elapsed clock, resize and wake handling. The saver supplies its own scene and decides when to send images. |
+| [`saver-terminal`](terminal/src/lib.rs) | The terminal session, graphics checks, elapsed clock, resize, wake handling and an optional [two-rate controller](terminal/src/cadence.rs). The saver supplies its own scene and decides when to send images. |
 
 ## Try Dusk
 
@@ -40,6 +40,8 @@ saver-terminal = { path = "../hubble.rex/rust/terminal" }
 ```
 
 See [Dusk's `main`](terminal/examples/dusk.rs) for a complete loop. Pass `false` to `saver_terminal::run` to check for graphics on Unix. Passing `true` assumes a compatible terminal. `Clock::tick` yields the elapsed time and current dimensions, skips missed deadlines and returns `None` on dismissal. Use the encoder on its own when another program already manages the terminal.
+
+For a saver that repaints the whole image, `Cadence::new(clock.period())` can [adapt to sustained pressure](../docs/rendering-decisions.md#when-should-the-rate-change). Call `due` on each tick to decide whether to update the frame. Use `observe` to report actual work or a missed deadline and `reset_samples` on resize. Keep servicing input and cleanup while omitting a frame. This controller uses elapsed durations and needs no Rex APIs.
 
 ```rust
 use kitty_graphics::Encoder;

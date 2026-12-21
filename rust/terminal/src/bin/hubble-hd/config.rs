@@ -1,6 +1,6 @@
 pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace]
 
-One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
+Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   mode=dense|retained|filtered|hybrid
     dense (default) or retained  Move a crop over a double or regular sky grid
     filtered                    Sample the whole view at fractional positions
@@ -9,6 +9,7 @@ One Rust flight for a Kitty graphics terminal. Press a key or click to exit.
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
   scene=flight|stars|pass       One spiral, stars only or a fly-through (filtered)
   fps=60                        Target ticks per second (1..60)
+  adaptive=0                    1 permits half-rate updates under load (filtered)
   scale=0.5                     Painting resolution (0.25..1)
   speed=1                       Camera speed (0.05..4)
   seed=3                        Unsigned scene seed
@@ -45,6 +46,7 @@ pub struct Config {
     pub format: Format,
     pub scene: SceneKind,
     pub fps: u32,
+    pub adaptive: bool,
     pub scale: f64,
     pub speed: f64,
     pub seed: u64,
@@ -61,6 +63,7 @@ impl Config {
             format: Format::Zlib,
             scene: SceneKind::Flight,
             fps: 60,
+            adaptive: false,
             scale: 0.5,
             speed: 1.,
             seed: 3,
@@ -99,6 +102,7 @@ impl Config {
                 ("scene", "flight") => c.scene = SceneKind::Flight,
                 ("scene", "pass") => c.scene = SceneKind::Pass,
                 ("trust", "0" | "1") => c.trust = value == "1",
+                ("adaptive", "0" | "1") => c.adaptive = value == "1",
                 ("fps", _) => {
                     c.fps = value
                         .parse()
@@ -116,8 +120,8 @@ impl Config {
                 _ => return Err(invalid()),
             }
         }
-        if c.scene == SceneKind::Pass && c.mode != Mode::Filtered {
-            return Err("scene=pass requires mode=filtered".into());
+        if (c.scene == SceneKind::Pass || c.adaptive) && c.mode != Mode::Filtered {
+            return Err("scene=pass and adaptive=1 each require mode=filtered".into());
         }
         if c.format == Format::Shm
             && (!kitty_graphics::shared::AVAILABLE
@@ -148,7 +152,7 @@ mod tests {
         let c = Config::parse(std::iter::empty()).unwrap();
         assert_eq!((c.mode, c.scale, c.fps, c.seed), (Mode::Dense, 0.5, 60, 3));
         assert_eq!(c.scene, SceneKind::Flight);
-        assert!(!c.trust && !c.stats && !c.trace);
+        assert!(!c.trust && !c.stats && !c.trace && !c.adaptive);
         assert_eq!(c.format, Format::Zlib);
         assert_eq!(c.mbps, 0.);
         let c = Config::parse(["mode=retained", "mbps=0.5", "scene=stars"].into_iter()).unwrap();
@@ -174,6 +178,8 @@ mod tests {
             "format=jpeg",
             "scene=near",
             "scene=pass",
+            "adaptive=1",
+            "adaptive=2",
             "fps=0",
             "fps=61",
             "speed=inf",

@@ -109,7 +109,7 @@ At the same 0.375 scale, capping Filtered at 30 Hz roughly halved traffic but on
 
 - **Local viewing.** Try Filtered, PNG, 60 ticks/s and scale 0.375. Increase to 0.5 when detail matters most. If a steady 30 looks good, half-scale Filtered 30 with PNG keeps the detail and cuts the traffic.
 - **Low CPU or a constrained connection.** Keep Dense available. For a narrow link try a lower placement rate and [paced edits](rust-flight.md#a-slower-reader). Even the smallest unpaced trial here sent over 11 MB/s into the terminal. Actual network traffic depends on what the terminal server forwards.
-- **Future adaptation.** Keep explicit modes selectable. First measure sustained painting, encoding and writing pressure separately. To preserve fractional motion try reducing the sampling resolution before switching modes. A persistent write bottleneck may favor retained layers. Test transitions for visible jumps and wait for sustained recovery before increasing quality. [Battery caps](rendering.md#can-a-saver-adjust-while-it-runs) are a separate proposal. Actual energy savings remain unmeasured.
+- **Adaptation.** The [opt-in controller](#when-should-the-rate-change) keeps the preferred Filtered motion and varies cadence. Lower sampling resolution and retained layers are separate experiments. [Battery caps](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal. Actual energy savings remain unmeasured.
 
 The opt-in binary still defaults to Dense and zlib. A change to the general default needs a comparison in a graphical Rex client, including decode cost and the closest pass. The Lua savers and launcher are unchanged.
 
@@ -177,6 +177,29 @@ We translated the disk one twelfth of a pixel per frame over 25 frames. For each
 ```fish
 cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd compare_minification -- --ignored --nocapture
 ```
+
+## When should the rate change?
+
+The view looked better with Filtered, so the [first controller](../rust/terminal/src/cadence.rs) leaves the mode and scale alone. The display can change from one fresh pose every tick to one every other tick. With a 60 Hz ceiling those targets are 60 and 30 updates per second. The animation clock never slows. A lower rate can still make motion look less smooth. This is why [adaptation](rust-flight.md#adapt-to-a-slow-machine-or-reader) is optional.
+
+After the first placement, compare the longer of worker time (paint plus encode) and image write time to the requested period. Those stages can overlap. A missing paint or a shared memory reader still holding its image also counts as late. Deliberate waits for the byte budget contribute no late samples.
+
+- **Slow down** after two consecutive windows in which at least one quarter of samples were late or took a full period. Each window spans at least half a second and includes at least three observations.
+- **Recover** after eight consecutive windows in which at least 90% of observations took at most three quarters of the original period. Requiring spare time at the higher rate avoids immediately slowing down again.
+- **Resize** clears the evidence and admits the next update. It preserves a reduced rate until the new dimensions prove affordable.
+
+The thresholds are starting values. In a controlled clock test, persistent pressure halved the rate, isolated delays left it alone and recovery took at least four seconds. We also replayed the 12 Filtered traces in the [measurement table](rex-measurements.csv). For each tick after the first image, we took the larger of the two elapsed work deltas or counted a missing batch as late. No replay asked for a rate change. This is a check against false triggers on recorded inputs. The original runs all used fixed settings.
+
+In a local PTY we limited the reader to 24 Mb/s for the first two seconds of an eight-second run. The binary dropped to half rate at 1.23 seconds on its clock, returned to full rate at 6.70 seconds, omitted 165 ticks and sent 273 images. Dismissal took 15 ms. A separate run with a 4 Mb/s producer budget and a fast reader had zero transitions. The reader simulation exercises local write pressure. A terminal server can buffer images while the client falls behind, so the producer alone cannot detect every slow link.
+
+```fish
+set test_pass python3 tests/terminal.py --rust --check-trace --check-motion --pane 128x36x8x16
+set scene mode=filtered format=png scale=0.375 adaptive=1 scene=pass
+$test_pass --seconds 8 --read-mbps 24 --resume-after 2 --expect-rate-changes 2 $scene
+$test_pass --seconds 2.1 --expect-rate-changes 0 $scene mbps=4
+```
+
+Results depend on the machine. Omit `--expect-rate-changes` to inspect transitions on a different host. Keep a separate cap for known link limits or battery policy. Neither automatic power detection nor a change to Dense is part of this experiment.
 
 ## What to record next
 

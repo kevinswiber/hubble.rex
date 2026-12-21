@@ -65,9 +65,11 @@ parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WI
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
 parser.add_argument("--check-trace", action="store_true", help="verify a short Rust CPU trace against the actual transfers")
+parser.add_argument("--expect-rate-changes", type=int, help="check the number of adaptive rate transitions in a trace")
 parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
                     help="also report rates between these seconds with --timing-only (repeatable)")
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
+parser.add_argument("--resume-after", type=float, help="remove the reader limit after this many seconds")
 parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame, keeping cell size and aspect")
 parser.add_argument("--resize-in-flight", action="store_true", help="resize during the first Rust upload")
 parser.add_argument("--check-motion", action="store_true", help="require a moving crop and a replacement near image")
@@ -79,6 +81,8 @@ fps = min(60, max(1, int(float(settings.get("fps", 60)))))
 mbps = float(settings.get("mbps", 0))
 if options.read_mbps is not None and not 1 <= options.read_mbps:
     parser.error("--read-mbps must be at least 1")
+if options.resume_after is not None and (not options.read_mbps or not 0 < options.resume_after < options.seconds):
+    parser.error("--resume-after requires --read-mbps and a time inside the run")
 trusted = float(settings.get("trust", 0)) > 0
 png = options.rust and settings.get("format") == "png"
 shared = options.rust and settings.get("format") == "shm" and not options.no_graphics
@@ -96,6 +100,9 @@ if options.no_png and (not png or trusted or options.no_graphics or options.timi
 if options.check_trace and (not options.rust or options.no_graphics or options.no_png or options.timing_only
                             or options.stats or options.seconds * fps >= 3600):
     parser.error("--check-trace requires a short --rust payload check without --stats")
+if options.expect_rate_changes is not None and (not options.check_trace or settings.get("adaptive") != "1"
+                                                or options.expect_rate_changes < 0):
+    parser.error("--expect-rate-changes requires --check-trace, adaptive=1 and a nonnegative count")
 if options.window and (not options.timing_only or any(not 0 <= a < b <= options.seconds for a, b in options.window)):
     parser.error("--window needs --timing-only and 0 <= START < END <= --seconds")
 COLUMNS, ROWS, CELL_WIDTH, CELL_HEIGHT = (int(number) for number in options.pane.split("x"))
@@ -137,6 +144,8 @@ probe_start = 0
 received = 0
 measuring = started + 0.2  # Discount the child's sleep.
 while time.monotonic() - started < options.seconds + 6:
+    if options.resume_after is not None and time.monotonic() - measuring >= options.resume_after:
+        options.read_mbps = None
     if select.select([terminal], [], [], 0.02)[0]:
         if options.read_mbps and (answered or trusted):
             time.sleep(max(0, next_read - time.monotonic()))
@@ -402,6 +411,18 @@ elif not options.timing_only:
                     problems.append(f"trace {key}={counts[key]}, measured {expected_count}")
             if any(result[s + "_cpu_pct"] <= 0 for s in ("process", "paint", "encode", "write")):
                 problems.append("missing CPU samples")
+            if settings.get("adaptive") == "1":
+                transitions = [b["elapsed_us"] / 1e6 for a, b in zip(rows, rows[1:])
+                               if a["rate_changes"] != b["rate_changes"]]
+                print(f"adaptive changes at {transitions} s, skipped {counts['skipped_ticks']} ticks")
+                if options.expect_rate_changes is not None and len(transitions) != options.expect_rate_changes:
+                    problems.append(f"expected {options.expect_rate_changes} adaptive changes")
+                if options.resume_after and len(transitions) == 2:
+                    if not (transitions[0] < options.resume_after < transitions[1]
+                            and transitions[1] - transitions[0] >= 4 and counts['skipped_ticks'] > 0):
+                        problems.append("expected sustained pressure, half-rate frames and a slow recovery")
+            elif counts["rate_changes"] or counts["skipped_ticks"]:
+                problems.append("changed rate without adaptive=1")
             print(f"checked {len(rows)} trace ticks against the terminal stream")
         if options.stats:
             totals = re.search(rb" uploads=(\d+) upload_bytes=(\d+) edits=(\d+) ", output[-512:])

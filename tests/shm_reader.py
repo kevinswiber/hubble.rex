@@ -11,6 +11,8 @@ import zlib
 
 class Reader:
     def __init__(self, behavior):
+        if not __debug__:
+            raise RuntimeError("shared memory checks require Python assertions")
         self.behavior = behavior
         self.offset = 0
         self.query = None

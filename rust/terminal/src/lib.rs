@@ -1,5 +1,7 @@
 //! A terminal and a clock for command screensavers. The application owns the
 //! scene and all image IDs. Only the foreground thread writes to the terminal.
+mod cadence;
+pub use cadence::Cadence;
 use crossterm::{
     cursor::{Hide, Show},
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, MouseEventKind},
@@ -255,6 +257,11 @@ impl Clock {
     /// Time remaining before the next scheduled tick, zero if already late.
     pub fn until_next_tick(&self) -> Duration {
         self.next.saturating_duration_since(Instant::now())
+    }
+
+    /// Configured interval for scheduling work on this clock.
+    pub fn period(&self) -> Duration {
+        self.period
     }
 
     /// Elapsed wall time and the current dimensions, or None on a key or click.
