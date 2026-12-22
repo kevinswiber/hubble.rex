@@ -45,7 +45,24 @@ The harness checked the foreground window and connected clients 2.5 seconds into
 - Outside the six-step bands the counts were 2, 2, 5 and 0. Keep the full results above. We can't attribute these gaps to a particular call or infer a physical display stall.
 - Drop the nine entire CPU seconds containing checks (2, 7, …, 42). Weight each run's remaining readings by `span_us`, then average the two runs per method. Totals were 107.16% and 115.35%, a **7.6% increase**. Those seconds include part of the approach. Use this only to test sensitivity.
 
-For a future timing test, record check times and vary their phase across runs. Keep the input, focus and ownership safeguards. The [earlier marked comparison](rex-transfers.md#did-the-pictures-arrive) checked the window and client list at the boundaries and had no gaps above 30 ms. It used shorter runs, so it can't establish a cause here.
+### Were the missing readings specific to these checks?
+
+**The long intervals cluster much more tightly than the six-step band suggests.** Of the 35 in these bands, 23 started on position 147 modulo 300, 11 on 148 and one on 145. They covered 34 of 36 scheduled checks. Hubble sent 34 consecutive pairs and one pair with an intervening send the reader missed. The largest individual sender gap across all 35 was 18.298 ms.
+
+The reader recorded the earlier marker just once in 30 cases and twice in five. The longest repeat span was 9.531 ms. In **34 of 35** intervals the reader produced no sample for over 33⅓ ms. We measured this by [checking all sample timestamps](pose-tracking.md#how-long-did-one-pose-repeat), including unreadable ones. The same 34 can be checked here by subtracting the earlier `last_us` from the next readable `first_us`. None had an unreadable marker, and the repeated readings were close together.
+
+| 60 Hz series | Flights | Long intervals inside bands | Long intervals outside bands |
+| --- | ---: | ---: | ---: |
+| [Detail](rex-detail-poses.csv) | 4 | 0 / 468 | 1 / 10,327 |
+| [Scale](rex-scale-poses.csv) | 4 | 0 / 468 | 5 / 10,328 |
+| [Transfer](rex-transfers-poses.csv) | 5 | 0 / 390 | 0 / 8,304 |
+| [Level 1 and stored](rex-stored-poses.csv) | 4 | 35 / 465 | 9 / 10,325 |
+
+Within each run keep rows with `reads > 0`. For consecutive retained rows, count differences in `first_us` greater than two periods (multiply microseconds by 60 and compare with 2,000,000). Classify by the earlier pose. The inside band covers remainders 144 through 156 inclusive after division by 300. Denominators count **all** retained intervals in each region.
+
+The earlier series monitored input but didn't run the same periodic window and client queries during measurement. Those runs also differed in settings and timing. This is a retrospective check for a measurement artifact. We still need to vary the timing of the queries while keeping the flight fixed to distinguish that effect from a viewer pause.
+
+Record actual start and end times for each check in the next trial. Offset the checks across runs, keep the safeguards active and report the full results alongside the intervals near each check.
 
 ## Repeat the comparison
 

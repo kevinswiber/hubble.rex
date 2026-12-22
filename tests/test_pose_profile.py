@@ -49,9 +49,11 @@ class PoseProfile(unittest.TestCase):
                              "0,0,0,1000,2,0\n1,30000,,,0,0\n2,61000,59000,59000,1,0\n")
             summary = subprocess.check_output([*cmd[:-1], "--summary"], text=True)
             self.assertIn("span_delta_ms=-2.000 ", summary)
+            self.assertIn("sample_gap_max_ms=58.000 ", summary)
             self.assertIn("max_span_delta_ms=0.000 delta_poses=-", summary)
             report = subprocess.check_output(cmd[:-1], text=True).splitlines()
             step = dict(zip(report[1].split(), report[2].split()))
+            self.assertEqual(step["sample_gap_ms"], "58.000")
             self.assertEqual((step["sample_ms"], step["repeat_ms"], step["result"]),
                              ("59.000", "1.000", "unsampled"))
             with observer.open("a") as f:
@@ -68,7 +70,18 @@ class PoseProfile(unittest.TestCase):
         self.assertEqual(spans(steps),
                          "sender_span_ms=48.000 sample_span_ms=2010.000 span_delta_ms=1962.000 "
                          "sample_max_ms=1010.000 sample_gt_1s=1 "
-                         "repeat_max_ms=900.000 repeat_gt_1s=0 unreadable=1 unseen=1")
+                         "repeat_max_ms=900.000 repeat_gt_1s=0 unreadable=1 unseen=1 "
+                         "sample_gap_max_ms=1009.000")
+
+    def test_sample_gap_counts_repeats_and_unreadable_samples_only_between_matches(self):
+        _, steps = compare(trace(0, 1, 2, 3), [
+            (0, None), (100000, 0), (160000, 1),
+            (180000, 1), (200000, None), (220000, 2),
+            (270000, 2), (275000, 2), (280000, 3), (500000, 3), (900000, None)])
+        self.assertEqual([s["sample_ms"] for s in steps], [60, 60, 60])
+        self.assertEqual([s["sample_gap_ms"] for s in steps], [60, 20, 50])
+        self.assertEqual([s["repeat_ms"] for s in steps], [0, 20, 55])
+        self.assertIn("sample_gap_max_ms=60.000", spans(steps))
 
     def test_equally_long_intervals_can_have_different_repeat_spans(self):
         _, steps = compare(trace(0, 1, 2, 3, 4), [

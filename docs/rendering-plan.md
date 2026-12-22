@@ -220,6 +220,10 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **Keep the row cache.** [Eight galaxy textures](rendering-decisions.md#can-we-prepare-galaxies-more-cheaply) cost 14.9% less CPU with about 0.84 MiB more peak resident memory in the fixed camera test. Checksums matched at all 180 samples and 1,676 common positions in the test terminal. Drawing each frame still costs about the same. The foreground comparison above predates this change.
 
+## 36. Separate missing samples from repeated images · offline check complete
+
+The [timing report](pose-tracking.md#how-long-did-one-pose-repeat) now tracks gaps in the reader's own samples. [In 34 of 35 long intervals near the checks](rex-stored.md#were-the-missing-readings-specific-to-these-checks), no sample arrived for over two periods. In the same bands across 13 earlier flights we found zero long intervals. These tests used different settings. Verify the effect by changing only the check schedule.
+
 ## Next comparison
 
 **Separate timing artifacts from playback.** [Most gaps over two periods](rex-stored.md#did-the-measurement-affect-the-gaps) in the last series began near a periodic window and client check. Record the actual check times and offset their schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.

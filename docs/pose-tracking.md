@@ -14,7 +14,7 @@ At 60 Hz the next image is due in about 16.7 ms. Suppose the window holds pose 8
 
 The mark is **diagnostic only**. It changes pixels and compression. Leave it off for visual comparisons, motion checks, bandwidth tests and normal flights. It does not enable feedback or change the frame rate.
 
-**Keep a log of periodic checks.** In the [stored block study](rex-stored.md#did-the-measurement-affect-the-gaps), 35 of 44 long gaps clustered near the harness's five-second checks. Keep the safeguards, vary the check phase across trials and look at the full results before attributing a pause to the viewer.
+**Keep a log of periodic checks.** In the [stored block study](rex-stored.md#did-the-measurement-affect-the-gaps), 35 of 44 long intervals clustered near the harness's five-second checks. In 34 of those 35 the reader supplied no samples for over two periods. Compare the time between distinct poses with the largest gap between **any two samples**. Keep the safeguards and vary the check phase across trials.
 
 ## How long did one pose repeat?
 
@@ -25,6 +25,8 @@ The mark is **diagnostic only**. It changes pixels and compression. Leave it off
 | [Mac scale test, run 4](rex-scale-poses.csv) | 2454 → 2455 | 16.700 ms | 39.405 ms | 0 ms |
 | [Mac scale test, run 2](rex-scale-poses.csv) | 2122 → 2123 | 16.686 ms | 27.985 ms | 18.942 ms |
 | [iPhone recording](iphone-poses.csv) | 819 → 821 | 66.656 ms | 3,586.667 ms | 3,570.000 ms |
+
+**Look inside the interval.** The report's `sample_gap_ms` is the largest gap between adjacent timestamps in the original sample stream, including repeated and unreadable markers. For example, a 60 ms transition could be two samples 60 ms apart or four samples 20 ms apart with the first pose repeated. Only the second has readings that show the earlier pose persisted. The compact CSV drops intermediate timestamps, so retain the original samples for this check.
 
 The longest Mac interval in the [scale comparison](rex-profile.md#what-happened-to-the-frame-timing) had no intermediate reading. We can't tell when the image changed during those 39.405 ms. In the second example the reader still saw 2122 after 18.942 ms. The remaining 9.043 ms went by before it read 2123. The phone recording had 215 readings of 819, including the first.
 
@@ -208,6 +210,7 @@ Use files from the **same run**. Numbers restart with every flight. Supply the a
 - `sender_span_ms` and `sample_span_ms` cover the same endpoint poses. `span_delta_ms` subtracts the sender span from the observed span. Use `--summary` to see these spans in place of the individual rows. A positive difference means the observer fell behind over that stretch.
 - `max_span_delta_ms` in `--summary` finds a slowdown even if playback later catches up. For each readable row of the [export](#export-the-matched-poses), compute `first_us - sender_us` and subtract the lowest difference seen so far. The largest increase, divided by 1,000, is the extra time the observer took across `delta_poses`. The report gives zero and `-` if there was no increase. Run this calculation separately for each flight.
 - Each row names its two camera numbers. `sender_ms` spans their completed placements. `sample_ms` spans their first readable window observations. `next_ms` measures the following window step. A multi-pose interval can span several ordinary sender writes.
+- `sample_gap_ms` uses the same endpoints as `sample_ms`. It can be large even when both endpoints have the same number of readings as usual. `sample_gap_max_ms` in `--summary` gives the largest such gap in the matched span. Both exclude samples before the first match and after the first reading of the final pose.
 - [`repeat_ms`](#how-long-did-one-pose-repeat) spans the first and last observations of the earlier number. Check `unreadable` for holes between observations. In `--summary`, `repeat_max_ms` gives the longest such span and `repeat_gt_1s` counts spans strictly over a second. Compare with `sample_max_ms` and `sample_gt_1s` to see how much evidence of repetition the reader collected. The two maxima can come from different steps.
 - `max_send_ms` is the longest interval between **new composites** inside that span. `max_tick` identifies its closing tick in the trace, taking the earliest in a tie. For instance, three regular 16 ms sends can span 48 ms at the window. Check `max_send_ms` before concluding that Hubble paused. A resize can place an old image again, so a gap between new images can span several batches in the [sender report](rex-profile.md#split-a-sender-gap).
 - `repeats` counts extra reads of the earlier number. `unreadable` counts intervening unknown samples. `skipped` counts camera slots absent from the sender and `unseen` counts sent poses without a readable sample between the endpoints.
