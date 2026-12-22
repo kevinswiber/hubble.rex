@@ -45,6 +45,8 @@ Both `shm-zlib` runs produced the same byte counts. These are the bytes Hubble p
 
 To check the table, take the last `shared_bytes` and `uploads` readings strictly before each endpoint in the [sender trace](#reproduce-and-read-the-numbers) and subtract the earlier reading. Divide by the interval in seconds for throughput. Average the corresponding [one-second CPU readings](rex-transfers-cpu.csv), weighted by `span_us`. The CPU clock started 5 and 14 ms after launch respectively. Each interval uses its own clock and excludes the endpoint.
 
+**What if Hubble wraps the raw bytes in zlib?** In a [separate check](stored-blocks.md), Rex accepted stored blocks at the same resolution. They cut codec time in isolation at the cost of much larger transfers. The trials on this page all use level 1 for compressed Rust frames.
+
 ## Did the pictures arrive?
 
 | Trial | Camera positions sent / read | Longest sender gap | Longest window gap | Window gaps over 25 ms |

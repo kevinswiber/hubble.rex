@@ -63,6 +63,10 @@ The installed app had no useful function names for the busiest code. We used the
 
 The outer routine is the boundary for `zlib`. Of the 4,012 compressed Rust samples there, 3,927 included the DEFLATE routine and 3,735 ended in the Huffman routine. The 4,012 samples are 36.2% of sampled app CPU, or 13.83% of one core. We counted all work under this decoder. The trace has no per-image label.
 
+## Can we avoid the busiest routine?
+
+A [standalone test with stored blocks](stored-blocks.md) cut decoding from 1.513 ms to 0.033 ms per frame with identical output. This would more than double the bytes handed to Rex. The server acknowledged both test images. A viewer trial is still needed to measure the overall cost.
+
 ## How to repeat the profile
 
 Use the [three field commands](rex-complete.md#repeat-the-comparison), in the order `shm`, original LuaJIT, `shm-zlib`. Keep one visible Mac client on AC power and one 108 × 31 pane at 2916 × 1705. Check the actual pane size after any sidebar change. On 22 December 2026 we used the same Apple M4 Max, 120 Hz display, macOS 27.2.1, Rex Mac app `1.0.2-snapshot.2489`, server `1.1.0-snapshot.3642` and Hubble builds as the six flights.

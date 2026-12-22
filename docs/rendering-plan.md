@@ -204,9 +204,13 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **Both Rust paths pay for decoding.** The [Mac profile](rex-app-profile.md) put zlib at 4.6% of a core with LuaJIT, 13.3% with raw Rust and 13.8% with compressed Rust. All those samples ran on the terminal thread. Main-thread CPU fell with Rust. LuaJIT spent less time decoding overall, but it did much of that work in short bursts near the [recurring window holds](lua-uploads.md).
 
+## 32. Keep the pixels and skip entropy coding · codec and server checked
+
+**A faster decoder comes with a larger handoff.** On the [same nine RGB images](stored-blocks.md), Wuffs took 0.033 ms per frame to decode stored blocks versus 1.513 ms for level 1. An isolated Rex server accepted both stored samples. At 60 Hz the two full flights imply 60.66 MB/s for stored blocks versus 22.73 MB/s for level 1. No app watched that test.
+
 ## Next comparison
 
-**Can we cut the cost of decoding without changing the image?** Compare the current level 1 stream with zlib stored blocks on identical RGB frames. Check decoded pixels, encoder and decoder CPU, and the payload. A stored stream carries nearly every raw byte. Keep this as a local experiment. A win in a decoder alone needs to survive transport and rendering before it can inform a setting.
+**Do the codec savings survive delivery?** With a single local Mac viewer, vary only the zlib level inside compressed shared memory. Check the same pixels, total CPU, peak load, changes in the window and dismissal. [Keep the option experimental](stored-blocks.md#decision-for-the-next-mac-comparison) until the larger payload has passed those checks. There is no level 0 switch in Hubble yet.
 
 With one viewer, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 

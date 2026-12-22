@@ -687,6 +687,10 @@ Use sender timing to detect work that runs late or writes that block. Inferring 
 
 **Count uploads and placements separately.** A run that ends on a key can have an extra upload. We saw 1,820 uploads and 1,819 placed images in an interrupted recording. [Hubble checks for dismissal](../rust/terminal/src/bin/hubble-hd/present.rs) after flushing the upload. Keep the run boundary outside the interval being compared, check the actual pane dimensions before profiling and let the recorder finish saving before evaluating counters.
 
+## Can we skip most of the codec work?
+
+**Measure bytes over a whole flight.** A [stored zlib stream](stored-blocks.md) preserved every pixel on nine reference images and reduced time in a standalone decoder by 98%. The bright scenes made the existing compression look less effective than it usually is. At 60 Hz, the nine samples suggest a 2.13× increase in bytes. The complete runs suggest 2.67×. An isolated Rex server accepted the larger payloads. Keep level 1 pending a viewer comparison.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
