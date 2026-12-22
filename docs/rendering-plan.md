@@ -238,7 +238,7 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 ## 40. Combine adaptive and upload limits · sender check complete
 
-**Keep painting while waiting to send.** With `adaptive=1` and `mbps=8`, [a simulated reader slowdown](rendering-decisions.md#when-the-rate-and-byte-limits-overlap) exposed an extra two-tick delay after the reader recovered. Using the later deadline raised the sender from 7.49 to 12.68 images/s in seconds 3–6. Hubble CPU rose from 8.12% to 14.31% of a core. Both options remain off by default.
+**Keep painting while waiting to send.** With `adaptive=1` and `mbps=8`, [a simulated reader slowdown](rendering-decisions.md#when-the-rate-and-byte-limits-overlap) exposed an extra two-tick delay after the reader recovered. Using the later deadline raised the sender from 7.49 to 12.68 images/s in seconds 3–6. Hubble CPU rose from 8.12% to 14.31% of a core. Both options remain off by default. A [clock test for slow painting](rendering-decisions.md#what-if-painting-takes-longer-than-one-tick) subsequently showed the worker needed both ticks of lead at half rate. The timing table covers the earlier slow-reader comparison.
 
 ## Next comparison
 

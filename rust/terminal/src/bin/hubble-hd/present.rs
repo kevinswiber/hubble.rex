@@ -225,20 +225,20 @@ fn next_composite(
     (target + period).max(wake + charge)
 }
 
-/// Start painting one tick before the tick containing the upload.
-/// A slow write can have passed that point already. In that case
-/// advance the camera to at least the time it finished.
+/// Allow one frame interval for painting. At half rate this is two input
+/// ticks. The next input tick is still the earliest possible upload.
+/// A slow write advances the camera to at least the time it finished.
 fn paced_pose(
     first: Option<Duration>,
-    slot: Duration,
-    period: Duration,
+    next_tick: Duration,
+    lead: Duration,
     now: Duration,
     upload: Duration,
 ) -> Option<Duration> {
-    if upload >= slot + 2 * period && upload > now + period {
+    if upload >= next_tick + lead && upload > now + lead {
         return None;
     }
-    let target = upload.max(slot + period).max(now);
+    let target = upload.max(next_tick).max(now);
     Some(first.map_or(Duration::ZERO, |start| target - start))
 }
 
@@ -710,8 +710,8 @@ pub fn run(
         let when = if paced {
             let Some(pose) = paced_pose(
                 first_pose,
-                slot,
-                period,
+                slot + period,
+                cadence.as_ref().map_or(period, Cadence::interval),
                 clock.current().0,
                 display.deadline(viewport != pixels),
             ) else {
@@ -793,19 +793,22 @@ mod tests {
         let ms = Duration::from_millis;
         let period = ms(40);
         let first = Some(ms(80));
-        assert_eq!(paced_pose(None, ms(0), period, ms(0), ms(0)), Some(ms(0)));
+        assert_eq!(paced_pose(None, ms(40), period, ms(0), ms(0)), Some(ms(0)));
         // 45 ms worth of data, sent 1 ms after the 80 ms tick.
         let target = upload_target(ms(80), period, ms(81), ms(0)).unwrap();
         let due = next_composite(target, period, ms(81), ms(45));
         assert_eq!(due, ms(126));
-        assert_eq!(paced_pose(first, ms(80), period, ms(88), due), Some(ms(46)));
+        assert_eq!(
+            paced_pose(first, ms(120), period, ms(88), due),
+            Some(ms(46))
+        );
         // The next image is much smaller. Retain the shifted frame
         // ceiling, without accumulating 2 ms of wake jitter per update.
         let target = upload_target(ms(120), period, ms(128), due).unwrap();
         let due = next_composite(target, period, ms(128), ms(10));
         assert_eq!(due, ms(166));
         assert_eq!(
-            paced_pose(first, ms(120), period, ms(134), due),
+            paced_pose(first, ms(160), period, ms(134), due),
             Some(ms(86))
         );
     }
@@ -825,13 +828,51 @@ mod tests {
             let due = display.deadline(false);
             assert_eq!(due, ms(expected));
             let slot = ms(expected / 40 * 40);
-            let paint = slot - period;
+            let paint = slot - 2 * period;
             assert_eq!(
-                paced_pose(Some(ms(87)), paint, period, paint, due),
+                paced_pose(
+                    Some(ms(87)),
+                    paint + period,
+                    2 * period,
+                    paint.max(ms(88)),
+                    due
+                ),
                 Some(due - ms(87))
             );
             assert_eq!(upload_target(slot, period, due, due), Some(due));
         }
+    }
+
+    #[test]
+    fn a_slow_painter_can_use_both_ticks_at_half_rate() {
+        let ms = Duration::from_millis;
+        let tick = ms(40);
+        let work = ms(50);
+        let mut rate = Cadence::new(tick);
+        for at in [0, 250, 500, 600, 850, 1100] {
+            rate.observe(ms(at), Some(work));
+        }
+        let start = ms(1120);
+        let now = start + ms(2);
+        let next = start + tick;
+        let due = start + rate.interval();
+        assert_eq!(rate.interval(), 2 * tick);
+        assert!(now + work < due && next + work > due);
+        assert_eq!(
+            paced_pose(Some(start), next, rate.interval(), now, due),
+            Some(ms(80))
+        );
+        // With another tick of byte charges, wait one tick to start the
+        // worker. The target remains the actual upload deadline.
+        let later = due + tick;
+        assert_eq!(
+            paced_pose(Some(start), next, rate.interval(), now, later),
+            None
+        );
+        assert_eq!(
+            paced_pose(Some(start), next + tick, rate.interval(), next, later),
+            Some(ms(120))
+        );
     }
 
     #[test]
@@ -869,7 +910,7 @@ mod tests {
         assert_eq!(first, ms(110));
         let due = next_composite(first, period, ms(111), ms(5));
         assert_eq!(
-            paced_pose(Some(first), ms(80), period, ms(114), due),
+            paced_pose(Some(first), ms(120), period, ms(114), due),
             Some(period)
         );
     }
@@ -881,17 +922,17 @@ mod tests {
         let first = Some(ms(40));
         let due = ms(160);
         // 160 belongs to the next period after [120, 160).
-        assert_eq!(paced_pose(first, ms(80), period, ms(89), due), None);
+        assert_eq!(paced_pose(first, ms(120), period, ms(89), due), None);
         assert_eq!(
-            paced_pose(first, ms(120), period, ms(122), due),
+            paced_pose(first, ms(160), period, ms(122), due),
             Some(ms(120))
         );
         assert_eq!(
-            paced_pose(first, ms(80), period, ms(211), due),
+            paced_pose(first, ms(120), period, ms(211), due),
             Some(ms(171))
         );
         // A resize during an outstanding upload keeps the first pose at zero.
-        assert_eq!(paced_pose(None, ms(120), period, ms(122), due), Some(ms(0)));
+        assert_eq!(paced_pose(None, ms(160), period, ms(122), due), Some(ms(0)));
     }
 
     #[test]

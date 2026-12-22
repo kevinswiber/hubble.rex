@@ -803,9 +803,17 @@ With a looser 20 Mb/s upload budget and an 8 Mb/s reader for the first two secon
 
 These are single runs on one M4 Max on AC. They isolate a scheduling problem when both limits are active. The [iPhone comparisons](#which-scale-should-we-use-on-the-phone) had both limits off. These tests give us no new evidence of phone playback.
 
+### What if painting takes longer than one tick?
+
+The slow-reader flights above used `2d6e6d9`. In the revised runs, the slowest frame sent while half rate was active took 19.24 ms to paint and encode, within one 33⅓ ms tick. This left a different case untested.
+
+Consider a 40 ms tick, a 50 ms paint and a transfer that finishes at 2 ms. At half rate the next image is due at 80 ms. Starting at the 40 ms tick leaves the image ready at 90 ms, so the first chance to send it is 120 ms. Starting after the transfer leaves it ready at 52 ms.
+
+The [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) now allows the worker one **active frame interval** ahead of the target. That gives it two input ticks at half rate. It still queues at most one frame and honors the same upload deadline. The `a_slow_painter_can_use_both_ticks_at_half_rate` test exercises this on a controlled clock, including a longer byte charge. The flight numbers above predate this change. We haven't timed a slower painter on hardware.
+
 ### Repeat the combined limits test
 
-Run from the checkout with a [release build](rust-flight.md#try-it). The control used `0640855`. Use a fresh output directory per build.
+Run from the checkout with a [release build](rust-flight.md#try-it). The control used `0640855` and the revised sender used `2d6e6d9`. Use a fresh output directory per build.
 
 ```fish
 set dir (mktemp -d)
