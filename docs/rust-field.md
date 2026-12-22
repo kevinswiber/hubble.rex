@@ -43,11 +43,31 @@ The Lua module registers `hubble-hd` as an argument list starting with the execu
 
 On macOS and Linux the command can probe for graphics and try local shared memory. Windows requires `settings = { trust = 1 }` in a known compatible terminal, or `trust=1` on the command line. That skips probing and `auto` uses zlib. The Rust field has run on macOS. Windows path handling was exercised with simulated inputs.
 
+### Use a local build with Clutch
+
+For a Mac host, [build Hubble](#run-it) first. Keep the checkout somewhere permanent. Clutch loads the Lua module, and the Rust executable runs separately on that same host.
+
+1. Use the [screensaver.rex spec](../README.md#with-clutchrex) that depends on `kevinswiber/hubble.rex` and calls `hubble.savers(opts.savers)`. Keep your other savers and idle settings. Use `hubble.name()` wherever you want Hubble in the rotation.
+2. Add [`examples/clutch/hubble.lua`](../examples/clutch/hubble.lua) as `plugins/hubble.lua` beside that spec. If you already have a Hubble spec, merge the fields into it. Set `checkout` to the absolute path of the repository you built. The example sets both `dir` and `opts.rust` from that path. This lets you test a branch even when the plugin manager would otherwise load an older module.
+3. Run `rex config check`. Resolve any errors before `rex config reload`. Check **Plugins: Status** for both plugins. In **List Screensavers**, the `hubble-hd` command should begin with your binary followed by `scene=field`. To inspect just that entry from the CLI with `jq`, use the command below.
+
+```fish
+rex do screensaver_status --json | jq '.options.savers["hubble-hd"].command'
+```
+
+**Why the two setup calls?** Clutch can log a plugin error and continue. The first call disables LuaJIT discovery. The second installs the Rust command only after validating the options. If it fails, the [screensaver spec](../README.md#with-clutchrex) picks `hubble`, the character saver, and the error stays visible in Clutch. With the ordinary defaults, a failed setup can leave `hubble-hd` pointing to LuaJIT. This fallback covers configuration errors. A binary that passes validation but fails at launch still needs to be repaired or replaced.
+
+| Symptom | What to check |
+| --- | --- |
+| `rust is not an option` | The Lua module predates the Rust launcher. Check that `dir` points to the checkout you built. |
+| `rust` needs a readable executable | Check the absolute path and rebuild if the binary is missing or empty. |
+| The command starts with `luajit` or the query prints `null` | Inspect **Plugins: Status** before retrying. A successful config check alone doesn't identify the active renderer. |
+
 ### Update or switch back
 
 - **Update.** The launcher runs the file at `rust`. Updating the Lua plugin alone leaves the binary as it was. Keep a copy of the working binary and settings, then [rebuild](#run-it) from the matching checkout. Try `scene=field` by hand. If the checkout is temporary, copy the executable somewhere permanent and use that absolute path in your setup and any extra menu entries.
 - **Restore an earlier Rust build.** Restore its binary and matching settings. Reload your Rex configuration if you changed the path, settings or menu. A running saver picks up the new command the next time it starts.
-- **Return to LuaJIT or the character saver.** Restore the previous setup table before registering the savers. LuaJIT rejects Rust-only keys such as `palette` and `format`. Calling `hubble.setup()` with no options clears the settings and restores automatic LuaJIT discovery. Use `hubble.setup({ luajit = false })` to keep just the character saver. Remove any extra Rust menu entries and reload the configuration.
+- **Return to LuaJIT or the character saver.** Restore the previous setup table before registering the savers. With Clutch, restore your previous Hubble spec, including its `dir`, `config` and `opts` fields. LuaJIT rejects Rust-only keys such as `palette` and `format`. Calling `hubble.setup()` with no options clears the settings and restores automatic LuaJIT discovery. Use `hubble.setup({ luajit = false })` to keep just the character saver. Remove any extra Rust menu entries and reload the configuration.
 
 ## Settings
 
@@ -327,6 +347,24 @@ cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd fi
 ```
 
 ### Check the launcher separately
+
+**Clean installation and rollback on 22 December 2026.** We used fresh local clones of Hubble `135144e` (LuaJIT), Hubble `e99b747` (Rust available) and [screensaver.rex `d73eedd`](https://github.com/kevinswiber/screensaver.rex/tree/d73eedda740996ecf801ae0325d74ab48ae3381f). We built with the [locked release command](#run-it), an empty target directory and the Mac's configured compiler cache. The binary matched the development build byte for byte. The checkout and the separate executable location both had spaces in their paths.
+
+We ran one session on an isolated Apple silicon Mac server, Rex `1.1.0-snapshot.3718`, API 65. We used a private Unix socket, temporary home and state, no restored sessions, no app and no idle watcher. We loaded the plugins directly via `package.path` and reloaded the server configuration at each step.
+
+| Step | Configuration | Verified foreground program |
+| --- | --- | --- |
+| 1 | Old Hubble module with LuaJIT, `detail=0 seed=3` | LuaJIT running the old script |
+| 2 | New module with the same settings | LuaJIT running the new script |
+| 3 | [Three Rust menu choices](#keep-both-choices-in-rex) | The installed binary with the desktop, phone and iPad arguments in turn |
+| 4 | Restore the settings from step 2 | LuaJIT, with both mobile entries gone |
+| 5 | Set `luajit = false` without a Rust path | Rex running the character saver, with only `hubble` registered by this module |
+
+All seven `screensaver_start` calls opened a focused floating pane. Each process stayed on the alternate screen through a resize from 80 × 24 to 103 × 37 cells. A `q` sent to that pane closed it and restored focus to the original pane. We verified the session was empty before removing it. This tests the command and pane lifecycle. The phone and iPad entries ran on the Mac without mobile viewers.
+
+**Clutch configuration check.** Separately, we loaded the [local spec](../examples/clutch/hubble.lua) with [Clutch `234608c`](https://github.com/kevinswiber/clutch.rex/tree/234608cff07da8b7ed27265fbb5961cd09ebcf5c) in `rex config check`. Both plugins used local directories with automatic installation off. A valid build registered Rust. A missing binary, an old module or an invalid setting each left the character saver and a Hubble plugin error. Removing just the initial `luajit = false` setup made the missing-binary case register LuaJIT instead. The config check returned success in both cases, with warnings about missing optional paths. We checked the plugin errors and resolved commands directly. This didn't exercise Clutch's network installation or an idle trigger.
+
+#### Earlier launcher checks
 
 On 22 December 2026 we loaded the [menu example](#keep-both-choices-in-rex) in Lua and LuaJIT with screensaver.rex `d73eedd`, a stub for Rex action registration and the watcher disabled. The plugin resolved all three command lists. The two mobile commands matched the [standalone examples](../README.md#over-a-slower-connection). Resetting the Hubble module restored LuaJIT discovery, and disabling LuaJIT left the character saver. In [a private terminal](../tests/terminal.py) all three Rust commands drew changing frames, resized, dismissed on a key or click and restored the terminal. These were short functional checks without a Rex server or viewer.
 

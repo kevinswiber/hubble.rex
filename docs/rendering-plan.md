@@ -344,13 +344,17 @@ We [checked the suggested fixes](remote-checklist.md) against the live field and
 
 The viewer described the [marked flight](pose-tracking.md#what-reached-the-ipad-recording) as smooth throughout. From pose 12 through 898 the movie took 2.23 ms longer than Hubble over 29.53 s. Three of 873 recorded changes showed a repeat span more than a frame longer than the corresponding sender interval. The largest occurred during ordinary writes and the recording caught up by pose 687. Keep the existing profile. Use this run as a control if a visibly jittery one becomes available.
 
+## 64. Verify a clean Mac installation and rollback · passed
+
+[Seven launches in one private Rex session](rust-field.md#check-the-launcher-separately) covered the older LuaJIT setup, a module upgrade, all three Rust menu choices, a return to LuaJIT and the character saver alone. Each command survived resize and returned focus on dismissal. A separate Clutch check exposed a fallback to LuaJIT after a failed Rust setup. The [optional local spec](rust-field.md#use-a-local-build-with-clutch) preserves the plugin error and selects the character saver in that case. The default launcher behavior is unchanged.
+
 ## Next milestone
 
 **Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.
 
-1. **Ready for opt-in use on the Mac.** The [menu and rollback checks](rust-field.md#check-the-launcher-separately) passed locally. The three commands handled resize and dismissal in a private terminal. The earlier isolated Rex check covered the launcher. The [update guide](rust-field.md#update-or-switch-back) covers returning to LuaJIT or the character saver.
+1. **Ready for opt-in use on the Mac.** The [menu and rollback checks](rust-field.md#check-the-launcher-separately) passed from a clean checkout. The [update guide](rust-field.md#update-or-switch-back) covers returning to LuaJIT or the character saver.
 2. **Pause sender tuning for the brief iPad jitter.** If it recurs, keep the picture fixed and look for a change on the [affected viewer](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same time. Separate connection changes, queue growth and repeated frames. An automatic response needs a signal that tracks the symptom across both smooth and jittery flights.
-3. **Before a wider release**, check installation from a clean checkout and the upgrade path with the plugin. Verify launch, resize, dismissal and return to the original pane on each target host. Windows path tests alone cover only the launcher. Keep existing installations working without a Rust binary.
+3. **Before a wider release**, repeat the clean installation and plugin upgrade on each additional target host. Start with Windows. Check the native build, `trust=1`, input, resize, dismissal and return to the original pane. The simulated Windows paths cover only launcher validation. Keep existing installations working without a Rust binary.
 
 Leave automatic selection, battery policy and custom blocks for later. Each pane shares a stream and Hubble lacks [per-viewer playback feedback](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). A device attaching alone is too little evidence to reduce quality for everyone.
 

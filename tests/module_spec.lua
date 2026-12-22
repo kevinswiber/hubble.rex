@@ -76,6 +76,15 @@ test("does without hubble-hd when told to", function()
   eq(hubble.name(), "hubble")
 end)
 
+local function load_with(path, env)
+  setmetatable(env, { __index = _G })
+  local chunk = assert(loadfile(root .. "/" .. path, "t", env))
+  if setfenv then
+    setfenv(chunk, env)
+  end
+  return chunk()
+end
+
 -- Load a fresh copy for each platform with just one file available. Any lookup of the
 -- LuaJIT script, the PATH or an FFI library fails the test.
 local binary = "/My Tools/hubble-hd"
@@ -91,18 +100,32 @@ local function rust_module(path, windows)
     end
     return unexpected(file)
   end
-  local env = setmetatable({
+  return load_with("lua/hubble/init.lua", {
     package = { config = windows and "\\" or "/" },
     io = { open = open },
     os = { getenv = unexpected },
     require = unexpected,
-  }, { __index = _G })
-  local chunk = assert(loadfile(root .. "/lua/hubble/init.lua", "t", env))
-  if setfenv then
-    setfenv(chunk, env)
-  end
-  return chunk()
+  })
 end
+
+test("the Clutch example keeps the character saver when Rust setup fails", function()
+  local rust = rust_module(binary)
+  local spec = load_with("examples/clutch/hubble.lua", {
+    require = function(name)
+      eq(name, "hubble")
+      return rust
+    end,
+  })
+  eq(spec.opts.rust, spec.dir .. "/rust/target/release/hubble-hd")
+  spec.config(spec, { rust = binary })
+  eq(rust.savers()["hubble-hd"].command[1], binary)
+  raises(function()
+    spec.config(spec, { rust = binary .. ".missing" })
+  end, "`rust` needs the absolute path")
+  eq(rust.name(), "hubble")
+  eq(rust.savers()["hubble-hd"], nil)
+  eq(rust.savers().hubble.path, rust.saver)
+end)
 
 test("Rust starts the field without a LuaJIT or its script", function()
   local rust = rust_module(binary)

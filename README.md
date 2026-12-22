@@ -112,7 +112,7 @@ With LuaJIT, lowering `fps` alone mostly saves small commands that move images. 
 
 ## As a Rex screensaver
 
-Install it on the host running screensaver.rex. For Rust, [set the binary path](docs/rust-field.md#in-rex) before registering the savers.
+Install it on the host running screensaver.rex. For Rust, [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
 
 A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs the Rust executable or the script and LuaJIT at the configured paths there.
 
@@ -137,10 +137,11 @@ On Windows, read `%APPDATA%\rex` wherever this page says `~/.config/rex`.
    }
    ```
 
-3. Reload your Rex config (`rex config reload`) and run **Plugins: Sync** from the command palette, or `rex do clutch_sync reload=true`.
-4. Try it without waiting for idle:
+3. For a local Rust build, add the [Hubble spec](docs/rust-field.md#use-a-local-build-with-clutch) alongside this one before reloading. Otherwise the module looks for LuaJIT.
+4. Reload your Rex config (`rex config reload`) and run **Plugins: Sync** from the command palette, or `rex do clutch_sync reload=true`.
+5. Check **List Screensavers**. To try HD without waiting for idle, run the following in the target pane. Use `name=hubble` for the character saver.
 
-   ```sh
+   ```fish
    rex do screensaver_start name=hubble-hd
    ```
 
@@ -200,7 +201,7 @@ return {
 
 Without a plugin manager, call `hubble.setup({ settings = { speed = 0.8 } })` before `hubble.savers()`.
 
-A setting that doesn't exist, or a kind of galaxy that doesn't, is an error when the config loads. With clutch.rex it shows in **Plugins: Status**, and the saver runs with its defaults.
+An unknown setting or galaxy kind raises an error when the config loads. Clutch can catch that error and continue loading plugins. Check **Plugins: Status** and **List Screensavers** to see which command was registered.
 
 Left to itself, the module looks for LuaJIT in every directory on the Rex server's `PATH`. Then it looks where Homebrew, MacPorts, and Nix put programs, in `/usr/bin`, and in `~/.local/bin`. On Windows it looks in Scoop's `shims` folder. If yours is somewhere else, name it with `luajit`.
 
@@ -242,6 +243,7 @@ The `hubble` saver has no settings. The numbers at the top of [savers/hubble.lua
 - **"This terminal doesn't say that it can show images."** The terminal has no Kitty graphics protocol, or doesn't answer when asked. If you know that it can show images, add `trust=1`. Otherwise use `hubble`.
 - **"Hubble HD runs under LuaJIT, not Rex's own Lua."** screensaver.rex found `hubble-hd.lua` in its `screensavers` folder and ran it as a Lua saver. Take the copy out of that folder, and give screensaver.rex the savers from `hubble.savers()`, which start it with LuaJIT.
 - **There is no saver named "hubble-hd".** Set the [`rust` or `luajit` option](#options) to the program's path and reload your Rex config.
+- **You chose Rust but see LuaJIT or only the character saver.** [Check the module and executable paths](docs/rust-field.md#use-a-local-build-with-clutch). A successful `rex config check` can coexist with a Clutch setup error.
 - **The saver opens and closes at once.** Run its command by hand in a Rex pane to see what it says. **List Screensavers** in the command palette shows the command.
 - **It is slow, and says so when it ends.** It found no zlib. On Windows, install Git for Windows or put a `zlib1.dll` beside `luajit.exe`.
 - **The Rex server uses a lot of CPU.** With the Rust field on a Mac, try [`format=shm-zlib`](docs/rex-transfers.md). Hubble does the compression. In the [45-second tests](docs/rex-complete.md), this cut server CPU by 65% and total CPU by 5.5% at the same resolution and 60 Hz. It takes more CPU in Hubble itself.
