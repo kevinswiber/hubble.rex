@@ -12,14 +12,15 @@ from tablet_tones import PHOTOS
 
 HEADER = "camera_tick,scale,width,height,png8_crc32,inline_bytes"
 SIZES = {s: field_raster(1600, 2160, s) for s in (0.21875, 0.25, 0.2925)}
+LARGER = {s: field_raster(1600, 2160, s) for s in (0.2925, 0.333, 0.375)}
 
 
-def read_report(lines):
+def read_report(lines, sizes=SIZES):
     if not any(line.strip() == HEADER for line in lines):
         raise ValueError("missing resolution header")
-    groups = {s: [] for s in SIZES}
+    groups = {s: [] for s in sizes}
     for tick in range(898):
-        for scale, (w, h) in SIZES.items():
+        for scale, (w, h) in sizes.items():
             values = next(lines, "").strip().split(",")
             if len(values) != 6 or values[:4] != [str(tick), str(scale), str(w), str(h)]:
                 raise ValueError(f"expected tick {tick} and scale {scale} at {w} × {h}")
@@ -41,7 +42,8 @@ def summarize(groups, dest):
             sizes = [n for _, n in rows[start:end]]
             rolling = [sum(sizes[i:i + 30]) for i in range(len(sizes) - 29)]
             peak = max(rolling)
-            writer.writerow((start, end, scale, *SIZES[scale], sum(sizes), peak, start + rolling.index(peak)))
+            writer.writerow((start, end, scale, *field_raster(1600, 2160, scale),
+                             sum(sizes), peak, start + rolling.index(peak)))
 
 
 def main():

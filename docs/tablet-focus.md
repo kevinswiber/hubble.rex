@@ -1,6 +1,6 @@
 # Can small stars look sharper without losing smooth motion?
 
-**The [later iPad comparison](tablet-resolution.md#what-did-the-viewer-see) favored 0.2925 with standard.** The viewer reported smooth motion through the busy approach. The trials below explain why we increased resolution and explored new palettes. The smaller 0.21875 image stayed smooth on a longer flight, but small stars looked soft.
+**The [later iPad comparison](tablet-resolution.md#what-did-the-viewer-see) favored 0.2925 with standard.** The first busy approach looked smooth. A [repeat showed brief jitter](tablet-resolution.md#did-a-larger-picture-cause-the-jitter). The trials below explain why we increased resolution and explored new palettes. The smaller 0.21875 image stayed smooth on a longer flight, but small stars looked soft.
 
 To reproduce the 0.25 comparison, use the [Rust build](rust-field.md#run-it) with `palette=gradient`. Change just the palette to `compact` to repeat the short flight or `standard` for the preferred still.
 

@@ -15,6 +15,20 @@ from test_shm_png8 import png
 
 
 class TabletFocus(unittest.TestCase):
+    def test_larger_report_holds_the_preferred_size_and_checks_the_two_larger_grids(self):
+        lines = [resolution.HEADER]
+        for tick in range(898):
+            for scale, w, h in [(0.2925, 390, 527), (0.333, 444, 599), (0.375, 500, 675)]:
+                lines.append(f"{tick},{scale},{w},{h},0,{w}")
+        with self.assertRaises(ValueError):
+            resolution.read_report(iter(lines))
+        out = StringIO()
+        resolution.summarize(resolution.read_report(iter(lines), resolution.LARGER), out)
+        rows = list(csv.DictReader(StringIO(out.getvalue())))
+        self.assertEqual([(row["scale"], row["width"], row["height"]) for row in rows[:3]],
+                         [("0.2925", "390", "527"), ("0.333", "444", "599"), ("0.375", "500", "675")])
+        self.assertEqual(rows[2]["inline_bytes"], str(898 * 500))
+
     def test_resolution_compares_the_same_camera_ticks_and_a_rolling_peak(self):
         lines = [resolution.HEADER]
         for tick in range(898):

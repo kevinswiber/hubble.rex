@@ -92,7 +92,7 @@ For the Rust field, start with **30 Hz and PNG8**. The viewer preferred a smooth
 ./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
 ```
 
-On the iPad the preferred setting [stayed smooth through the busy approach](docs/tablet-resolution.md#what-did-the-viewer-see). If it stutters, lower just the scale to 0.25. Use `scale=0.21875` on either device for a lighter load. That size [stayed smooth for over four minutes on the iPad](docs/tablet-focus.md#the-ipad-run), with softer small stars.
+On the iPad, 0.2925 looked smooth through one busy approach. In a [later comparison](docs/tablet-resolution.md#did-a-larger-picture-cause-the-jitter), both 0.375 and 0.2925 showed frequent brief jitter. Keep 0.2925 for detail or use `scale=0.21875` on either device for a lighter load. That size [stayed smooth for over four minutes on the iPad](docs/tablet-focus.md#the-ipad-run), with softer small stars.
 
 PNG8 trades some color precision and host CPU for lower traffic. Omit both `format` and `palette` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
 

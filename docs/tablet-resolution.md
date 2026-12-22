@@ -8,16 +8,44 @@
 | iPad 1600 × 2160 | 1332 × 1800 | 0.21875 | 291 × 394 | 5.50 × 5.48 |
 | Same iPad pane | 1332 × 1800 | 0.25 | 333 × 450 | 4.80 × 4.80 |
 | Same iPad pane | 1332 × 1800 | 0.2925 | 390 × 527 | 4.10 × 4.10 |
+| Same iPad pane | 1332 × 1800 | 0.333 | 444 × 599 | 3.60 × 3.61 |
+| Same iPad pane | 1332 × 1800 | 0.375 | 500 × 675 | 3.20 × 3.20 |
 
 Use the actual `pane_px` from `--stats` when repeating this. For two panes above the cap, multiply the earlier scale by the square root of the ratio of pane areas. Then check both rounded dimensions. A 1219 × 2205 phone pane, for example, yields 288 × 521 at 0.25 and about 4.23 pane pixels per sample. Screen size, viewing distance and client scaling can all affect perceived detail. A browser also scales a fixed image to fit the page.
 
 ## What did the viewer see?
 
-**On 22 December 2026 the viewer chose 0.2925 with standard on the iPad.** That settles the [everyday choice](rust-field.md#viewing-from-an-ipad) for this viewer. The two devices gave different answers to the palette question.
+**The preferred iPad picture was 0.2925 with standard.** Motion varied between runs. Two [later flights](#did-a-larger-picture-cause-the-jitter) showed brief frequent jitter at both 0.375 and 0.2925.
 
 - **iPad detail and color.** In the three-size comparison the viewer preferred 0.2925. They checked gradient and compact at that same scale and still preferred standard. At the earlier 1600 × 2160 pane size this gives 390 × 527 samples. Matching the phone's sampling density gave us a useful size to try.
-- **iPad motion.** The viewer reported smooth playback in Rex with 0.2925 and standard through the busy approach around 25 seconds. The [4 minute 19 second flight](tablet-focus.md#the-ipad-run) used 0.21875 and standard. It remains the longer observation and the fallback for a slower connection. We have no exit report or display timestamps for the 0.2925 check.
+- **iPad motion.** The first 0.2925 check in Rex looked smooth through the busy approach around 25 seconds. We have an exit report only for the later 0.2925 run. The [4 minute 19 second flight](tablet-focus.md#the-ipad-run) used 0.21875 and standard. It remains the longer observation and the fallback for a slower connection.
 - **iPhone glow.** In the live test of rings around the bright galaxy, gradient was the clear favorite for a smoother glow. That test preceded the size comparison. The [phone scale choice](rendering-decisions.md#which-scale-should-we-use-on-the-phone) comes from separate flights.
+
+## Did a larger picture cause the jitter?
+
+**Lowering scale alone didn't clear it.** On 22 December the iPad viewer liked the picture at 0.375 but saw frequent, very brief jitters. They saw the same jitter in the follow-up at 0.2925. The earlier [0.375 run at 60 Hz](rex-profile.md#a-remote-ipad-and-a-local-viewer) used the repeating `scene=pass`. The [preloaded clips](tablet-motion.md#what-the-viewer-saw) avoided live delivery. These two new runs used the complete live field.
+
+Both [exit reports](rex-ipad-fixed.csv) cover 30 seconds of seed 3 on a stable 1600 × 2160 pane, with standard PNG8, `crowd=0.5` and immediate placement. Each produced a fresh image on every observed tick from 3 through 900. No expired ticks, worker misses, rate changes or full-period writes were reported.
+
+| Measured at Hubble | First · 0.375 | Second · 0.2925 |
+| --- | ---: | ---: |
+| Fresh images at 30.00 Hz | 898 | 898 |
+| Terminal upload | 138.37 MB | 93.26 MB |
+| Hubble CPU, percent of one core | 41.49 | 36.69 |
+| Mean write per image | 2.38 ms | 2.35 ms |
+| Longest interval → next interval | 52.064 → 18.297 ms | 44.663 → 21.892 ms |
+| End of longest interval | 5.587 s | 0.915 s |
+| Time writing on its last tick | 17.422 ms | 13.201 ms |
+| Intervals over 50 ms | 2 | 0 |
+| Intervals at most 25 ms | 9 | 13 |
+
+The smaller image cut terminal bytes **32.6%**. At both sizes the worst interval ended with a longer than usual write and the next interval was short. At 0.2925 the pair took 66.555 ms in total, almost exactly two 30 Hz periods. The usual late counter missed both halves. Subtract `fresh_gt25` from the 897 intervals to count short intervals here. The exit report gives only the longest interval's successor. It cannot tell us how often the two occurred together, or which changes the iPad displayed.
+
+The [offline replay](tablet-larger.csv) reproduced the aggregate upload bytes in each live report. All 898 lengths and pixel checksums at 0.2925 matched the earlier **offline** reference. The two live reports contain no per-image checksums, link traffic or client presentation times. The heaviest 30-image windows began around 25 seconds, well after the longest sender gaps. The viewer didn't give timestamps for individual jitters. The intermediate 0.333 size has only replay data.
+
+**Test timing at a fixed size.** [Compare placement offsets](rust-field.md#compare-placement-times-in-one-pane) at 0.2925. The longest write there took 14.6 ms. An offset of 16 ms from the scheduled tick can absorb variation when a transfer finishes early. It adds latency and does nothing to shorten the data stream. If spacing improves at the sender but playback stays uneven, keep placement immediate and look for viewer timing before changing the renderer.
+
+In a [private terminal](../tests/terminal.py) we shortened both commands from `tests/placement.py --ipad` to 1.4 seconds. Each produced 40 images. The decoded PNG8 checksums matched the trace, and the trace checksums and byte counts matched the offline reference at all 40 poses. This checks the comparison setup. Only the viewer can tell us whether the delay improved playback on the iPad.
 
 ## How much would the extra detail cost?
 
@@ -32,12 +60,14 @@ These are **terminal upload bytes** for the same 898 camera positions on seed 3.
 | [Tablet](tablet-tones.csv) | 0.25 | Gradient | 58.15 | 23.38 | 11.15 |
 | Tablet | 0.2925 | Standard | 93.26 | 38.88 | 18.65 |
 | [Tablet](tablet-large-tones.csv) | 0.2925 | Gradient | 74.89 | 30.82 | 14.77 |
+| [Tablet](tablet-larger.csv) | 0.333 | Standard | 114.33 | 48.67 | 23.32 |
+| Tablet | 0.375 | Standard | 138.37 | 60.08 | 28.66 |
 
 **Phone.** At the earlier 1219 × 2070 size, gradient saved 20.3% over standard and cost 2.4% more than compact. It used less than standard at every position. In 180 sampled images we counted 386,482 [abrupt brightness steps](tablet-focus.md#how-we-counted-steps-and-changes), down 17% from compact. Standard had only 81,502. That score alone would have missed the viewer's preference. This is a fixed-size replay of the comparison recipe. The live phone settings could differ.
 
 **Tablet.** Increasing standard from 0.25 to 0.2925 cost 28.4% more bytes overall and 31.6% more at the peak. Switching the larger image to gradient brought those increases down to 3.1% and 4.3%. There are still 37.2% more pixels to decode. The viewer preferred standard despite the savings available with gradient.
 
-**If motion suffers**, leave standard and 30 Hz in place and lower just the scale. Starting from 0.2925, dropping to 0.25 saved 22.1% of upload bytes overall and 24.0% at the peak. Dropping to 0.21875 saved 36.9% overall and 39.4% at the peak. These savings come from the replay above. The peak for 0.2925 starts at tick 758, about 25.3 seconds into this course.
+**To reduce upload bytes**, leave standard and 30 Hz in place and lower just the scale. Starting from 0.2925, dropping to 0.25 saved 22.1% of upload bytes overall and 24.0% at the peak. Dropping to 0.21875 saved 36.9% overall and 39.4% at the peak. These savings come from the replay above. The peak for 0.2925 starts at tick 758, about 25.3 seconds into this course.
 
 ## Did the sender hold the rate?
 
@@ -75,6 +105,8 @@ set flags -- --exact --ignored --nocapture --test-threads=1
 env HUBBLE_PROFILE_FRAMES="$work/frames" cargo test $args field::tests::focus::compare_tablet_resolution $flags > "$work/size.log"
 python3 tests/tablet_resolution.py "$work/frames" "$work/size.log" "$work/site"
 open "$work/site/resolution.html"
+cargo test $args field::tests::focus::compare_larger_tablet_resolution $flags > "$work/larger.log"
+env PYTHONPATH=tests python3 -c 'import sys, tablet_resolution as r; r.summarize(r.read_report(sys.stdin, r.LARGER), sys.stdout)' < "$work/larger.log" > "$work/tablet-larger.csv"
 for case in phone larger_tablet
     cargo test $args "field::tests::tones::compare_"$case"_tones" $flags > "$work/$case.log"
     env PYTHONPATH=tests python3 -c 'import sys, tablet_tones as t; t.summarize(t.read_report(sys.stdin), sys.stdout)' < "$work/$case.log" > "$work/$case.csv"

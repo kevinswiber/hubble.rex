@@ -4,7 +4,7 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Decision, 22 December 2026.** The visual comparisons are complete. Use the full Rust field with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex). Keep the renderer opt-in and [move on to everyday use](#next-milestone). The installed plugin and the no-argument Dense study are unchanged.
+**Decision, 22 December 2026.** The picture choices are settled. Brief jitter on the iPad remains open. Use the full Rust field with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex). Keep the renderer opt-in and [check delivery timing](#next-milestone). The installed plugin and the no-argument Dense study are unchanged.
 
 For a repeatable desktop run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
 
@@ -12,7 +12,7 @@ For a repeatable desktop run use `scene=field seed=3 --stats`. This selects Filt
 
 **On this iPhone**, use `fps=30 scale=0.25 format=png8 palette=gradient`. This combines the [sharper size in the phone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) with the [smoother glow in a separate live test](tablet-resolution.md#what-did-the-viewer-see). Use 0.21875 if the connection struggles.
 
-**On this iPad**, use `fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5`. The viewer [preferred the detail and reported smooth motion around 25 seconds](tablet-resolution.md#what-did-the-viewer-see). If pauses return, keep 30 Hz and lower the scale to 0.25 or the [longer smooth reference at 0.21875](tablet-focus.md#the-ipad-run).
+**On this iPad**, use `fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5` for detail. The [first check looked smooth](tablet-resolution.md#what-did-the-viewer-see), but the [next pair showed brief jitter at both sizes](tablet-resolution.md#did-a-larger-picture-cause-the-jitter). Keep the [longer smooth reference at 0.21875](tablet-focus.md#the-ipad-run) as the lighter option.
 
 For both mobile choices keep placement immediate, adaptation off and no upload cap. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
@@ -322,12 +322,18 @@ The [trace now pairs a missed check with the end of encoding](rex-profile.md#whe
 
 The viewer chose 0.2925, rechecked compact and gradient at that size and preferred standard. Motion stayed smooth in Rex through the busy part around 25 seconds. In a separate [898-position replay](tablet-resolution.md#how-much-would-the-extra-detail-cost) the heaviest 30-image window began at 25.3 seconds. Reducing scale to 0.25 saved 22% of terminal bytes overall. The 0.21875 fallback saved 37%. The longer playback observation belongs to the smaller image.
 
+## 59. Try the larger field on the iPad · jitter at both scales
+
+On the complete field the viewer liked the picture at 0.375 but saw frequent short jitters. The 0.2925 repeat had the same symptom with 32.6% fewer terminal bytes. Both sent 898 images at 30 Hz. The [matched replay](tablet-resolution.md#did-a-larger-picture-cause-the-jitter) reproduced both byte totals. The peak 30 images cost 60.08 and 38.88 Mb respectively. We have no client timestamps and no network measurements from these runs.
+
+At 0.2925 the longest sender gap was 44.663 ms, followed by 21.892 ms. Both fell below the 50 ms late threshold. The existing controller saw no worker or write overruns. Avoid further density or scale changes on that evidence.
+
 ## Next milestone
 
 **Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.
 
 1. **Ready for opt-in use on the Mac.** The [menu and rollback checks](rust-field.md#check-the-launcher-separately) passed locally. The three commands handled resize and dismissal in a private terminal. The earlier isolated Rex check covered the launcher. The [update guide](rust-field.md#update-or-switch-back) covers returning to LuaJIT or the character saver.
-2. **Use ordinary playback to decide what to investigate.** No further palette or size trials are planned. Reopen timing work for a repeatable pause, catch-up, slow dismissal or measurable resource problem. Capture the seed, pane size and symptom time first. A normal exit report may suffice. Use a trace if the report cannot locate the problem.
+2. **Test the timing hypothesis at a fixed size.** [Compare 0 and 16 ms placement](rust-field.md#compare-placement-times-in-one-pane) at the preferred iPad settings. Count brief delay and catch-up pairs, check matched images and compare with the viewer's report. Keep placement immediate unless the viewer sees a repeatable improvement. If the sender becomes steadier and the viewer still sees jitter, investigate delivery and display timing before changing the renderer.
 3. **Before a wider release**, check installation from a clean checkout and the upgrade path with the plugin. Verify launch, resize, dismissal and return to the original pane on each target host. Windows path tests alone cover only the launcher. Keep existing installations working without a Rust binary.
 
 Leave automatic selection, battery policy and custom blocks for later. Each pane shares a stream and Hubble lacks [per-viewer playback feedback](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). A device attaching alone is too little evidence to reduce quality for everyone.

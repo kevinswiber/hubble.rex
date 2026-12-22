@@ -1,4 +1,4 @@
-"""Check the phone comparison without opening any terminal or starting Hubble."""
+"""Check the mobile comparisons without opening any terminal or starting Hubble."""
 
 from contextlib import redirect_stdout
 import csv
@@ -76,6 +76,40 @@ class TerminalImages(unittest.TestCase):
 
 
 class Placement(unittest.TestCase):
+    def test_brief_recoveries_can_hide_below_the_late_threshold(self):
+        def frames(first, second):
+            return [dict(ticks=i+1, resizes=0, expired_ticks=0, pose_us=pose, elapsed_us=elapsed)
+                    for i, (pose, elapsed) in enumerate(zip((0, 33333, 66667), (0, first, first+second)))]
+
+        for a, b, counts in [(44663, 21892, (1, 1, 1)), (52064, 18297, (1, 1, 0)),
+                             (41667, 25000, (1, 1, 1)), (50000, 25000, (1, 1, 1)),
+                             (41666, 25000, (0, 1, 0)), (50001, 25001, (0, 1, 0)),
+                             (21892, 44663, (0, 1, 0))]:
+            self.assertEqual(placement.recovery_pairs(frames(a, b)), counts)
+        for change in (dict(resizes=1), dict(expired_ticks=1), dict(ticks=4), dict(pose_us=100000)):
+            rows = frames(44663, 21892)
+            rows[-1].update(change)
+            self.assertEqual(placement.recovery_pairs(rows), (0, 0, 0))
+
+    def test_ipad_keeps_pixels_fixed_and_only_changes_placement(self):
+        for reverse in (False, True):
+            delays = (16, 0) if reverse else (0, 16)
+            responses = []
+            for delay in delays:
+                rows = trace(delay, 1600)
+                for row in rows:
+                    row.update(height=2160, wake_us=row["scheduled_us"] + 500)
+                responses.append(process(rows))
+            with patch.object(subprocess, "run", side_effect=responses) as run, redirect_stdout(StringIO()) as out:
+                placement.compare(ipad=True, reverse=reverse)
+            self.assertEqual(run.call_count, 2)
+            for call, delay in zip(run.call_args_list, delays):
+                self.assertEqual(call.args[0], [str(placement.BINARY), *placement.SETTINGS, "crowd=0.5",
+                                               "palette=standard", "adaptive=0", "mbps=0", "seconds=30",
+                                               "format=png8", "scale=0.2925", f"place_ms={delay}", "--trace"])
+            for label in ("1600x2160 -> 390x527", "p95 wake error", "delay then catch-up", "matched at 2/2"):
+                self.assertIn(label, out.getvalue())
+
     def test_reports_all_fresh_gaps_and_only_the_last_ticks_work(self):
         result = placement.report(trace(8), 0.21875, 8)
         self.assertIn("first image 43.3 ms (tick 2)  last pose 0.067s  jumps 1", result)

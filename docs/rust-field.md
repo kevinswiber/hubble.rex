@@ -94,7 +94,7 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 ### Viewing from an iPad
 
-**Start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this size, checked all three palettes at that scale and reported smooth playback in Rex through the [busy approach around 25 seconds](tablet-resolution.md#what-did-the-viewer-see).
+**For detail, start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this picture after checking all three palettes. Motion looked smooth through the first [busy approach around 25 seconds](tablet-resolution.md#what-did-the-viewer-see). On a later run the viewer saw [frequent brief jitter at both 0.375 and 0.2925](tablet-resolution.md#did-a-larger-picture-cause-the-jitter), even with 30 fresh images per second at the sender.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
@@ -102,7 +102,7 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 For idle playback use `settings = { fps = 30, scale = 0.2925, format = "png8", palette = "standard", crowd = 0.5 }` in [the launcher](#in-rex). To keep desktop playback unchanged, [add a menu choice](#keep-both-choices-in-rex) instead. Leave the upload cap and adaptation off and placement immediate. Add `seed=3 --stats` to the direct command to revisit the same course.
 
-**If motion suffers, lower just the scale.** On a 1600 × 2160 pane these sizes have the following costs in a [replay of the same 898 camera positions](tablet-resolution.md#how-much-would-the-extra-detail-cost).
+**For a lighter stream**, lower just the scale. These costs come from a [replay of the same 898 camera positions](tablet-resolution.md#how-much-would-the-extra-detail-cost) on a 1600 × 2160 pane. A smaller image can still jitter.
 
 | Scale | Image | Terminal upload | When to use it |
 | --- | --- | ---: | --- |
@@ -169,14 +169,19 @@ Watch for holds and catch-ups through the bright approach at 23–27 seconds. Th
 | `python3 tests/placement.py --control` | 0.21875, immediate | Same settings |
 | `python3 tests/placement.py` | 0.21875, immediate | 0.21875, 8 ms offset |
 | `python3 tests/placement.py --scales` | 0.21875, immediate | 0.25, immediate |
+| `python3 tests/placement.py --ipad` | 0.2925, immediate | 0.2925, 16 ms offset |
 
-Add `--reverse` to either comparison that changes a setting. For the same scale, a current build compares [PNG8 checksums](rex-profile.md#collect-another-trace) at matching camera positions and pane sizes. In the [iPhone control](rendering-decisions.md#did-the-phone-control-change-color) the second flight appeared softer and possibly warmer despite matching checksums. For color and sharpness, compare the same still at both scales side by side.
+The iPad pair holds `crowd=0.5` and `palette=standard` fixed. Use an unmetered link. Watch for brief stutters throughout each flight. The [two recent runs](tablet-resolution.md#did-a-larger-picture-cause-the-jitter) both had irregular spacing early on. The helper prints the order and timing after both flights.
+
+Add `--reverse` to any comparison that changes a setting. For the same scale, a current build compares [PNG8 checksums](rex-profile.md#collect-another-trace) at matching camera positions and pane sizes. In the [iPhone control](rendering-decisions.md#did-the-phone-control-change-color) the second flight appeared softer and possibly warmer despite matching checksums. For color and sharpness, compare the same still at both scales side by side.
 
 The first image time starts after the terminal probes. `last pose` gives the final camera time, and `jumps` counts steps spanning more than one camera tick. A single jump can skip several positions. For unpaired images, the report lists up to three camera times per cause in each flight. The other flight may have stopped at an earlier camera position, skipped an image or used a different pane size.
 
 The report shows the pane and image dimensions with the number of fresh images at each size. For example, a 1219 × 2070 pane gives 260 × 441 at 0.21875 and 297 × 505 at 0.25. The upload total counts Kitty image commands in decimal MB. With `--scales`, the [mean upload](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) in kB compares only shared positions, in flight order. The helper omits the means after a resize or when it can't match uploads to placements. To measure network traffic, use the [separate traffic test](rex-traffic.md#measure-a-remote-flight).
 
 **Read p95 alongside the longest gap and what you saw.** The p95 error describes how far intervals strayed from 33⅓ ms. It can miss rare pauses. Short and late gaps are below half a period and above one and a half periods. The offset is the average time from a scheduled tick to placement. CPU covers the saver as a percentage of one core. Treat flights with pane changes separately.
+
+**Delay then catch-up** counts 30 Hz sender intervals at least a quarter period too long followed immediately by one at least a quarter period too short. A 44.7 ms gap followed by 21.9 ms qualifies even though neither counts as late. The denominator counts adjacent pairs with two single camera steps, consecutive ticks and no resize or expired slot. This is a timing diagnostic. It cannot count jitters on the screen.
 
 If the longest gap exceeds 50 ms, the report [splits it at the start of the closing tick](rex-profile.md#split-a-sender-gap). Time before wake includes normal pacing and any intervening ticks without a new image, even if a resize placed an old image. Check the wake offset and expired deadlines for late scheduling. Compare elapsed time with CPU for the closing write and the worker jobs credited during the gap. The worker can paint ahead, so its times overlap the split.
 

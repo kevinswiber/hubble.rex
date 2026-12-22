@@ -19,6 +19,7 @@ from flight_profile import field_raster, fresh_rows, gap_timing, read_trace, sum
 
 BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
 PHONE_SCALE = 0.21875
+IPAD_SCALE = 0.2925
 SETTINGS = ("scene=field", "seed=3", "mode=filtered", "fps=30", "speed=1", "detail=2")
 
 
@@ -42,8 +43,8 @@ def read_flight(result):
     return rows
 
 
-def flight(scale, delay):
-    return read_flight(run_flight(scale, delay, "png8"))
+def flight(scale, delay, **options):
+    return read_flight(run_flight(scale, delay, "png8", **options))
 
 
 def pane_history(rows, scale):
@@ -60,6 +61,30 @@ def pane_history(rows, scale):
     if len(history) > 5:
         history[2:-2] = [f"  ... {len(history) - 4} more size changes ..."]
     return "\n".join(history)
+
+
+def recovery_pairs(fresh):
+    """Look for a long interval followed by a short one at normal camera speed."""
+    eligible = pairs = below_late = 0
+    previous = None
+    for a, b in zip(fresh, fresh[1:]):
+        # Only compare adjacent 30 Hz poses at one size. A skipped pose or a
+        # resize breaks the pair even when the ending pane size is unchanged.
+        if (b["ticks"] != a["ticks"] + 1 or b["resizes"] != a["resizes"]
+                or b["expired_ticks"] != a["expired_ticks"]
+                or b["pose_us"] - a["pose_us"] not in (33333, 33334)):
+            previous = None
+            continue
+        gap = b["elapsed_us"] - a["elapsed_us"]
+        if previous is not None:
+            eligible += 1
+            # At least a quarter period either side of 33 1/3 ms. Use the
+            # trace's integer microseconds, including exactly 25 and 50 ms.
+            if previous >= 41667 and gap <= 25000:
+                pairs += 1
+                below_late += previous <= 50000
+        previous = gap
+    return pairs, eligible, below_late
 
 
 def report(rows, scale, delay):
@@ -88,6 +113,13 @@ def report(rows, scale, delay):
         f"longest {gap['gap_ms']:.3f} ms at {end['elapsed_us'] / 1e6:.3f} s\n"
         f"  closing tick write {gap['write_ms']:.3f} ms  placement wait {gap['place_wait_ms']:.3f} ms"
     )
+    pairs, eligible, below_late = recovery_pairs(fresh)
+    result += (f"\n  delay then catch-up {pairs}/{eligible} adjacent pairs  "
+               f"{below_late} with neither gap over 50 ms")
+    if "fresh_wake_p95_error_ms" in summary:
+        result += (f"\n  p95 wake error {summary['fresh_wake_p95_error_ms']:.2f} ms  "
+                   f"write change {summary['fresh_write_change_p95_ms']:.2f} ms  "
+                   f"camera step vs sender gap error {summary['motion_error_p95_ms']:.2f} ms")
     if summary["fresh_late"] and gap["to_wake_ms"] is not None:
         result += (
             f"\n  gap split {gap['to_wake_ms']:.3f} ms before wake + {gap['work_ms']:.3f} ms on closing tick"
@@ -163,19 +195,23 @@ def compare_images(first, second, *, compare_bytes=False):
     return "\n".join(lines)
 
 
-def compare(reverse=False, scales=False, control=False):
-    baseline = (PHONE_SCALE, 0)
-    other = (0.25, 0) if scales else (PHONE_SCALE, 8)
+def compare(reverse=False, scales=False, control=False, ipad=False):
+    scale = IPAD_SCALE if ipad else PHONE_SCALE
+    options = dict(crowd=0.5, palette="standard") if ipad else {}
+    baseline = (scale, 0)
+    other = (0.25, 0) if scales else (scale, 16 if ipad else 8)
     trials = [baseline, baseline if control else other]
     if reverse:
         trials.reverse()
+    if ipad:
+        print(f"iPad  scale={scale}  crowd=0.5  standard PNG8. Use an unmetered link.")
     print("Two 30-second flights. Press a key or click to stop the comparison.", flush=True)
     sizes = set()
     changes = 0
     reports = []
     traces = []
     for number, (scale, delay) in enumerate(trials, 1):
-        rows = flight(scale, delay)
+        rows = flight(scale, delay, **options)
         if not rows[-1]["limit_reached"]:
             for completed in reports:
                 print(completed)
@@ -183,7 +219,7 @@ def compare(reverse=False, scales=False, control=False):
             return
         sizes.update((r["width"], r["height"]) for r in rows)
         changes += rows[-1]["resizes"]
-        if control and "png8_crc32" not in rows[-1]:
+        if (control or ipad) and "png8_crc32" not in rows[-1]:
             raise ValueError("rebuild hubble-hd to compare PNG8 checksums")
         if "png8_crc32" in rows[-1] and any(r["png8_crc32"] < 0 for r in fresh_rows(rows)):
             raise ValueError("missing PNG8 checksum on a fresh image")
@@ -191,6 +227,7 @@ def compare(reverse=False, scales=False, control=False):
         traces.append(rows)
 
     print("Sender only. PNG8 at 30 Hz, seed 3. Pane pixels -> image pixels.")
+    print("Delay then catch-up counts a gap of at least 41.667 ms followed by one of at most 25 ms.")
     print("\n".join(reports))
     print(compare_images(*traces, compare_bytes=scales))
     if changes or len(sizes) != 1:
@@ -207,6 +244,8 @@ def main():
                       help="compare 0.21875 then 0.25 at immediate placement instead of changing the delay")
     mode.add_argument("--control", action="store_true",
                       help="repeat 0.21875 with immediate placement and compare image checksums")
+    mode.add_argument("--ipad", action="store_true",
+                      help="compare immediate and 16 ms placement at 0.2925, standard PNG8 and crowd=0.5")
     parser.add_argument("--reverse", action="store_true", help="swap the order of the two flights")
     args = parser.parse_args()
     if args.control and args.reverse:
@@ -214,7 +253,7 @@ def main():
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run this in the terminal pane you want to watch")
     try:
-        compare(args.reverse, args.scales, args.control)
+        compare(args.reverse, args.scales, args.control, args.ipad)
     except (OSError, ValueError, csv.Error, KeyError, TypeError) as error:
         parser.exit(1, f"Cannot compare placement. {error}\n")
 

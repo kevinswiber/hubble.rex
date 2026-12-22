@@ -115,11 +115,24 @@ fn compare_tablet_focus() {
 #[test]
 #[ignore = "manual comparison of three tablet resolutions"]
 fn compare_tablet_resolution() {
+    compare_resolutions(
+        [0.21875, 0.25, 0.2925],
+        [[291, 394], [333, 450], [390, 527]],
+    );
+}
+
+/// Replay the two 30 Hz iPad runs and an intermediate scale at the same poses.
+#[test]
+#[ignore = "manual comparison of upload demand at larger tablet sizes"]
+fn compare_larger_tablet_resolution() {
+    compare_resolutions([0.2925, 0.333, 0.375], [[390, 527], [444, 599], [500, 675]]);
+}
+
+fn compare_resolutions(scales: [f64; 3], expected: [Size; 3]) {
     let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
     let grid = grid([1600, 2160], 1.);
-    let scales = [0.21875, 0.25, 0.2925];
     let sizes = scales.map(|s| samples(grid, s));
-    assert_eq!(sizes, [[291, 394], [333, 450], [390, 527]]);
+    assert_eq!(sizes, expected);
     let mut field = Field::new(
         3,
         FieldOptions {
