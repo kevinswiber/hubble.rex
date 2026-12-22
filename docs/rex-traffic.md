@@ -277,6 +277,24 @@ env HUBBLE_PROFILE_FRAMES="$frames" cargo test --release --locked --manifest-pat
 echo "$frames"
 ```
 
+### Can smaller PNG8 files keep exactly the same colors?
+
+**Keep the current level 1 encoder and unfiltered palette indices.** We tried stronger compression on the [18 saved phone frames](rex-png8-coding.csv) from the scale test. Level 8 saved 5.4% of the file bytes at 4.8 times the compression CPU. At 297 × 505 it cost an extra 2.43 ms per image, about 7.3 percentage points of a core at 30 Hz. This measures the codec alone. It gives no traffic or playback result for the iPad.
+
+| libdeflate level | PNG bytes across 18 images | Saving | Compression CPU per image |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,389,376 | — | 0.561 ms |
+| 2 | 1,352,208 | 2.68% | 0.771 ms |
+| 3 | 1,346,609 | 3.08% | 0.824 ms |
+| 5 | 1,323,367 | 4.75% | 1.047 ms |
+| 8 | 1,313,894 | 5.43% | 2.705 ms |
+
+**A filter that helps RGB can hurt indexed color.** Subtracting the index on the left (PNG Sub) grew total bytes by 12.3%. Subtracting the index above (Up) grew them by 18.2%. The current palette puts very different colors next to one another. We tried two reversible orderings to keep adjacent indices closer in color. The best fixed combination, sorting by channel sum and using Sub, still cost 0.37% more overall. Even taking the smallest of all seven level 1 choices per image for free would save only 9,920 bytes (0.71%).
+
+To reproduce with the [export above](#where-the-phone-images-get-larger), use [the PNG8 reader](../tests/png8_reader.py) to recover indices. Prefix each row with a zero for the reference. For each alternate ordering, remap indices and palette together. For `by_sum`, sort by R + G + B. For `nearest`, start at index zero and repeatedly take the closest unused color by squared RGB distance. Break ties by original index. Apply either Sub or Up to every row, wrapping differences modulo 256 with a zero neighbor at the edge. Prefix rows with 1 for Sub or 2 for Up. Include the original ordering with both filters. Compress the scanlines as one zlib stream and add 837 bytes for the fixed PNG chunks and palette. We decompressed all 198 streams and reversed each filter and permutation to check the indices.
+
+The check used libdeflate 1.26 on the Mac. All 18 level 1 streams matched the original PNG payloads byte for byte. For the five unfiltered levels, warm one compressor per level and rotate the starting level by one for each image and each of five passes. Time only the call to `libdeflate_zlib_compress` with Python's process CPU clock and a reusable output buffer. The table averages the per-image medians. It excludes preparing rows, assembling PNGs, encoding Base64 and writing to Rex.
+
 ### What does the sharper scale cost in motion?
 
 **At the same camera positions, 0.25 used 24.2% more bytes than 0.21875.** It cost more in every one of the 895 pairs. The difference grew as the bright galaxies filled the pane. From 23 seconds up to 27 seconds the increase was 26.2%.

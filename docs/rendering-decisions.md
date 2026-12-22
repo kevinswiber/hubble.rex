@@ -838,6 +838,8 @@ Keep inline PNG8 as the phone recommendation. In the [first iPad pair](rex-share
 
 **Track changes in write time as well as late frames.** [Replaying the four Mac traces](rex-shared-png8.md#where-the-sender-lost-its-rhythm) showed nearly equal timing error at wake. In one inline sequence, writes stretched a 33 ms step to 46 ms and shortened the next to 20 ms. Neither triggered the late counter. Keep measuring the sender and viewer separately.
 
+**Keep level 1 and skip PNG filters for indexed color.** [Testing the same 18 phone rasters](rex-traffic.md#can-smaller-png8-files-keep-exactly-the-same-colors) at level 8 saved 5.4% of PNG bytes for 4.8 times the compression CPU. Even a free per-image choice between the six tested predictor variants and today's encoder would save less than 1% at level 1. The full-color PNG path still benefits from Sub.
+
 ## Can a color table speed up large galaxies?
 
 **Keep the direct calculation.** A trial computed the tinted value of each possible input byte once per RGB channel for projected disks with a radius of at least 48 pixels. The next step looked up each channel after interpolation and added it to the background as before. The intent was to replace thousands of multiplies and conversions with three 256-byte tables.
