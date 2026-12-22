@@ -10,7 +10,7 @@ import zlib
 
 
 class Reader:
-    def __init__(self, behavior, *, check_marks=False):
+    def __init__(self, behavior, *, check_marks=False, area_samples=None):
         if not __debug__:
             raise RuntimeError("shared memory checks require Python assertions")
         self.behavior = behavior
@@ -18,6 +18,7 @@ class Reader:
         self.query = None
         self.held = None
         self.frames = {}
+        self.area_samples = area_samples
         self.marks = {} if check_marks else None
         self.bytes = 0
 
@@ -54,6 +55,8 @@ class Reader:
                         assert view[:] == bytes(3)
                     else:
                         self.frames[name] = zlib.crc32(view)
+                        if self.area_samples is not None:
+                            self.area_samples.upload(int(keys["s"]), int(keys["v"]), view)
                         if self.marks is not None:
                             self.marks[name] = view[1:count:3]
                         self.bytes += count

@@ -628,6 +628,31 @@ The Rex server and app used about three quarters of the measured CPU. The server
 
 **Count the server and app.** At 60 Hz Rust saved 31.14 percentage points of a core in the saver and cost 48.74 more in Rex. Combined CPU rose in both orders. [Timing just the first ten seconds](rex-engines.md#ten-seconds-would-have-reversed-the-answer) would have favored Rust in both orders. Hubble paints every camera position at fractional coordinates and hands Rex a complete image. The original usually places a new crop of an existing layer. Compare how much image data really changes before building a more complicated update path.
 
+## Can exact rectangle edits reduce the work?
+
+**Keep sending a complete Filtered image.** In the first pair, just 19.28% of pixels changed, scattered across every 32 × 32 tile. During the approach the fraction reached 90.83%. A single rectangle enclosing the changes covered the entire image in every sampled pair.
+
+| Replacement unit | Mean area replaced | Mean separate rectangles per pair | Range of area replaced |
+| --- | ---: | ---: | ---: |
+| Only the individual pixels that changed | 39.16% | — | 19.28–90.83% |
+| 4 × 4 | 67.15% | 14,157 | 47.27–98.87% |
+| 8 × 8 | 88.59% | 4,703 | 77.16–99.80% |
+| 16 × 16 | 99.57% | 1,337 | 98.64–100% |
+| 32 × 32 | 100% | 336 | 100% |
+| 64 × 64 | 100% | 84 | 100% |
+| Bounding box | 100% | 1 | 100% |
+
+This is a [pixel count](field-areas.csv) for one particular grid. Count a pixel once if any RGB channel changes. Align the grid to the upper left, clip edge tiles to the image, then count one rectangle per affected tile before merging. Even in the sparsest pair, using 8 × 8 tiles would take 4,089 edits. Merging can reduce the command count. The area estimate excludes framing, encoding, the work to find changes and the cost of updating a hidden copy safely. Compressed bytes need their own measurement.
+
+The [PTY test](../tests/terminal.py) saw 1,675 placements in 1,680 ticks over 28 seconds. It held the first two raw images of each group of 60 uploads in memory and [compared them](../tests/frame_areas.py) after exit. All 28 sampled pairs were consecutive camera positions. One missed position outside those pairs, slot 1,131, shifted the final nine pairs forward by one tick. `upload_index` starts at zero. Use `slot` and `next_slot` for the camera times, not upload order. The two CRCs cover the actual RGB in each pair. The [offline texture study](field-poses.csv) advances in exact quarter seconds and installs textures synchronously. Only two of the 19 overlapping nominal whole seconds matched its detail 2 checksums, so don't substitute those stills for these frames.
+
+To repeat with the [release binary](rust-field.md#run-it), use an unmarked field, seed 3, default detail 2, 0.375, 60 Hz and shared RGB. The default test pane is 2916 × 1705 with a 759 × 444 raster. The example retains about 54 MiB of sample pixels until it writes the counts. A skipped position inside a selected pair fails the comparison. Keep the trace to see other gaps.
+
+```fish
+set samples (mktemp -d)
+python3 tests/terminal.py --rust --check-trace --check-motion --expect-timer --seconds 30 --sample-areas "$samples/areas.csv" --save-trace "$samples/trace.csv" scene=field seed=3 format=shm seconds=28
+```
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

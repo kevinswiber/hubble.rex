@@ -4,6 +4,7 @@ from io import StringIO
 import unittest
 
 from flight_profile import GAP_COLUMNS, batch_gaps, read_trace, scheduled_ticks, summarize
+from frame_areas import AreaSamples, changed_area
 
 
 def trace():
@@ -16,6 +17,38 @@ def trace():
         for t, n, p in [(0, 0, 0), (10000, 1, 0), (20000, 1, 0),
                         (50000, 2, 16667), (66667, 3, 50000)]
     ]
+
+
+class FrameAreas(unittest.TestCase):
+    def test_clipped_tiles_and_multiple_pixels_per_tile(self):
+        before = bytes(9 * 5 * 3)
+        self.assertFalse(any(changed_area(before, before, 9, 5).values()))
+        after = bytearray(before)
+        after[-1] = 1
+        counts = changed_area(before, after, 9, 5)
+        self.assertEqual([counts[k] for k in ("changed_px", "box_px", "area_4", "area_8")], [1, 1, 1, 5])
+        after[:3] = b"abc"
+        after[3 * 10 + 1] = 1
+        counts = changed_area(before, after, 9, 5)
+        self.assertEqual([counts[k] for k in ("changed_px", "box_px", "tiles_4", "area_4")], [3, 45, 2, 17])
+        self.assertEqual([counts[k] for k in ("tiles_8", "area_8", "tiles_16", "area_64")], [2, 45, 1, 45])
+        with self.assertRaises(ValueError):
+            changed_area(before, after[:-1], 9, 5)
+
+    def test_compare_only_consecutive_poses_at_sampled_uploads(self):
+        samples = AreaSamples()
+        pixels = bytearray(3)
+        for i in range(62):
+            pixels[1] = i
+            samples.upload(1, 1, pixels)
+        slots = [0, 1, *range(3, 63)]  # missed a pose outside the two pairs
+        self.assertEqual([(p["upload_index"], p["slot"], p["changed_px"]) for p in samples.pairs(slots)],
+                         [(0, 0, 1), (60, 61, 1)])
+        with self.assertRaises(ValueError):
+            list(samples.pairs(slots[:-1]))
+        slots[-1] += 1
+        with self.assertRaises(ValueError):
+            list(samples.pairs(slots))
 
 
 class CameraTime(unittest.TestCase):

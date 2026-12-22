@@ -138,6 +138,8 @@ parser.add_argument("--stats", action="store_true", help="also say what it cost:
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
 parser.add_argument("--check-trace", action="store_true", help="verify a short Rust CPU trace against the actual transfers")
 parser.add_argument("--save-trace", metavar="PATH", help="keep the --check-trace CSV in a new file")
+parser.add_argument("--sample-areas", metavar="PATH",
+                    help="compare the first two RGB images per 60 uploads in memory and save area counts to a new CSV")
 parser.add_argument("--check-marks", metavar="POSE_WATCH", help="verify marked shared RGB or PNG8 images with the offline reader")
 parser.add_argument("--expect-rate-changes", type=int, help="check the number of adaptive rate transitions in a trace")
 parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
@@ -174,6 +176,16 @@ probe_shm = ((requested == "shm" and not options.no_graphics) or
 refused = options.shm_reader in ("reject", "false-ok")
 shared = probe_shm and not refused
 indexed = requested == "png8"
+areas = None
+if options.sample_areas is not None:
+    from frame_areas import AreaSamples
+    if not (field and composite and shared and options.check_trace and options.expect_timer) or (
+            options.shm_reader or options.check_marks or options.resize or mbps or settings.get("adaptive", "0") != "0"):
+        parser.error("--sample-areas needs --check-trace, --expect-timer and an unpaced, fixed, unmarked Filtered field on shared RGB")
+    path = options.sample_areas
+    if os.path.lexists(path) or (options.save_trace and os.path.realpath(path) == os.path.realpath(options.save_trace)):
+        parser.error("--sample-areas needs a new file separate from --save-trace")
+    areas = AreaSamples()
 if options.check_marks and (not options.check_trace or not composite or mbps or not (shared or indexed)
                             or options.seconds > 2):
     parser.error("--check-marks requires --check-trace, unpaced Filtered, shared RGB or PNG8 and --seconds <= 2")
@@ -192,7 +204,7 @@ if probe_shm:
         parser.error("shared memory requires normal payload checks without row edits or split uploads")
     if shm_error and options.check_trace:
         parser.error("failed runs have no trace")
-    reader = Reader(options.shm_reader, check_marks=bool(options.check_marks))
+    reader = Reader(options.shm_reader, check_marks=bool(options.check_marks), area_samples=areas)
 if options.no_png and (not probe_png or options.timing_only):
     parser.error("--no-png requires a PNG probe")
 if options.check_trace and (not options.rust or options.no_graphics or png_error or options.timing_only
@@ -420,6 +432,8 @@ elif not options.timing_only:
         pixels = base64.b64decode(b"".join(chunks), validate=True)
         image = int(keys["i"])
         if shared:
+            if areas and sent:
+                problems.append("multiple pending RGB uploads prevent matching areas to camera slots")
             if keys["t"] != "s" or pixels.decode("ascii") not in reader.frames:
                 problems.append("expected a validated shared object")
             width, height = int(keys["s"]), int(keys["v"])
@@ -772,4 +786,9 @@ for problem in problems[:10]:
     print("FAIL", problem, file=sys.stderr)
 if problems:
     sys.exit(1)
+if areas:
+    try:
+        areas.write(options.sample_areas, slots)
+    except (OSError, ValueError) as error:
+        sys.exit(f"FAIL {error}")
 print("PASS terminal" + (": no graphics" if options.no_graphics else ""))

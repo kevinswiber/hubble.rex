@@ -176,9 +176,13 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% and showed sustained motion about 431 ms sooner. The Mac window reader saw fewer long gaps. Combined CPU rose 17.7% even though the Rust process used 54% less. Keep the Rust field opt-in and the current 60 Hz quality reference. The [decision log](rendering-decisions.md#what-did-replacing-luajit-buy) records why a short test would have given the opposite result for CPU.
 
+## 25. Measure exact changes between full images · complete
+
+**Keep whole frames.** In [28 pairs of consecutive camera positions](rendering-decisions.md#can-exact-rectangle-edits-reduce-the-work), changed RGB values reached every 32 × 32 tile. Even 16 × 16 tiles covered 99.57% of the area on average. The 8 × 8 grid still required thousands of separate rectangles per pair.
+
 ## Next comparison
 
-**How much of a Filtered image could Rex keep between frames?** Start with exact RGB differences at 0.375 and 60 Hz. Check a single bounding rectangle and fixed-size tiles before designing a new Kitty transfer. Count the fraction of pixels and the fraction of tile area that change. Include the number of separate edits. If even the sparse sky needs almost every tile replaced, keep whole frames and measure a lower rate with the same image quality.
+**What does the server do for each replacement?** Check the server with and without the Mac viewer, then profile the heavy path before changing the transfer or reducing the frame rate.
 
 ## Follow-up comparisons
 
