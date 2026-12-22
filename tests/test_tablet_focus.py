@@ -9,11 +9,31 @@ import unittest
 from png8_reader import compact_palette, decode_png, field_palette, gradient_palette, marker_green
 from tablet_focus import HEADER, report, summarize
 from tablet_palette import fit
+import tablet_resolution as resolution
 import tablet_tones as tones
 from test_shm_png8 import png
 
 
 class TabletFocus(unittest.TestCase):
+    def test_resolution_compares_the_same_camera_ticks_and_a_rolling_peak(self):
+        lines = [resolution.HEADER]
+        for tick in range(898):
+            for scale, w, h in [(0.21875, 291, 394), (0.25, 333, 450), (0.2925, 390, 527)]:
+                length = w + int(711 <= tick < 741)
+                lines.append(f"{tick},{scale},{w},{h},0,{length}")
+        out = StringIO()
+        resolution.summarize(resolution.read_report(iter(lines)), out)
+        rows = list(csv.DictReader(StringIO(out.getvalue())))
+        self.assertEqual(len(rows), 15)
+        self.assertEqual(rows[2]["inline_bytes"], str(898 * 390 + 30))
+        self.assertEqual(rows[-1]["peak_30_bytes"], str(30 * 391))
+        self.assertEqual(rows[-1]["peak_start_tick"], "711")
+        for broken in (lines[:-1], lines + [lines[1]], lines[:2] + lines[3:],
+                       lines[:3] + [lines[3].replace("390", "333")] + lines[4:],
+                       lines[:1] + ["0,0.21875,291,394,0,0"] + lines[2:]):
+            with self.assertRaises(ValueError):
+                resolution.read_report(iter(broken))
+
     def test_tone_report_counts_sparse_pairs_without_inventing_a_peak_second(self):
         lines = [tones.HEADER]
         for seed, starts in [(3, range(0, 898, 10)), (391, tones.SPARSE)]:

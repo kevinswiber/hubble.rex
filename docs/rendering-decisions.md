@@ -892,6 +892,8 @@ These are single runs of the [offline profile](rust-field.md#reproduce-the-check
 
 **Check how far the camera moved during a sender interval.** With a slow test reader, the unpaced clock sometimes advanced two poses in a 36 ms gap at 30 Hz. A [timing replay](field-pressure.md#can-the-camera-jump-when-the-sender-looks-steady) reduced the problem under steady pressure but made a rapid catch-up worse. Keep checking recovery separately. The capped viewer comparison already used a different clock.
 
+**Keep the palette fixed when comparing sizes.** On the [phone and tablet panes](tablet-resolution.md), the same 0.25 scale produced about 150,000 pixels for each. One stretched by 4.1 times per axis and the other by 4.8. The phone viewer preferred gradient for smoother glow even though standard had fewer large brightness steps in the offline comparison. Record the device, actual pane dimensions, visible detail and motion separately.
+
 **Keep viewer feedback separate.** On the [iPad](tablet-motion.md#what-changed-on-the-ipad), the smoother flight had worse sender timing. A renderer that always meets deadlines can still overload a viewer. Use a deliberate upload budget when the local signals are quiet and a viewer needs help. There's no per-viewer control inside a shared pane.
 
 ## What to record next

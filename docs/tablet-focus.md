@@ -1,6 +1,6 @@
 # Can small stars look sharper without losing smooth motion?
 
-**Keep the iPad at 30 Hz, PNG8 and `crowd=0.5`.** At 0.21875 the viewer liked the motion on a long flight. At 0.25 the compact palette looked promising on a short flight, with visible bands around a galaxy. The [gradient option](#can-we-reduce-banding) adds shades selectively. Its busiest 30 images used slightly fewer terminal bytes than the smaller original. Playback with this option still needs a viewer check.
+**Keep the iPad at 30 Hz, PNG8 and `crowd=0.5`.** At 0.21875 the viewer liked the motion on a long flight. At 0.25 the compact palette looked promising on a short flight, with visible bands around a galaxy. The [gradient option](#can-we-reduce-banding) adds shades selectively. Its busiest 30 images used slightly fewer terminal bytes than the smaller original. We have a live iPhone preference for gradient and a separate [three-size study](tablet-resolution.md) for the iPad.
 
 To try the larger image, use the [Rust build](rust-field.md#run-it) with `palette=gradient`. Change just the palette to `compact` to repeat the short flight or `standard` for the preferred still.
 
@@ -29,6 +29,8 @@ The 457,410,052 bytes of inline Kitty uploads average 58.85 kB per image and **1
 **The moving image used compact.** The viewer thought it looked better than the earlier run, with visible bands in the large galaxy's halo. This was a tentative preference from memory. The [second exit report](rex-ipad-fixed.csv) covers 15.076 s, 451 fresh images at 30.00 Hz, 33.95% of one core and no resizes, expired ticks or worker misses. The longest sender gap was 49.456 ms. The 437 intervals above 25 ms include ordinary 30 Hz steps. None exceeded 50 ms.
 
 The 24,530,099 terminal bytes match the total for the first 451 compact positions offline, about 13.02 Mb/s over the run. The report has no per-image checksums. It ends before seconds 23–27, when the uploads were largest. We can't compare the two runs as a controlled timing pair or infer iPad presentation times.
+
+**The later feedback concerned the rings around the galaxy.** Standard was the viewer's first choice in the palette comparison. On the iPhone the viewer clearly preferred gradient in motion because the glow looked smoother. The [resolution comparison](tablet-resolution.md#what-did-the-viewer-see) came later. That feedback leaves the preferred scale open.
 
 ## What happened when we sharpened the image?
 
@@ -171,7 +173,7 @@ python3 tests/tablet_tones.py "$work/tones" "$work/tones.log" "$work/shading"
 open "$work/shading/tones.html"
 ```
 
-For the timed comparisons, build the [release executable](rust-field.md#run-it) first. Use a fresh work directory. Run the checks on one idle host. The original gradient trial took place separately. The loop below puts all three on the same build.
+For the timed comparisons, build the [release executable](rust-field.md#run-it) first. Use a fresh work directory. Run the checks on one idle host. The gradient and [larger standard trials](tablet-resolution.md#did-the-sender-hold-the-rate) took place separately. The loop below puts all five on the same build.
 
 ```fish
 set work (mktemp -d)
@@ -179,10 +181,16 @@ set test_args --rust --expect-timer --check-motion --pane 80x54x20x40
 set flight scene=field seed=3 fps=30 format=png8 crowd=0.5
 python3 tests/terminal.py $test_args --seconds 4 --stats $flight scale=0.25 palette=compact seconds=1.35
 python3 tests/terminal.py $test_args --seconds 4 --check-trace $flight scale=0.21875 seconds=1.35
-for name in base compact gradient
-    set image scale=0.21875
-    if test "$name" != base
-        set image scale=0.25 palette=$name
+for name in base compact gradient large fit
+    switch $name
+        case base
+            set image scale=0.21875
+        case large
+            set image scale=0.25 palette=standard
+        case fit
+            set image scale=0.2925 palette=standard
+        case compact gradient
+            set image scale=0.25 palette=$name
     end
     python3 tests/terminal.py $test_args --seconds 31 --check-trace --save-trace "$work/$name.csv" $flight $image seconds=30
     python3 tests/flight_profile.py "$work/$name.csv" --check-poses 30 1

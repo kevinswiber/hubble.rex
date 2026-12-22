@@ -8,9 +8,9 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **On a Mac**, keep 0.375 for fine stars. Try [`format=shm-zlib`](rex-transfers.md) to lower server CPU at the same quality if Hubble has room to do the compression. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
 
-**On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
+**On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. Try `palette=gradient` for the [smoother glow the viewer preferred](tablet-resolution.md#what-did-the-viewer-see). In the earlier [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
-**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` with immediate placement, adaptation off and no upload cap for the [long smooth reference](tablet-focus.md#the-ipad-run). For finer detail the viewer liked a short run at 0.25 with `palette=compact` and noticed banding. [Compare it with gradient](tablet-focus.md#compare-the-palettes-in-rex) at the same scale. Favor motion when those goals compete. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
+**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` with immediate placement, adaptation off and no upload cap for the [long smooth reference](tablet-focus.md#the-ipad-run). The viewer liked standard in the earlier still comparison. Keep the palette fixed when judging [extra resolution](tablet-resolution.md). Favor motion when those goals compete. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
 ## 1. Establish the visual reference · complete
 
@@ -304,9 +304,17 @@ The [preferred still](tablet-focus.md#which-image-did-the-viewer-prefer) was 333
 
 At 0.25 the [gradient option](tablet-focus.md#can-we-reduce-banding) reduced large brightness steps by 40% in the opening ten seconds and 18% overall in the sampled pictures. A second seed gave a smaller improvement. It added 2.5% to the compact upload total and kept the busiest 30 images below the smaller control's peak. All 898 positions matched their expected pixels in a private terminal. Keep this choice explicit.
 
+## 56. Separate the glow from the size of a sample · replays complete
+
+Gradient was the clear pick for the smoother glow in a live iPhone run. In a separate [297 × 505 replay](tablet-resolution.md#how-much-would-the-extra-detail-cost) gradient saved 20.3% of terminal bytes over standard. A [lossless filter check](tablet-resolution.md#can-different-png-filters-preserve-standard-for-fewer-bytes) saved at most 0.16% across eight tablet images.
+
+The same scale gave the tablet more pane pixels per rendered pixel. At 0.2925 the tablet matched the earlier phone ratio. Gradient at that size cost 3.1% more terminal bytes than standard at 0.25, with 37% more pixels. The two [standard sender checks](tablet-resolution.md#did-the-sender-hold-the-rate) each missed one camera position. Neither establishes tablet playback.
+
 ## Next comparison
 
-**Check the glow and playback together.** [Compare compact and gradient](tablet-focus.md#compare-the-palettes-in-rex) in one iPad pane at scale 0.25. Look for rings near eight seconds, flicker as the galaxy moves, and stutters in seconds 23–27. Reverse the order if the difference is uncertain. Prefer compact if the extra shading is hard to see. Return to the long smooth reference if the larger images cost visible pauses. Check a longer route before changing a general recommendation.
+**Choose a size before another motion test.** Use [three sizes at one palette](tablet-resolution.md#reproduce-the-comparison) on the tablet. Check the smallest stars at normal size first. If the extra detail helps, check that size in motion against the long smooth reference. Watch for a hitch at the opening, on approach at 23–27 seconds and on exit. Keep the smaller size if the sharper one introduces pauses.
+
+**Find out when a late frame became available.** Compare the instant the worker completes a frame with the sender's empty poll. Count arrivals inside 5 ms and check how much time the following write needs. A wait that simply delays the next frame or a dismissal would be a poor trade.
 
 **Check recovery before changing the thresholds.** The two live pairs held the same byte limit throughout. Neither tested the return to full density. Separate a slow reader that recovers from a standing upload budget. Look for delayed restoration or repeated changes under sustained spare capacity. Compare the timing with fixed `crowd=0.5 adaptive=0` if interruptions recur. A new viewer comparison is most useful when it can locate the interruptions or measure how long the view takes to clear.
 

@@ -91,9 +91,11 @@ For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start 
 
 If playback stalls, try `scale=0.21875`. In an [iPhone comparison](docs/rendering-decisions.md#which-scale-should-we-use-on-the-phone) both scales looked smooth. The smaller image used about a fifth fewer upload bytes per matched frame. Keep 0.25 for sharper detail.
 
+For a smoother glow around bright galaxies, try `palette=gradient` with `format=png8`. The viewer preferred it in a live iPhone run. In a [separate phone replay](docs/tablet-resolution.md#how-much-would-the-extra-detail-cost) at half density, gradient used 20% fewer terminal bytes than standard.
+
 For [smooth motion on the iPad](docs/rust-field.md#viewing-from-an-ipad), use `fps=30 scale=0.21875 format=png8 crowd=0.5`. The viewer reported smooth playback for over four minutes, with some softness in small stars and edges. The [lighter background](docs/field-density.md#how-does-density-change-the-tablet-image) saved 20.7% of terminal upload bytes at the same resolution. It keeps the foreground stars and the large galaxies.
 
-For finer detail, keep those settings and try `scale=0.25 palette=compact`. A short iPad run looked good, with visible bands around the large galaxy. The optional [gradient palette](docs/tablet-focus.md#can-we-reduce-banding) reduced abrupt brightness steps in test images for 2.5% more upload bytes than compact. Its iPad playback still needs a check.
+For finer detail on the iPad, try `scale=0.25` with the same settings. The viewer liked standard in stills. Gradient kept the upload size close to the smaller image in a replay. [The same scale can look softer on a larger pane](docs/tablet-resolution.md). Check motion before increasing it again.
 
 The Rust field can [fade distant galaxies before lowering the frame rate](docs/field-pressure.md). Add `adaptive=crowd --stats` to try it. This responds to sustained trouble drawing or sending frames, or to an explicit upload budget. A slow viewer can still fall behind without a signal reaching Hubble. Adaptation is off by default.
 

@@ -82,14 +82,11 @@ def view(groups, tick, frames, trial, remap):
     return dict(tick=tick, images=result)
 
 
-def page(views, *, tones=False):
+def page(views, *, title="Which stars look clearer?",
+         tip="Look for small points of light and bands in the bright galaxies.", start=0):
     html = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
-    title = "Which glow looks smoother?" if tones else "Which stars look clearer?"
-    tip = ("Look for bands above the bright galaxy on the left in view 3. "
-           "All three images use the same resolution." if tones else
-           "Look for small points of light and bands in the bright galaxies.")
     return (html.replace("@title@", title).replace("@tip@", tip)
-            .replace("@pose@", "2" if tones else "0")
+            .replace("@pose@", str(start))
             .replace("@views@", json.dumps(views, separators=(",", ":"))))
 
 

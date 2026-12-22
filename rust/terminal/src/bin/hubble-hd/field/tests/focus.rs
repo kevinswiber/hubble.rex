@@ -110,6 +110,49 @@ fn compare_tablet_focus() {
     compare(None);
 }
 
+/// At 0.25 the 1219 × 2070 phone shows about 4.1 pane pixels per sample.
+/// Match that ratio on the tablet while keeping the palette and sky fixed.
+#[test]
+#[ignore = "manual comparison of three tablet resolutions"]
+fn compare_tablet_resolution() {
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let grid = grid([1600, 2160], 1.);
+    let scales = [0.21875, 0.25, 0.2925];
+    let sizes = scales.map(|s| samples(grid, s));
+    assert_eq!(sizes, [[291, 394], [333, 450], [390, 527]]);
+    let mut field = Field::new(
+        3,
+        FieldOptions {
+            crowd: 0.5,
+            ..FieldOptions::default()
+        },
+    );
+    let period = Duration::from_secs_f64(1. / 30.);
+    let mut palette = Palette::new();
+    let mut encoder = Encoder::default();
+    let mut upload = Vec::new();
+    println!("\ncamera_tick,scale,width,height,png8_crc32,inline_bytes");
+    for slot in 0..898 {
+        let at = (period * slot).as_secs_f64();
+        prepare_at(&mut field, at);
+        for (scale, size @ [w, h]) in scales.into_iter().zip(sizes) {
+            let mut rgb = field.render(size, at).pixels.into_flattened();
+            let ids = palette.indices(&mut rgb, w);
+            upload.clear();
+            encoder
+                .upload_indexed_png(&mut upload, 2, w, h, ids, Palette::COLORS)
+                .unwrap();
+            let crc = palette_checksum(size, ids, Palette::COLORS);
+            println!("{slot},{scale},{w},{h},{crc},{}", upload.len());
+            if let Some(dir) = &frames
+                && matches!(slot, 74 | 180 | 230 | 390 | 490 | 630 | 771 | 840)
+            {
+                save_upload(dir.join(format!("resolution-{slot}-{w}.png")), &upload);
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "manual comparison with a fixed map from tests/tablet_palette.py"]
 fn compare_tablet_palette() {

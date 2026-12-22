@@ -84,6 +84,8 @@ In either the command or the Lua launcher, use `format=png`, `format=png8`, `for
 
 Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](rex-traffic.md#one-minute-on-an-iphone) at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain.
 
+**For a smoother glow**, add `palette=gradient`. The viewer preferred it in a live iPhone run around the bright galaxy. A [separate replay at the earlier phone size](tablet-resolution.md#how-much-would-the-extra-detail-cost) used 20.3% fewer terminal bytes than standard at `scale=0.25 crowd=0.5`. We have no timing comparison for the live palette choice.
+
 ### Viewing from an iPad
 
 **For steady motion, start with the smaller image and a fixed half-density background.** The viewer reported [smooth playback for 4 minutes and 19 seconds](tablet-focus.md#the-ipad-run). Small stars and edges looked soft, especially when the view was small. Keep this setting if a pause would bother you more than a little blur.
@@ -96,15 +98,15 @@ For a new course each time, omit `seed=3`. In the Rust launcher use `settings = 
 
 On built-in Tailscale, the [full-density pair](tablet-motion.md#what-changed-on-the-ipad) showed more jitter at 0.25. The viewer also preferred the [half-density sky](field-density.md#how-does-density-change-the-tablet-image) in stills. With the standard palette at half density, moving from 0.21875 to 0.25 cost [25% more data in the busiest second](field-density.md#can-the-lighter-sky-pay-for-more-pixels). The long run checked the combined settings alone.
 
-**For finer detail**, try `scale=0.25 format=png8 palette=compact` with the same `fps=30 crowd=0.5`. The [short iPad run](tablet-focus.md#which-image-did-the-viewer-prefer) looked good, with visible bands around a bright galaxy. The viewer preferred `standard` in stills. It takes about 28% more terminal bytes than compact on this course.
-
-**If the bands bother you**, try the [gradient palette](tablet-focus.md#can-we-reduce-banding). It kept 30 Hz in a test terminal with more encoding work and 2.5% more terminal bytes than compact. It still needs an iPad playback check. All three larger settings have 31% more pixels to decode than the smaller one.
+**For finer detail**, try `scale=0.25` at the same `fps=30 crowd=0.5`. The viewer preferred `standard` in stills. The [short compact run](tablet-focus.md#which-image-did-the-viewer-prefer) looked good with some bands around a bright galaxy. The [gradient option](tablet-focus.md#can-we-reduce-banding) used 2.5% more terminal bytes than compact and kept the peak close to the long smooth reference. All three choices at 0.25 have 31% more pixels to decode than the reference.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 palette=gradient crowd=0.5 --stats
 ```
 
 The Rust launcher accepts `settings = { fps = 30, scale = 0.25, format = "png8", palette = "gradient", crowd = 0.5 }`. Use [the paired comparison](tablet-focus.md#compare-the-palettes-in-rex) to try compact and gradient in the same pane. Omit `palette` and return to scale 0.21875 for the long-run reference.
+
+**If the phone looks sharper at the same scale**, compare [the actual sample sizes](tablet-resolution.md). On a 1600 × 2160 pane, 0.2925 approaches the sampling density of 0.25 on a 1219 × 2070 pane. This is an experiment. We haven't established how well the larger image plays on the tablet.
 
 The experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
 

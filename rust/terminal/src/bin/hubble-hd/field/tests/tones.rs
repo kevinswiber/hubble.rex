@@ -77,9 +77,25 @@ fn measure_skips_row_wrap_and_tracks_sign_across_frames() {
 #[test]
 #[ignore = "manual iPad comparison of compact, standard and gradient PNG8"]
 fn compare_tones() {
+    compare_at([1600, 2160], 0.25, [333, 450]);
+}
+
+#[test]
+#[ignore = "manual PNG8 comparison at the earlier phone pane size"]
+fn compare_phone_tones() {
+    compare_at([1219, 2070], 0.25, [297, 505]);
+}
+
+#[test]
+#[ignore = "manual PNG8 comparison at the phone's sampling density on the tablet"]
+fn compare_larger_tablet_tones() {
+    compare_at([1600, 2160], 0.2925, [390, 527]);
+}
+
+fn compare_at(pane: [u32; 2], scale: f64, expected: [u32; 2]) {
     let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
-    let size @ [w, h] = samples(grid([1600, 2160], 1.), 0.25);
-    assert_eq!(size, [333, 450]);
+    let size @ [w, h] = samples(grid(pane, 1.), scale);
+    assert_eq!(size, expected);
     let period = Duration::from_secs_f64(1. / 30.);
     let mut encoder = Encoder::default();
     let mut upload = Vec::new();
@@ -89,7 +105,8 @@ fn compare_tones() {
         ("gradient", PaletteKind::Gradient),
     ]
     .map(|(name, kind)| (name, Palette::with_kind(kind), Vec::new()));
-    println!("\nseed,tick,variant,crc,bytes,rgb_sq,edges,jumps,change_sq");
+    println!("\nraster={w}x{h} scale={scale} crowd=0.5");
+    println!("seed,tick,variant,crc,bytes,rgb_sq,edges,jumps,change_sq");
     for seed in [3, 391] {
         let mut field = Field::new(
             seed,

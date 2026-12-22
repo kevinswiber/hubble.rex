@@ -77,7 +77,10 @@ def main():
             images.append(frame)
         views.append(dict(tick=tick, images=images))
     args.output.mkdir()
-    (args.output / "tones.html").write_text(page(views, tones=True), encoding="utf-8")
+    html = page(views, title="Which glow looks smoother?", start=2,
+                tip="Look for bands above the bright galaxy on the left in view 3. "
+                    "All three images use the same resolution.")
+    (args.output / "tones.html").write_text(html, encoding="utf-8")
     with (args.output / "tones.csv").open("w", newline="") as dest:
         summarize(groups, dest)
 
