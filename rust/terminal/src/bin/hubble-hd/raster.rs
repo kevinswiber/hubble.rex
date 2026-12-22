@@ -108,10 +108,15 @@ struct Axis {
 
 impl Axis {
     #[inline]
-    fn at(x: f32, size: u32) -> Self {
+    fn fixed(x: f32) -> u64 {
         // A power of two preserves the binary fraction. Convert once for
         // both the pixel and its weight. The unsigned cast clips at zero.
-        let fixed = ((x * 256.) as u64).min(u64::from(size - 1) << 8);
+        (x * 256.) as u64
+    }
+
+    #[inline]
+    fn clamped(fixed: u64, size: u32) -> Self {
+        let fixed = fixed.min(u64::from(size - 1) << 8);
         let lo = (fixed >> 8) as usize;
         Self {
             lo,
@@ -133,23 +138,42 @@ impl<const N: usize> Raster<N> {
     #[inline]
     pub fn sample(&self, x: f32, y: f32) -> [u8; N] {
         let [w, h] = self.size;
-        let y = Axis::at(y, h);
+        let fx = Axis::fixed(x);
+        let fy = Axis::fixed(y);
+        // Most samples use a whole 2x2 cell. Check the span once, then
+        // index both rows relative to its top left pixel.
+        if fx < u64::from(w - 1) << 8 && fy < u64::from(h - 1) << 8 {
+            let stride = w as usize;
+            let i = (fy >> 8) as usize * stride + (fx >> 8) as usize;
+            let rows = &self.pixels[i..i + stride + 2];
+            return Self::blend(
+                [&rows[0], &rows[1], &rows[stride], &rows[stride + 1]],
+                (fx & 255) as u32,
+                (fy & 255) as u32,
+            );
+        }
+        // On the last row or column, repeat the edge pixel.
+        let x = Axis::clamped(fx, w);
+        let y = Axis::clamped(fy, h);
+        let top = &self.pixels[y.lo * w as usize..];
+        let bottom = &self.pixels[y.hi * w as usize..];
         Self::blend(
-            &self.pixels[y.lo * w as usize..],
-            &self.pixels[y.hi * w as usize..],
-            Axis::at(x, w),
+            [&top[x.lo], &top[x.hi], &bottom[x.lo], &bottom[x.hi]],
+            x.weight,
             y.weight,
         )
     }
 
-    #[inline]
-    fn blend(top: &[[u8; N]], bottom: &[[u8; N]], x: Axis, fy: u32) -> [u8; N] {
-        let lerp = |row: &[[u8; N]], k: usize| {
-            u32::from(row[x.lo][k]) * (256 - x.weight) + u32::from(row[x.hi][k]) * x.weight
-        };
-        std::array::from_fn(|k| {
-            ((lerp(top, k) * (256 - fy) + lerp(bottom, k) * fy + 32768) >> 16) as u8
-        })
+    // Keep the four reads in the caller so it can use the single span check.
+    #[inline(always)]
+    fn blend([a, b, c, d]: [&[u8; N]; 4], fx: u32, fy: u32) -> [u8; N] {
+        let mut out = [0; N];
+        for k in 0..N {
+            let top = u32::from(a[k]) * (256 - fx) + u32::from(b[k]) * fx;
+            let bottom = u32::from(c[k]) * (256 - fx) + u32::from(d[k]) * fx;
+            out[k] = ((top * (256 - fy) + bottom * fy + 32768) >> 16) as u8;
+        }
+        out
     }
 
     /// Expand the samples for Kitty without changing the painting budget.
@@ -186,7 +210,7 @@ mod tests {
                 for sub in 0..=256 {
                     let boundary = pixel + sub as f32 / 256.;
                     for x in [boundary.next_down(), boundary, boundary.next_up()] {
-                        let axis = Axis::at(x, size);
+                        let axis = Axis::clamped(Axis::fixed(x), size);
                         let clamped = x.clamp(0., (size - 1) as f32);
                         let lo = clamped as usize;
                         assert_eq!(axis.lo, lo);
@@ -195,6 +219,50 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn sample_matches_clamped_neighbors_across_cell_and_image_edges() {
+        fn check<const N: usize>([w, h]: Size) {
+            let mut image = Raster::<N>::new([w, h]);
+            for (i, byte) in image.pixels.as_flattened_mut().iter_mut().enumerate() {
+                *byte = (i * 97 + 41) as u8;
+            }
+            let positions = |n: u32| {
+                let last = (n - 1) as f32;
+                [
+                    -3.,
+                    0.,
+                    0.75,
+                    1.,
+                    1.125,
+                    last.next_down(),
+                    last,
+                    last.next_up(),
+                    f32::INFINITY,
+                ]
+            };
+            for y in positions(h) {
+                for x in positions(w) {
+                    let col = Axis::clamped(Axis::fixed(x), w);
+                    let row = Axis::clamped(Axis::fixed(y), h);
+                    let expected = std::array::from_fn(|k| {
+                        let mut sum = 0;
+                        for (j, dy) in [(row.lo, 256 - row.weight), (row.hi, row.weight)] {
+                            for (i, dx) in [(col.lo, 256 - col.weight), (col.hi, col.weight)] {
+                                sum += u32::from(image.pixels[j * w as usize + i][k]) * dx * dy;
+                            }
+                        }
+                        ((sum + 32768) >> 16) as u8
+                    });
+                    assert_eq!(image.sample(x, y), expected, "{w}x{h} at ({x}, {y})");
+                }
+            }
+        }
+        for size in [[1, 1], [1, 5], [7, 1], [2, 2], [6, 4], [3, 9]] {
+            check::<3>(size);
+            check::<4>(size);
         }
     }
 

@@ -126,7 +126,15 @@ The viewer found 0.25 a little sharper. At 0.21875 the [30-second follow-up](rex
 
 **Decision.** Use 0.21875 at 30 Hz when playback needs help. Keep 0.25 as the sharper reference and leave the Mac settings alone. [Stronger lossless compression](rex-traffic.md#can-compression-keep-the-sharper-image) at 0.25 recovered about half the byte savings of the smaller scale on nine matched views. Keep the current encoder. At a similar average upload rate, 0.25 at 24 Hz is a possible fallback for detail. Its motion on the phone remains untested.
 
+## 15. Reduce field CPU at the same detail
+
+Keep the smooth phone setting (Filtered PNG8, 0.21875, 30 Hz) and the local 0.375 reference. Profile the busiest work, check reference RGB checksums and paired PNG8 uploads, then compare fresh terminal processes in both orders. Keep camera time, palette, texture detail and cadence fixed.
+
+**Decision.** Keep the [texture sampler and cloud table](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu). At 180 desktop poses they saved 12.7% of drawing CPU and 5.1% of portrait preparation CPU. All reference checksums matched. In [four local runs at the phone settings](rust-field.md#cpu-at-the-phone-settings) mean saver CPU barely moved, from 40.68% to 40.38% of a core. The result reversed with order. Don't promise smoother playback or an overall CPU saving.
+
 ## Next comparison
+
+**Separate image delivery from placement.** Three of the four longest gaps ended in a slow inline transfer followed by an interval under 18 ms. Test whether reserving part of the frame period for delivery before a fixed placement time could smooth those pairs. Check the extra delay, slow transfers, dismissals and resizes. Keep one image in flight and keep the existing defaults. Treat sender intervals and viewer playback as separate observations.
 
 **Check the sharper setting under the same load.** Run [0.25 for 30 seconds](rex-traffic.md#thirty-seconds-on-the-iphone) in a settled iPhone pane at 30 Hz, seed 3 and PNG8. Compare fine stars and bright shading alongside motion, fresh updates, missed deadlines, write time and traffic. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 

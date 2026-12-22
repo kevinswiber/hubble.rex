@@ -43,13 +43,24 @@ pub(super) fn fade(r: f32, from: f32) -> f32 {
     smooth(1., from, r)
 }
 
+type NoiseRow = [[f32; 2]; 256];
+
 /// Periodic value noise. The offsets between octaves prevent the small
 /// details lining up at the center of the lattice.
-pub(super) struct Noise(Box<[f32]>);
+pub(super) struct Noise(Box<[NoiseRow; 256]>);
 
 impl Noise {
     pub(super) fn new(rng: &mut Random) -> Self {
-        Self((0..65536).map(|_| rng.unit()).collect())
+        // Store a row's left value and horizontal difference together.
+        // The last column interpolates back to the first on the same row.
+        let mut grid = Vec::with_capacity(256);
+        for _ in 0..256 {
+            let row: [f32; 256] = std::array::from_fn(|_| rng.unit());
+            grid.push(std::array::from_fn(|x| {
+                [row[x], row[(x + 1) & 255] - row[x]]
+            }));
+        }
+        Self(grid.try_into().unwrap())
     }
 
     #[inline]
@@ -58,13 +69,10 @@ impl Noise {
         let curve = |v: f32| v * v * (3. - 2. * v);
         let (u, v) = (curve(x - ix), curve(y - iy));
         let (x, y) = ((ix as i32 & 255) as usize, (iy as i32 & 255) as usize);
-        let row = |j: usize| {
-            let left = self.0[j * 256 + x];
-            let right = self.0[j * 256 + ((x + 1) & 255)];
-            left + (right - left) * u
-        };
-        let top = row(y);
-        top + (row((y + 1) & 255) - top) * v
+        let [a, da] = self.0[y][x];
+        let [b, db] = self.0[(y + 1) & 255][x];
+        let top = a + da * u;
+        top + (b + db * u - top) * v
     }
 
     #[inline]
@@ -615,6 +623,28 @@ mod tests {
         }
         assert_eq!(points, expected);
         assert_eq!(actual.0, reference.0);
+    }
+
+    #[test]
+    fn noise_preserves_the_random_stream_and_wraps_both_axes() {
+        let mut actual = Random(47);
+        let noise = Noise::new(&mut actual);
+        let mut expected = Random(47);
+        let values: Vec<_> = (0..65536).map(|_| expected.unit()).collect();
+        for y in 0..256 {
+            for x in 0..256 {
+                let middle = |j: usize| {
+                    let a = values[256 * j + x];
+                    let b = values[256 * j + (x + 1) % 256];
+                    a + (b - a) * 0.5
+                };
+                let top = middle(y);
+                let center = top + (middle((y + 1) % 256) - top) * 0.5;
+                assert_eq!(noise.at(x as f32 + 0.5, y as f32 + 0.5), center);
+            }
+        }
+        // Later choices in the same galaxy continue this stream.
+        assert_eq!(actual.0, expected.0);
     }
 
     #[test]

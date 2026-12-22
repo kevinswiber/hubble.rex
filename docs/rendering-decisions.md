@@ -456,6 +456,30 @@ All eight runs matched the `final2` [camera times, job counts and RGB checksums]
 
 **Three variants left out.** Rows marked with `+` in the data are experiments on top of `322a6a4`. Forcing inlining in just the sampler slowed the four layers by 13.9% relative to `halves`. The compiler moved the call boundary into the level blend. Forcing both and writing out the channel loops removed the calls but gave no saving. Sorting each population by height at birth and searching the visible range saved just 0.034 ms per pose. Its low peak in one process doesn't establish a saving in portrait storage. We kept the simpler traversal.
 
+## Sampling the same pixels for less CPU
+
+After the [smooth iPhone flight](rex-traffic.md#thirty-seconds-on-the-iphone), we wanted to keep the picture, speed and requested rate. A short macOS sample of the [paired phone render](../rust/terminal/src/bin/hubble-hd/field/tests.rs) pointed to two costs. Hubble generates clouds when it prepares a galaxy. It interpolates colors every time the camera sees one. The offline render prepares whole galaxies between sparse frames, so its sample counts overstate the relative cost of preparation during playback.
+
+The [fixed pose runs](field-sampling.csv) measured the two costs separately on an M4 Max on AC power, macOS 27.2.1, Rust 1.100.0. Each fresh release process used seed 3, detail 2 and 180 quarter-second poses at 759 × 444 (scale 0.375). These are means of the three `base` runs at `538fccb` and the two `candidate` runs of the final code. The last three ran candidate, base, candidate.
+
+| Thread CPU | Original | Updated | Saving |
+| --- | ---: | ---: | ---: |
+| Sky per pose | 1.319 ms | 1.224 ms | 7.2% |
+| Large galaxies per pose | 1.692 ms | 1.405 ms | 17.0% |
+| Gas and passing stars per pose | 0.534 ms | 0.463 ms | 13.3% |
+| All four layers including foreground stars per pose | 3.566 ms | 3.114 ms | **12.7%** |
+| Prepare eight large galaxies in total | 2.056 s | 1.950 s | **5.1%** |
+
+**Check the four neighbors together.** Inside a [texture](../rust/terminal/src/bin/hubble-hd/raster.rs) the lower right neighbor is one row and one pixel past the upper left. Check that span once and blend the four colors with the same integer weights and rounding. Only the last row or column needs separate clamping. This also covers images one pixel wide or tall.
+
+The first attempt (`interior1`) took **4.178 ms**. The release code called an array construction helper at each sample. Passing four references to a small inline channel loop brought that to **3.116 and 3.133 ms** (`cells`). Those runs and the two `border` controls (3.553 and 3.529 ms) used the same cloud generator. The earlier [inlining experiment](#what-changed-in-the-profile) alone had been slower. Check generated code and time the whole draw before keeping a hint.
+
+**Store the change to the next cloud value.** The [noise table](../rust/terminal/src/bin/hubble-hd/catalog/light.rs) now pairs each random value with its difference to the next column, wrapping within the row. This preserves the random stream and interpolation order. It costs 512 KiB instead of 256 KiB while painting a galaxy. The finished portrait retains only the mipmaps.
+
+Copying just the edges into a 257 × 257 table (`border`) took 1.983 and 1.991 seconds for eight portraits. Storing both rows of each cell (`slopes1`) took 1.909 seconds and a 1 MiB table plus a temporary grid. The smaller pair table (`pairs1`) took 1.952 seconds. We kept the pairs. The extra 512 KiB bought only 43 ms over eight portraits in this single comparison. Process peaks varied across repeats, so we don't infer a memory saving from them.
+
+All 12 runs matched the camera times, portrait counts and RGB checksums of all 180 [reference poses](field-poses.csv) in `final2`. At 0.25 and 0.21875 the candidate matched all 480 [PNG8 upload lengths](phone-scale.csv). We compared the actual PNG bytes at nine poses per scale. All 18 files matched. Equal lengths alone would leave the image unverified. See the [terminal comparison](rust-field.md#cpu-at-the-phone-settings) for the cost of running the complete sender.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

@@ -145,6 +145,28 @@ Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the s
 
 The new run used less memory. CPU was close and the worst gaps grew. The [gap counters](rex-profile.md#reading-the-gap-timings) put the 56.500 ms interval at 41.676 s. Two scheduled deadlines expired between sends. There were no intervening empty ticks, resizes or shared-image waits in that interval. Its closing tick took 3.181 ms including a 0.134 ms write. The next interval was 10.269 ms. A slow final write doesn't explain the hold. These counters can't identify what delayed the tick. This single pair gives no basis to promise smoother playback or to attribute the extra holds to the changes. No Rex app or network took part.
 
+### CPU at the phone settings
+
+The [updated sampler and cloud table](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu) saved 12.7% of drawing CPU in the desktop pose test. **The whole sender was about even at the phone settings.** On the same M4 Max on AC power, we ran the previous release (`538fccb`, A) and the updated one (B) through the local test terminal. Each used seed 3, the full field, detail 2, 30 Hz, PNG8, 0.21875 scale, no rate adaptation and a 1219 × 2070 pane. Each started in a fresh process after a short payload check of each build.
+
+| [Run order](field-phone-terminal.csv) | Saver CPU, one core | Fresh images/s | Gaps over 50 ms | Longest gap | Write ending that gap | Next interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 41.39% | 29.97 | 1 | 81.958 ms | 49.346 ms | 17.633 ms |
+| B1 | 40.64% | 30.00 | 4 | 57.733 ms | 25.391 ms | 7.583 ms |
+| B2 | 40.12% | 30.00 | 7 | 59.966 ms | 28.137 ms | 5.853 ms |
+| A2 | 39.97% | 29.97 | 8 | 65.088 ms | 1.282 ms | 35.973 ms |
+
+Mean CPU moved from 40.68% to 40.38%. It fell in the first pair and rose in the reverse pair. The automatic clock expired no ticks. A2's longest gap included an intervening tick without a placement. The other three longest gaps each ended in a slow transfer, then a short interval. The updated runs had more gaps over 50 ms in total despite lower maxima. There's no consistent improvement in pacing here. These are sender intervals. No Rex app, phone or remote connection participated.
+
+To reproduce, run the short check on each binary, then the timing command in both orders. The 31-second guard leaves a second for the 30-second timer to close. Only the short check decodes the images.
+
+```fish
+set trial python3 tests/terminal.py --rust --expect-timer --pane 53x46x23x45
+set phone scene=field seed=3 fps=30 scale=0.21875 format=png8
+$trial --check-motion --stats --seconds 2.5 $phone seconds=1.35
+$trial --timing-only --seconds 31 --window 0 10 --window 10 20 --window 20 30 $phone seconds=30
+```
+
 ### How much memory can detail save?
 
 We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, first in order 1, 0, 2 and then in order 2, 0, 1 after two memory changes. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame. These are the [updated results](field-resources.csv) at `906656a`.
