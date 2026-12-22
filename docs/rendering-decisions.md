@@ -560,7 +560,7 @@ The [independent decoder](../tests/png8_reader.py) matched all 1,796 fresh place
 
 These are the scheduled blend times. At normal speed the first group [enters](../rust/terminal/src/bin/hubble-hd/field/journey.rs) at `6 × log2(0.42 / 0.17)`, about 7.829 camera seconds. Its [detailed portraits](../rust/terminal/src/bin/hubble-hd/field.rs) can start to replace the previews six seconds earlier. The fade takes 1.2 seconds. A late portrait can shift that transition. All 120 positions from 23 seconds up to 27 seconds matched during the bright approach.
 
-The images agreed even though the timestamps in `elapsed_us` differed on 897 of the 898 placements. The longest interval grew from 46.812 ms to 51.066 ms on the repeat. This shows how a repeated image sequence can have different timing at the sender. We still need the [same control in a phone pane](rust-field.md#compare-placement-times-in-one-pane) to associate a visual observation with the new measurements.
+The images agreed even though the timestamps in `elapsed_us` differed on 897 of the 898 placements. The longest interval grew from 46.812 ms to 51.066 ms on the repeat. This shows how a repeated image sequence can have different timing at the sender. We then tried the [same control on the phone](#did-the-phone-control-change-color).
 
 **Why compare checksums?** The older [offline scale test](rex-traffic.md#where-the-phone-images-get-larger) and both new flights each used 92,529 bytes at the nominal 12.5-second position. Yet the saved 260 × 441 PNG had checksum `4029217277`, while both timed runs gave `1508599613`. All three used the same palette. The offline test used an earlier build, finished portraits synchronously and sampled exact quarter seconds. The live clock rounds a period to 33,333,333 nanoseconds, so tick 375 falls 125 nanoseconds before 12.5 seconds. These comparisons illustrate the limits of equal lengths. They don't isolate the cause or magnitude of that pixel difference.
 
@@ -568,7 +568,22 @@ The images agreed even though the timestamps in `elapsed_us` differed on 897 of 
 
 Three checks covered other cases. At 0.25 the decoder matched all 43 images at 297 × 505. Resizing before a delayed placement at 4 Hz and `place_ms=100` left six uploads but only five new images. All five matched, and the discarded upload contributed no checksum. A full-color PNG run correctly reported no indexed checksums.
 
-A mismatch at the same camera position and pane size would give us a specific image to investigate. If the second flight still looks softer with matching checksums, check unpaired frames and changes to the pane first. Presentation timing, scaling and viewing conditions remain open questions.
+### Did the phone control change color?
+
+**The viewer thought the second flight still looked a little softer and possibly warmer.** The sender's [PNG8 checksums](rex-profile.md#collect-another-trace) matched at **898 of 898 shared camera positions**, including the palette and pixel indices. The first flight had one extra image. The second had none that were unique to it.
+
+For [runs 7 and 8](iphone-placement.csv) on 21 December 2026, the viewer ran [`--control`](rust-field.md#compare-placement-times-in-one-pane) from the same iPhone pane. Both 30-second flights used immediate placement, seed 3, Filtered, PNG8, 30 Hz, scale 0.21875 and detail 2. The pane stayed at 1219 × 2070 and Hubble drew 260 × 441 images throughout.
+
+| Flight | Fresh images | Fresh Hz | Uploads | Saver CPU | p95 error | Short / late | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 899 | 30.000 | 79.62 MB | 40.2% | 7.871 ms | 0 / 0 | 48.029 ms |
+| Second | 898 | 29.997 | 79.52 MB | 39.8% | 8.389 ms | 2 / 1 | 56.959 ms |
+
+The longest second-flight gap ended at 17.660 seconds. The closing tick spent 25.073 ms writing. Neither flight missed a scheduled tick. A change in the time between placements can affect motion. These measurements give no evidence of a systematic change to the source colors or sharpness. The phone's display timing, scaling and color remain unmeasured. [Apple describes](https://support.apple.com/en-us/109351) how True Tone responds to ambient light and Night Shift can warm the display. We don't know whether either setting was active or changed.
+
+**Why one extra image?** All four phone pairs sent 899 fresh images first and 898 second, including the reversed and identical pairs. The [camera](../rust/terminal/src/bin/hubble-hd/present.rs) starts moving when its first image is ready. At a fixed stop time, starting one tick later can leave off the final image while preserving smooth motion. A missed position during playback can also reduce the count. The original summary didn't identify the unpaired position, so we can't tell which happened here. The CSV records rounded upload MB per flight. The shared and matching counts apply to a pair, and blanks mean unmeasured.
+
+**Decision.** Keep the palette, scale options and immediate placement. Judge color and fine detail with both scales visible on the same still. Use the timed flights to check motion and cost. A checksum mismatch on a shared pose would be a reason to investigate the painter again.
 
 ## What to record next
 

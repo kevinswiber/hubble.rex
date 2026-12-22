@@ -20,7 +20,7 @@ def trace(delay, width=1219):
         rows.append(dict(
             ticks=i+1, scheduled_us=slot, elapsed_us=slot + 2000 + delay * 1000,
             width=width, height=2070, resizes=0, limit_reached=int(i == 3), expired_ticks=0,
-            batches=i, skies=images, spirals=images, pose_us=66667 if i == 3 else 0,
+            batches=i, skies=images, spirals=images, uploads=images, pose_us=66667 if i == 3 else 0,
             upload_bytes=images * 1000, process_cpu_us=i * 5000, paint_cpu_us=0,
             encode_cpu_us=0, write_cpu_us=0, paint_us=0, encode_us=0,
             write_us=1000 * i, place_wait_us=images * delay * 1000,
@@ -78,6 +78,7 @@ class TerminalImages(unittest.TestCase):
 class Placement(unittest.TestCase):
     def test_reports_all_fresh_gaps_and_only_the_last_ticks_work(self):
         result = placement.report(trace(8), 0.21875, 8)
+        self.assertIn("first image 43.3 ms (tick 2)  last pose 0.067s  jumps 1", result)
         self.assertIn("2 images  15.000 Hz", result)
         self.assertIn("p95 error 33.333 ms  short 0  late 1", result)
         self.assertIn("mean offset 10.000 ms  longest 66.666 ms", result)
@@ -107,6 +108,8 @@ class Placement(unittest.TestCase):
                 self.assertLess(text.index(labels[0]), text.index(labels[1]))
                 self.assertEqual("297x505" in text, scales)
                 self.assertEqual("checksums matched at 2/2" in text, not scales)
+                self.assertIn("2 shared poses. Unpaired images 0 / 0.", text)
+                self.assertEqual("Mean upload at shared poses" in text, scales)
 
     def test_control_repeats_the_baseline_and_needs_checksums(self):
         with patch.object(placement, "flight", return_value=trace(0)) as run, redirect_stdout(StringIO()) as output:
@@ -128,13 +131,56 @@ class Placement(unittest.TestCase):
         result = placement.compare_images(a, b)
         self.assertIn("matched at 2/2", result)
         self.assertIn("Unpaired images 1 / 0", result)
+        self.assertIn("Flight 1 only at 0.033s (skipped in the other flight)", result)
         b[1]["height"] = 2205
         b[3]["png8_crc32"] = 123
         result = placement.compare_images(a, b)
         self.assertIn("matched at 0/1", result)
         self.assertIn("Unpaired images 2 / 1", result)
+        self.assertIn("Flight 2 only at 0.000s (different pane size)", result)
+        self.assertIn("Flight 1 only at 0.033s (skipped in the other flight)", result)
         self.assertIn("First mismatch at camera time 0.067s", result)
         self.assertIn("No shared", placement.compare_images(a, trace(8, width=900)))
+
+    def test_extra_last_image_is_distinct_from_a_skip_during_the_flight(self):
+        longer = trace(0)
+        longer[-1]["limit_reached"] = 0
+        longer.append(dict(longer[-1], ticks=5, scheduled_us=133333, elapsed_us=135333,
+                           batches=4, skies=3, spirals=3, uploads=3, upload_bytes=92000,
+                           pose_us=100000, png8_crc32=9, limit_reached=1))
+        for scales in [False, True]:
+            for n, (a, b) in enumerate(((longer, trace(0)), (trace(0), longer)), 1):
+                result = placement.compare_images(a, b, scales=scales)
+                self.assertIn(f"Flight {n} only at 0.100s (past the other flight's last pose)", result)
+                self.assertEqual("checksums" in result, not scales)
+                self.assertEqual("1.00 / 1.00 kB" in result, scales)
+                self.assertNotIn("skipped", result)
+
+    def test_older_trace_can_still_compare_coverage_without_claiming_pixel_matches(self):
+        old = trace(0)
+        for row in old:
+            del row["png8_crc32"]
+        self.assertEqual(placement.compare_images(trace(8), old), "2 shared poses. Unpaired images 0 / 0.")
+
+    def test_group_unpaired_poses_without_printing_a_line_per_missed_image(self):
+        own = {(n * 100000, 1219, 2070): None for n in range(7)}
+        other = {(0, 1219, 2070): None, (500000, 1219, 2205): None}
+        self.assertEqual(list(placement.unpaired_poses(1, own, other)), [
+            "  Flight 1 only at 0.100s, 0.200s, 0.300s and 1 more (skipped in the other flight).",
+            "  Flight 1 only at 0.500s (different pane size).",
+            "  Flight 1 only at 0.600s (past the other flight's last pose).",
+        ])
+
+    def test_scale_costs_exclude_an_expensive_unpaired_image_in_either_order(self):
+        a, b = trace(0), trace(0)
+        a[2].update(skies=2, uploads=2, pose_us=33333, upload_bytes=91000)
+        a[3].update(skies=3, uploads=3, upload_bytes=94000)
+        self.assertIn("2.00 / 1.00 kB", placement.compare_images(a, b, scales=True))
+        self.assertIn("1.00 / 2.00 kB", placement.compare_images(b, a, scales=True))
+        for change in [dict(resizes=1), dict(uploads=4)]:
+            a[3].update(resizes=0, uploads=3)
+            a[3].update(change)
+            self.assertNotIn("Mean upload", placement.compare_images(a, b, scales=True))
 
     def test_invalid_or_stale_checksum_cannot_create_a_match(self):
         for tick, value in [(0, 0), (1, -2), (1, 2**32), (2, 7), (3, -1)]:

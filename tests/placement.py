@@ -73,6 +73,8 @@ def report(rows, scale, delay):
     return (
         f"scale={scale}  place_ms={delay}  resizes={rows[-1]['resizes']}\n"
         f"{pane_history(rows, scale)}\n"
+        f"  first image {fresh[0]['elapsed_us'] / 1000:.1f} ms (tick {fresh[0]['ticks']})  "
+        f"last pose {fresh[-1]['pose_us'] / 1e6:.3f}s  jumps {summary['pose_multi_tick_steps']}\n"
         f"  {len(fresh)} images  {hz:.3f} Hz  {summary['process_cpu_pct']:.1f}% CPU  "
         f"{rows[-1]['upload_bytes'] / 1e6:.2f} MB uploaded\n"
         f"  p95 error {summary['fresh_p95_error_ms']:.3f} ms  short {summary['fresh_short']}  "
@@ -83,22 +85,67 @@ def report(rows, scale, delay):
     )
 
 
-def compare_images(first, second):
+def mean_upload_bytes(rows, images, shared):
+    """Mean bytes at shared poses, only for one complete transfer per fresh tick."""
+    if any(r["resizes"] or r.get("uploads") != r["skies"] for r in rows):
+        return None
+    total = 0
+    for key in shared:
+        current = images[key]
+        i = current["ticks"] - 1
+        previous = rows[i-1] if i else None
+        if current["uploads"] != (previous["uploads"] if previous else 0) + 1:
+            return None
+        total += current["upload_bytes"] - (previous["upload_bytes"] if previous else 0)
+    return total / len(shared)
+
+
+def unpaired_poses(number, own, other):
+    """Separate different endpoints from holes inside the common time range."""
+    other_times = {key[0] for key in other}
+    last = max(other_times)
+    groups = {}
+    for pose, _, _ in sorted(own.keys() - other.keys()):
+        if pose > last:
+            reason = "past the other flight's last pose"
+        elif pose in other_times:
+            reason = "different pane size"
+        else:
+            reason = "skipped in the other flight"
+        groups.setdefault(reason, []).append(pose)
+    for reason, times in groups.items():
+        examples = ", ".join(f"{us / 1e6:.3f}s" for us in times[:3])
+        if len(times) > 3:
+            examples += f" and {len(times) - 3} more"
+        yield f"  Flight {number} only at {examples} ({reason})."
+
+
+def compare_images(first, second, *, scales=False):
     """Ignore alternating Kitty IDs and join by pose and viewport, never by row number."""
     def images(rows):
-        return {(r["pose_us"], r["width"], r["height"]): r["png8_crc32"] for r in fresh_rows(rows)}
+        return {(r["pose_us"], r["width"], r["height"]): r for r in fresh_rows(rows)}
 
     a, b = images(first), images(second)
     shared = a.keys() & b.keys()
     if not shared:
         return "No shared camera poses at matching pane sizes."
-    different = [key for key in shared if a[key] != b[key]]
-    result = (f"PNG8 checksums matched at {len(shared) - len(different)}/{len(shared)} shared poses. "
-              f"Unpaired images {len(a) - len(shared)} / {len(b) - len(shared)}.")
-    if different:
-        pose, width, height = min(different)
-        result += f" First mismatch at camera time {pose / 1e6:.3f}s in {width}x{height}."
-    return result
+    result = f"{len(shared)} shared poses."
+    if not scales and all("png8_crc32" in rows[-1] for rows in (first, second)):
+        different = [key for key in shared if a[key]["png8_crc32"] != b[key]["png8_crc32"]]
+        result = f"PNG8 checksums matched at {len(shared) - len(different)}/{len(shared)} shared poses."
+        if different:
+            pose, width, height = min(different)
+            result += f" First mismatch at camera time {pose / 1e6:.3f}s in {width}x{height}."
+
+    lines = [f"{result} Unpaired images {len(a) - len(shared)} / {len(b) - len(shared)}."]
+    if scales:
+        size_a = mean_upload_bytes(first, a, shared)
+        size_b = mean_upload_bytes(second, b, shared)
+        if size_a is not None and size_b is not None:
+            lines.append(f"Mean upload at shared poses {size_a / 1000:.2f} / {size_b / 1000:.2f} kB.")
+    lines.extend(unpaired_poses(1, a, b))
+    lines.extend(unpaired_poses(2, b, a))
+    return "\n".join(lines)
 
 
 def compare(reverse=False, scales=False, control=False):
@@ -130,8 +177,7 @@ def compare(reverse=False, scales=False, control=False):
 
     print("Sender only. PNG8 at 30 Hz, seed 3. Pane pixels -> image pixels.")
     print("\n".join(reports))
-    if not scales and all("png8_crc32" in t[-1] for t in traces):
-        print(compare_images(*traces))
+    print(compare_images(*traces, scales=scales))
     if changes or len(sizes) != 1:
         print(f"Pane changed ({changes} resizes, {len(sizes)} distinct sampled sizes). Treat the runs separately.")
     else:

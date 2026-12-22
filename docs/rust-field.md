@@ -104,13 +104,13 @@ To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, for
 
 ### Compare placement times in one pane
 
-On macOS or Linux, use the [current release build](#run-it) in the pane you want to watch. Settle the pane size and leave screen recording off. To check whether the [softer second flight](rendering-decisions.md#did-the-iphone-viewer-see-a-difference) recurs with identical settings, run
+On macOS or Linux, use the [current release build](#run-it) in the pane you want to watch. Settle the pane size and leave screen recording off. To compare motion with the sharper image first, run
 
 ```fish
-python3 tests/placement.py --control
+python3 tests/placement.py --scales --reverse
 ```
 
-Watch the fine stars and bright cores separately from motion. The scene starts over after 30 seconds. Both flights use seed 3, Filtered, 30 Hz, PNG8, scale 0.21875, detail 2 and immediate placement. A key or click after the initial half-second guard stops the comparison. The [helper](../tests/placement.py) reads Hubble's trace in memory and leaves the Rex configuration and logs alone.
+Watch for holds and catch-ups through the bright approach at 23–27 seconds. The scene starts over after 30 seconds. The command above runs 0.25 first, then 0.21875. Both flights use seed 3, Filtered, 30 Hz, PNG8, detail 2 and immediate placement. A key or click after the initial half-second guard stops the comparison. The [helper](../tests/placement.py) reads Hubble's trace in memory and leaves the Rex configuration and logs alone.
 
 | Run from the checkout | First flight | Second flight |
 | --- | --- | --- |
@@ -118,9 +118,11 @@ Watch the fine stars and bright cores separately from motion. The scene starts o
 | `python3 tests/placement.py` | 0.21875, immediate | 0.21875, 8 ms offset |
 | `python3 tests/placement.py --scales` | 0.21875, immediate | 0.25, immediate |
 
-Add `--reverse` to either comparison that changes a setting. For the same scale, a current build compares [PNG8 checksums](rex-profile.md#collect-another-trace) at matching camera positions and pane sizes. Skipped positions count as unpaired. A mismatch tells us where to inspect Hubble's output. Even a perfect match leaves open which images made it to the display, how they were scaled and how long each stayed visible.
+Add `--reverse` to either comparison that changes a setting. For the same scale, a current build compares [PNG8 checksums](rex-profile.md#collect-another-trace) at matching camera positions and pane sizes. In the [iPhone control](rendering-decisions.md#did-the-phone-control-change-color) the second flight appeared softer and possibly warmer despite matching checksums. For color and sharpness, compare the same still at both scales side by side.
 
-The report shows the pane and image dimensions with the number of fresh images at each size. For example, a 1219 × 2070 pane gives 260 × 441 at 0.21875 and 297 × 505 at 0.25. The upload total counts Kitty image commands in decimal MB. To measure network traffic, use the [separate traffic test](rex-traffic.md#measure-a-remote-flight).
+The first image time starts after the terminal probes. `last pose` gives the final camera time, and `jumps` counts steps spanning more than one camera tick. A single jump can skip several positions. For unpaired images, the report lists up to three camera times per cause in each flight. The other flight may have stopped at an earlier camera position, skipped an image or used a different pane size.
+
+The report shows the pane and image dimensions with the number of fresh images at each size. For example, a 1219 × 2070 pane gives 260 × 441 at 0.21875 and 297 × 505 at 0.25. The upload total counts Kitty image commands in decimal MB. With `--scales`, the [mean upload](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) in kB compares only shared positions, in flight order. The helper omits the means after a resize or when it can't match uploads to placements. To measure network traffic, use the [separate traffic test](rex-traffic.md#measure-a-remote-flight).
 
 **Lower p95 error means more regular delivery from Hubble.** Compare that with the longest gap, the time spent writing and waiting on its last tick, and what you saw. Short and late gaps are below half a period and above one and a half periods. The offset is the average time from a scheduled tick to placement. CPU covers the saver as a percentage of one core. Treat flights with pane changes separately.
 

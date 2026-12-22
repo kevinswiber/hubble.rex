@@ -259,6 +259,33 @@ env HUBBLE_PROFILE_FRAMES="$frames" cargo test --release --locked --manifest-pat
 echo "$frames"
 ```
 
+### What does the sharper scale cost in motion?
+
+**At the same camera positions, 0.25 used 24.2% more bytes than 0.21875.** It cost more in every one of the 895 pairs. The difference grew as the bright galaxies filled the pane. From 23 seconds up to 27 seconds the increase was 26.2%.
+
+| Camera time | Shared positions | 0.21875 mean bytes | 0.25 mean bytes | Increase |
+| --- | ---: | ---: | ---: | ---: |
+| 0–10 s | 299 | 77,397 | 94,985 | 22.7% |
+| 10–20 s | 300 | 86,727 | 107,591 | 24.1% |
+| 20–30 s | 296 | 101,658 | 127,440 | 25.4% |
+| All 30 s | 895 | 88,548 | 109,944 | 24.2% |
+
+We compared a new 0.25 run with the first [0.21875 control](rendering-decisions.md#do-repeated-flights-send-the-same-images). Both ran the same `9011bd2` release binary in a simulated 1219 × 2070 terminal on one Mac with seed 3, Filtered, immediate placement, fixed 30 Hz, detail 2 and PNG8. The painter prepared the large galaxies in the background. The two runs took place at different times. We compared **Kitty image command bytes**. Rex, network traffic and the phone display were outside this test.
+
+The [per-position data](phone-scale-timed.csv) includes camera ticks 0 through 897. The smaller scale sent all 898. The larger one missed 73, 664 and 665. Those three cells are blank. Exclude them from both columns before comparing. Each complete placement had one upload, so its size was the increase in `upload_bytes` over the previous trace row. The paired totals were 79,250,582 and 98,399,841 bytes. Substituting the second 0.21875 control gave the same sizes at every position.
+
+**A long interval can have several causes.** At 0.25 the longest sender gap was 93.478 ms, ending at 22.236 s. One deadline expired and another tick had no fresh image. Of the gap, 92.072 ms passed before the closing tick woke. Its write took 1.385 ms. The image took 70.725 ms to paint but used only 7.269 ms of painter CPU. Those times overlap. We can't tell what delayed the worker or attribute the pause to resolution from this pair. In contrast, the 55.660 ms interval ending at 22.791 s included a 23.392 ms write.
+
+To repeat in a simulated terminal, use a fresh directory and the [release build](rust-field.md#run-it). The terminal checks every placed image against its decoded PNG8 bytes. Compare fresh rows by `pose_us`, `width` and `height`. In the [live comparison](rust-field.md#compare-placement-times-in-one-pane), `--scales` reports both means in flight order.
+
+```fish
+set traces (mktemp -d)
+for scale in 0.21875 0.25
+    python3 tests/terminal.py --rust --check-trace --check-motion --pane 53x46x23x45 --expect-timer --seconds 31 --save-trace "$traces/$scale.csv" scene=field seed=3 mode=filtered format=png8 fps=30 speed=1 detail=2 adaptive=0 mbps=0 seconds=30 scale=$scale place_ms=0
+end
+python3 tests/flight_profile.py "$traces/0.25.csv" --gaps-above 50
+```
+
 ### Thirty seconds on the iPhone
 
 **The viewer reported smooth motion through the end, including seconds 20–30.** On 21 December 2026, the [third scale trial](iphone-scale.csv) used Filtered, seed 3, PNG8, 30 Hz and 0.21875 scale. The pane stayed at 1219 × 2070 with one direct Tailscale app. The repaired diagnostic counted zero successful Tailscale `data.connect` requests. That count covers the server and cannot establish when the phone presented each image.
