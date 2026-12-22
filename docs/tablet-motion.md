@@ -6,7 +6,7 @@ In the [second iPad pair](rex-shared-png8.md#shared-first-on-the-ipad), both 30 
 
 **On the iPad, the viewer reported no jitter in either stretch at either rate.** On 22 December 2026 the opening (seconds 2–8) and middle (12–18) looked smooth at both 30 and 60 Hz. We have a visual report only. The viewer didn't send the browser's rate or gap counters. The last ten seconds of the field flight weren't in these clips.
 
-The 30 Hz sequence can look smooth at this scale. Doubling the rate would double the image traffic for little demonstrated benefit here. Keep 30 Hz for the next remote test and vary how the same images get to the screen. The browser downloaded the whole clip before playing it. That changes the timing, image handling and scaling as well as the network load. It doesn't tell us which part of the live path made the difference.
+The 30 Hz sequence can look smooth at this scale. Doubling the rate would double the image traffic for little demonstrated benefit here. The browser downloaded the whole clip before playing it. That changes the timing, image handling and scaling as well as the network load. We then tried [three ways to play the same pictures in Rex](#what-the-ipad-viewer-saw-in-rex) at 30 Hz.
 
 ## What to watch
 
@@ -52,7 +52,7 @@ Decode each indexed image with the [PNG reader](../tests/png8_reader.py). Map ea
 
 ## Can Rex play the same frames from memory?
 
-We can ask it to. [Kitty animation frames](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data) can travel in advance. [Animation controls](https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-animations) can then select a frame or start a sequence with a delay on each frame. [Rex for Mac preview.19](https://www.superlogical.com/rex/changelog#mac-0.1.0-preview.19) mentions animation support. Whether the iOS app actually plays the sequence at the requested rate is a separate question.
+[Kitty animation frames](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data) can travel in advance. [Animation controls](https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-animations) can then select a frame or start a sequence with a delay on each frame. [Rex for Mac preview.19](https://www.superlogical.com/rex/changelog#mac-0.1.0-preview.19) mentions animation support. The iPad viewer saw motion with both methods. We don't know the actual display rate.
 
 Use [the clip builder below](#build-a-local-copy) first. From the worktree in the Rex pane being watched, point [the test](../tests/rex_motion.py) at the local clip. The file stays on the computer hosting Rex. Allow about 26 seconds. Use an unmetered link. A key, click or resize stops the test.
 
@@ -74,11 +74,106 @@ python3 tests/rex_motion.py --observe "$scratch/site/middle.bin"
 
 `--observe` reports [the whole Mac Rex Tailscale helper](rex-traffic.md#does-ssh-change-the-path) once for the run, including setup. Playback rows use only complete sample intervals within each pass. The load row includes two seconds for settling and extends to the samples on either side. Bytes can still arrive late. Don't add these rows to the total. It checks the server, process and app set at both ends. A new stream request, background activity or multiple viewers make attribution uncertain. The display clock is never inferred from the byte counts.
 
+### What the iPad viewer saw in Rex
+
+**Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
+
+| Six-second pass | Sender p95 interval error | Longest sender gap | PTY bytes | Mac helper out during playback |
+| --- | ---: | ---: | ---: | ---: |
+| Live PNG | 7.64 ms | 51.24 ms | 18,961,755 | 27.636 Mb/s |
+| Frame numbers | 1.89 ms | 36.26 ms | 4,662 | 0.037 Mb/s |
+| Rex clock | One command | — | 29 | 0.001 Mb/s |
+
+The [recorded counters](rex-ipad-playback.csv) cover one app on [built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) at both checks, with no new data connections logged. The helper sent 30,871,631 bytes in 26.008 s overall. The playback rates above use 4.993, 5.000 and 5.000 seconds of complete samples respectively. The last window had just 468 outbound bytes. A possible pause in the final pass is worth investigating even with very little traffic. We can't line it up with a window or say whether Rex missed a frame.
+
+**Count the initial transfer.** Rex acknowledged the 90 frames in about 0.68 s. The test waited two more seconds before continuing. The helper sent 10,291,892 bytes in the 4.003 s around that step. Acknowledgements tell us what the server accepted. They don't tell us when the tablet was ready.
+
+| PTY bytes for the same pictures | First 90 | 90 more, repeating the first 90 |
+| --- | ---: | ---: |
+| Live PNG | 9,480,865 | 9,480,890 |
+| Load once, then send frame numbers | 9,482,163 + 2,331 | 2,331 |
+
+The first pass through the pictures cost **3,629 more bytes** using frame numbers. The savings came on the repeat. The live total is 180 bytes larger than the example above, consistent with one more digit per placement for the cell dimensions. Only the first live update omits a 25-byte delete. Both methods exclude titles, setup of the cached placement and cleanup. Network sample windows have different boundaries, so the table compares terminal bytes only.
+
+**Use preloading for repeatable clips.** The endless field needs another picture at each step. A short loop makes a good playback check, but its steady traffic after loading says little about the cost of that next picture. The [longer live trials](rex-shared-png8.md#what-the-ipad-viewer-saw) also varied between runs. This six-second sample can't settle the choice of delivery method.
+
 ### What we verified on the Mac
 
 On 22 December Rex server `1.1.0-snapshot.3642` in a private session acknowledged the base image and every appended frame up to 90. It returned the frame numbers. A smaller test returned an error for a missing image. Selecting frame three in a two-frame image was just as silent as a valid selection. Even an error-free exchange can't establish that a viewer displayed the frames.
 
 At 1600 × 2160 with no graphical app attached the private server accepted the complete test. Loading took about 0.19 s before the two-second pause. A separate key test restored the terminal. The first Python timer had 8.15 ms p95 interval error sending live images and 8.32 ms selecting frames. The latter should have been cheap. On an empty pseudo-terminal, 36 intervals at 30 Hz produced 9.38 ms p95 error with `select` and 2.07 ms with `poll`. Switching to `poll` gave 1.98 ms across 179 intervals between frame selections in a separate test terminal. Its longest interval was 36.08 ms. Those are command timings. The initial private Rex run used the old timer, and we verified the replacement separately without Rex.
+
+## Can the next image arrive before placement?
+
+**Keep immediate placement.** In a local test terminal, giving each transfer up to 16 ms improved typical timing a little in both orders. It added about 14 ms between a scheduled tick and placement. All four flights already kept every interval under 50 ms. The [8 ms iPhone comparison](rendering-decisions.md#did-the-iphone-viewer-see-a-difference) hadn't shown a visible advantage either.
+
+The Rust saver [uploads a hidden image](../rust/terminal/src/bin/hubble-hd/present.rs) while the last image stays visible. With `place_ms=16` it waits until at least 16 ms after the scheduled tick to send the small placement command. A long write can use the entire allowance. The next image can be painted during the wait.
+
+| In order | Reader p95 error | Reader p99 error | Longest reader gap | Mean tick to placement at sender |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate | 2.29 ms | 5.19 ms | 47.94 ms | 3.37 ms |
+| 16 ms | 1.74 ms | 2.00 ms | 36.26 ms | 17.45 ms |
+| 16 ms | 1.94 ms | 2.04 ms | 45.27 ms | 17.47 ms |
+| Immediate | 2.41 ms | 5.07 ms | 48.50 ms | 3.32 ms |
+
+In the [four 30-second flights](tablet-placements.csv), every run sent the same 91,746,277 upload bytes. The test decoded each PNG8 and checked the palette and indices against the trace. All four matched the 898 offline checksums at their scheduled camera positions. No skipped positions, resizes, late intervals or intervals shorter than half a period. Hubble used 42.3–43.7% of one CPU core.
+
+The reader records the time of the read containing the end of each synchronized update. Multiple updates in a read get the same timestamp. We use the nearest rank of absolute differences from 33⅓ ms. The offset uses the sender's clock throughout. The Mac ran an ordinary pseudo-terminal, with no Rex server, app or network in this path. [The in-pane timings](rex-shared-png8.md#shared-first-on-the-ipad) can be quite different.
+
+## How much room does a smaller image buy?
+
+**At the iPad pane size, scale 0.21875 saved 19.1% in terminal upload bytes.** A separate immediate run sent 74,178,123 bytes at the same 898 camera positions. The raster changed from 333 × 450 to 291 × 394. The iPhone viewer found [0.25 a little sharper](rust-field.md#viewing-from-a-phone). We haven't compared the two sizes visually on the iPad.
+
+| Camera seconds | Images | Mean kB at 0.25 | Mean kB at 0.21875 | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| 0–10 | 300 | 86.86 | 71.21 | 18.0% |
+| 10–20 | 300 | 98.96 | 80.26 | 18.9% |
+| 20–30 | 298 | 120.81 | 96.43 | 20.2% |
+| 23–27 within the approach | 120 | 132.24 | 104.73 | 20.8% |
+
+**The busiest second matters.** At a steady 30 Hz, the larger sequence averages 24.52 Mb/s but its largest 30 consecutive uploads need 32.70 Mb/s. The smaller one averages 19.82 Mb/s and peaks at 25.99 Mb/s over 30 uploads. This counts inline Kitty image bytes. Placement, server processing, transport framing and client work are separate.
+
+### A queue that empties before the end
+
+Imagine releasing one whole upload every 33⅓ ms into a queue that drains at a fixed rate. At 30 Mb/s, the larger sequence first has to wait at camera time 23.30 s, peaks at **240 ms waiting** at 27.33 s, then clears before the end. The smaller sequence never waits at that rate. A quiet end to a flight can hide a temporary backlog.
+
+| Assumed capacity | Peak wait at 0.25 | Peak wait at 0.21875 |
+| --- | ---: | ---: |
+| 25 Mb/s | 1,622.3 ms | 63.5 ms |
+| 30 Mb/s | 240.2 ms | 0 ms |
+| 35 Mb/s | 0 ms | 0 ms |
+
+The delay setting above can't shrink the queue. Even at 35 Mb/s the smallest 0.25 upload takes 17.9 ms to transmit. On one ordered stream a placement command scheduled 16 ms after the tick would still be behind those bytes. This model assumes an empty queue initially, unlimited buffering, no drops and no feedback. The actual [upload cap](rendering-decisions.md#pacing-between-ticks) changes the sender schedule. Rex can also transform or forward the image separately. The helper counts bytes without measuring spare capacity. This calculation cannot attribute an iPad stall to a particular link, especially one reported earlier in the flight.
+
+To explore the [interactive comparison](tablet-budget.html) locally, run the following from the repository root, then open [the chart](http://127.0.0.1:8765/tablet-budget.html). Stop the server with Ctrl-C. The slider changes only the model.
+
+```fish
+python3 -m http.server --bind 127.0.0.1 --directory docs 8765
+```
+
+### Repeat the timing and size checks
+
+On 22 December 2026 we used the [release binary](rust-field.md#run-it) from the tablet export on an M4 Max on AC, macOS 27.2.1. The two one-second setup checks preceded the four timed runs. The smaller scale had its own one-second check. Use a new output directory. The [reader](../tests/terminal.py) reports its interval errors after it checks the stream.
+
+```fish
+set scratch (mktemp -d)
+for trial in A1 B1 B2 A2 small
+    set delay 0
+    set scale 0.25
+    if string match -q 'B*' $trial
+        set delay 16
+    end
+    if test $trial = small
+        set scale 0.21875
+    end
+    python3 tests/terminal.py --rust --expect-timer --check-trace --check-motion \
+        --pane 80x54x20x40 --seconds 31 --save-trace "$scratch/$trial.csv" \
+        scene=field seed=3 mode=filtered fps=30 scale=$scale format=png8 \
+        detail=2 speed=1 adaptive=0 mbps=0 seconds=30 place_ms=$delay
+end
+```
+
+For the [per-image table](tablet-scale.csv), check that each fresh placement adds one upload. Take the increase in `upload_bytes` and align rows on camera tick. Verify `pose_us` against the [rounded clock](rex-shared-png8.md#which-timestamp-recreates-the-image) within half a microsecond. All four larger runs agreed on every upload length and checksum. The smaller run has its own checksums. To model waiting, begin with zero milliseconds. After each image of `n` bytes, the next waits `max(0, wait + 8 × n / (1000 × capacity_Mbps) − 1000 / 30)` ms before it can start. Take the largest wait across the 898 starts.
 
 ## Build a local copy
 

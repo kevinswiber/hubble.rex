@@ -576,8 +576,8 @@ elif not options.timing_only:
         expected_counts.update(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
                                skies=skies, spirals=spirals, shared_bytes=reader.bytes if shared else 0)
         if trace:
-            from flight_profile import (batch_gaps, check_deadlines, check_upload_spacing, poses,
-                                        read_trace, scheduled_ticks, summarize)
+            from flight_profile import (batch_gaps, check_deadlines, check_upload_spacing, interval_stats,
+                                        poses, read_trace, scheduled_ticks, summarize)
 
             with trace:
                 trace.seek(0)
@@ -647,6 +647,16 @@ elif not options.timing_only:
                         problems.append("expected sustained pressure, half-rate frames and a slow recovery")
             elif counts["rate_changes"] or counts["skipped_ticks"]:
                 problems.append("changed rate without adaptive=1")
+            if len(frames) > 1:
+                # The read containing the end of a synchronized update. A
+                # single read can complete several batches, including resizes.
+                gaps = [(b - a) * 1000 for a, b in zip(frames, frames[1:])]
+                timing = interval_stats(gaps, fps)
+                print(f"PTY reader batch intervals at target {fps} Hz, "
+                      f"p95 error {timing['fresh_p95_error_ms']:.3f} ms, "
+                      f"p99 error {timing['fresh_p99_error_ms']:.3f} ms, "
+                      f"longest {max(gaps):.3f} ms, "
+                      f"short {timing['fresh_short']}, late {timing['fresh_late']}")
             print(f"checked {len(rows)} trace ticks against the terminal stream")
         expected = {1} if composite or settings.get("scene") == "stars" else {1, 2}
         if images or sent or placements:

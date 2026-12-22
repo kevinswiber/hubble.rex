@@ -864,9 +864,13 @@ These are single runs of the [offline profile](rust-field.md#reproduce-the-check
 
 ## Does the iPad need 60 Hz?
 
-**Keep 30 Hz for the next remote comparison.** The viewer saw no jitter in [either preloaded stretch](tablet-motion.md#what-the-viewer-saw) at either rate. At 60 Hz, sending the additional images individually would double the PNG bytes. Test whether a stream of small frame selections or terminal playback can sustain smooth motion before increasing traffic. Include the initial transfer cost and watch for a still image.
+**Keep 30 Hz as the remote reference.** The viewer saw no jitter in [either preloaded stretch](tablet-motion.md#what-the-viewer-saw) at either rate. At 60 Hz, sending the additional images individually would double the PNG bytes.
+
+**Keep the three-second loop as a playback test.** The [iPad Rex comparison](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) cut the helper's playback traffic from 27.636 to 0.037 Mb/s by selecting images already sent. Both passes looked smooth. The viewer reported a possible stall in the final pass using the Rex clock, even with only 468 bytes sent by the helper in the middle five seconds. Nothing here identifies the cause of a stall. A new flight still needs new pictures, and sending the first 90 cost about the same either way.
 
 **Keep the connection and route distinct.** The [iOS release notes and server measurements](rex-traffic.md#does-ssh-change-the-path) give us no reason to recommend switching to SSH for smoother playback. Both paths support compression. A Rex app counted on built-in Tailscale may be using a relay, and a connected device can be looking at a different pane.
+
+**Try a smaller image before adding placement delay.** In [both orders in a local terminal](tablet-motion.md#can-the-next-image-arrive-before-placement), waiting up to 16 ms at the iPad size improved p95 interval error by about half a millisecond and added about 14 ms to mean placement time. The same upload still has to arrive. At the smaller scale the cost of the [busiest second](tablet-motion.md#how-much-room-does-a-smaller-image-buy) fell from 32.70 to 25.99 megabits. A queue can empty by the end of a flight even if it built up earlier. Check the busiest stretch and the actual viewer before drawing conclusions from a quiet terminal after exit.
 
 ## What to record next
 

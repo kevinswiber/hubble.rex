@@ -83,7 +83,7 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 On an iPad, the experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
 
-The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motion.md#what-the-viewer-saw) at 30 or 60 Hz. The browser had all the images in memory. Keep 30 Hz while investigating live playback.
+The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motion.md#what-the-viewer-saw) at 30 or 60 Hz. In [a short Rex comparison](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) at 30 Hz, both live images and preloaded frame selections looked smooth. There may have been a stall when Rex ran the animation clock. For a lower traffic option, try 0.21875 at 30 Hz. A [test terminal sized like the iPad](tablet-motion.md#how-much-room-does-a-smaller-image-buy) saw 19.1% fewer upload bytes. The effect on iPad playback and network traffic remains open.
 
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 

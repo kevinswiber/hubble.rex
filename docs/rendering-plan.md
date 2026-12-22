@@ -10,6 +10,8 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
+**On an iPad**, use the phone settings as the starting point. [Longer flights](rex-shared-png8.md#what-the-ipad-viewer-saw) varied even within one pane size. A [three-second sequence in Rex](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) looked smooth both live and with preloaded frame selections. Repetition is the reason the latter saved bytes.
+
 ## 1. Establish the visual reference · complete
 
 Use **Filtered, PNG, scale 0.375, 60 Hz** as the local quality target. Keep the 24-second seed 3 flight, normal speed, a 2560 × 1440 pane and the same camera path for comparisons. Follow a star during the slow zoom, watch for jumps at sky replacement and check the rotating dust lanes at closest approach. Include a slower camera when testing motion.
@@ -254,13 +256,17 @@ A [replay of 898 camera positions](tablet-motion.md) reproduced both aggregate i
 
 **Both stretches looked smooth on the iPad at both rates.** The [viewer report](tablet-motion.md#what-the-viewer-saw) covers 2–8 and 12–18 seconds. We have no browser timing counters from that device. Keep the field defaults and the phone recommendation unchanged.
 
-## 44. Separate image traffic from playback timing · private server checked
+## 44. Separate image traffic from playback timing · iPad comparison complete
 
-The [three-pass test](tablet-motion.md#can-rex-play-the-same-frames-from-memory) uses the same 90 pictures each time. Rex acknowledged all 90 on a private server. The first timer added jitter even on an empty terminal. With the revised timer, a local reader received all 180 frame selections, with 1.98 ms p95 interval error. Only a graphical client can establish whether the last pass animates.
+Rex acknowledged all 90 pictures on a [private server](tablet-motion.md#what-we-verified-on-the-mac). With the revised timer the [iPad viewer](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) saw smooth playback with both live images and frame numbers, with a possible stall in the final Rex clock pass. Frame selection reduced sender p95 interval error from 7.64 to 1.89 ms. The preload cost as much as sending all 90 pictures once. Keep the loop as a diagnostic and measure fresh images for the endless saver.
+
+## 45. Compare placement timing and image size · local measurements complete
+
+**Keep immediate placement.** In [four flights in a test terminal](tablet-motion.md#can-the-next-image-arrive-before-placement) at the iPad size, waiting up to 16 ms saved about 0.5 ms of p95 reader timing error at the cost of 14 ms of added delay. All 898 images matched in each run. [Scale 0.21875](tablet-motion.md#how-much-room-does-a-smaller-image-buy) reduced terminal upload bytes by 19.1% overall and 20.8% through seconds 23–27.
 
 ## Next comparison
 
-**Observe the three passes on the iPad over built-in Tailscale.** Check for a still image or missing loop before judging smoothness. Count the preload separately. Track [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) separately, even if the SSH host is also on the tailnet.
+**If iPad stalls return, try changing only the scale.** Keep the pane at 1600 × 2160 if possible and compare 0.25 with 0.21875 at 30 Hz, PNG8 and immediate placement. Separate the first 20 seconds from the busier approach. Record brightness, sharpness, visible holds, dismissal and whole-helper traffic. The [queue model](tablet-motion.md#a-queue-that-empties-before-the-end) predicts where a steady constraint could first matter. It can't identify the cause of the earlier stutters. Track [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) separately, even if the SSH host is also on the tailnet.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 
