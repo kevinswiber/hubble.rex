@@ -45,6 +45,8 @@ After `tick`, use `Clock::scheduled()` for a pose that follows the intended cade
 
 For a saver that repaints the whole image, `Cadence::new(clock.period())` can [adapt to sustained pressure](../docs/rendering-decisions.md#when-should-the-rate-change). Call `due` on each tick to decide whether to update the frame. Use `observe` to report actual work or a missed deadline and `reset_samples` on resize. Keep servicing input and cleanup while omitting a frame. This controller uses elapsed durations and needs no Rex APIs.
 
+If the saver also paces uploads, use `Cadence::interval()` after `observe`. Schedule the next upload at the later of the previous target plus that interval and the time the bytes allow. Keep the intervening tick available for painting. Calling `due` as a second gate can [turn a two-tick wait into four](../docs/rendering-decisions.md#when-the-rate-and-byte-limits-overlap).
+
 ```rust
 use kitty_graphics::Encoder;
 use std::io::{self, Write};

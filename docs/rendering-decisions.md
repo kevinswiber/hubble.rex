@@ -778,6 +778,50 @@ python3 tests/flight_profile.py "$dir/flight.csv" --check-pacing 30 1 20 --windo
 
 Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the result. The [four runs](field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
 
+## When the rate and byte limits overlap
+
+**Use a single deadline for the two limits.** With `adaptive=1`, sustained pressure can cut a 30 Hz target to 15 Hz. That permits the next image after 66.7 ms. At `mbps=8`, a 76,000-byte upload needs 76 ms. The next image can go out after 76 ms if it is ready.
+
+The old presenter skipped the tick at 33.3 ms, when it needed to start painting. It started at 66.7 ms, skipped the next tick too, then sent at 133.3 ms. Now the [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) uses the later of the rate target and the upload deadline for both planning and delivery. It can paint during a skipped tick. A resize clears the old frame deadline and keeps the charge for any bytes sent.
+
+### After the reader recovered
+
+We slowed the simulated terminal reader to about 4 Mb/s for the first two seconds of a nine-second flight. Hubble's upload budget stayed at 8 Mb/s. We chose seconds 3–6 in advance, after the reader recovered and while the controller was still at half rate.
+
+| Sender in seconds 3–6 | Before | After |
+| --- | ---: | ---: |
+| Images completed | 22 | 38 |
+| Images/s | 7.49 | **12.68** |
+| p95 gap between images | 135.10 ms | **80.40 ms** |
+| Median wait beyond the byte charge | 56.13 ms | **1.51 ms** |
+| Uploads to the terminal | 4.55 Mb/s | 7.86 Mb/s |
+| Hubble CPU, percent of one core | 8.12 | 14.31 |
+
+Before the fix all 21 intervals took four input ticks. Afterwards 23 took two and 14 took three. Camera speed stayed within 0.1% of real time in both windows. Rendering the extra frames used 6.2 more points of one core. Over the full nine seconds the sender rose from 7.90 to 11.36 images/s and CPU rose from 15.80% to 20.38%. The final second was close to 12.3 images/s in both runs, once the controller returned to full rate.
+
+With a looser 20 Mb/s upload budget and an 8 Mb/s reader for the first two seconds, the new sender held **15.02 images/s** during seconds 3–6. Here half rate set the pace. Every upload across the three flights respected the byte budget and the terminal verified all 317 fresh PNG8 checksums against their own traces. The camera times differed between flights.
+
+These are single runs on one M4 Max on AC. They isolate a scheduling problem when both limits are active. The [iPhone comparisons](#which-scale-should-we-use-on-the-phone) had both limits off. These tests give us no new evidence of phone playback.
+
+### Repeat the combined limits test
+
+Run from the checkout with a [release build](rust-flight.md#try-it). The control used `0640855`. Use a fresh output directory per build.
+
+```fish
+set dir (mktemp -d)
+python3 tests/terminal.py --rust --check-trace --check-motion --pane 53x46x23x45 \
+    --read-mbps 4 --resume-after 2 --expect-timer --seconds 10.6 \
+    --save-trace "$dir/field.csv" -- scene=field seed=3 format=png8 mode=filtered \
+    scale=0.21875 fps=30 detail=2 speed=1 adaptive=1 mbps=8 seconds=9
+python3 tests/flight_profile.py "$dir/field.csv" --check-pacing 30 1 8 --window 3 6
+```
+
+The [tick table](field-adaptive-pacing.csv) contains `original`, `revised` and `loose`. The last used `--read-mbps 8`, `mbps=20`, `seconds=8.7`, a 10.4-second timeout and `--check-pacing 30 1 20`. Use the half-open interval from 3,000,000 to 6,000,000 µs on `elapsed_us` and confirm that `rate_changes` is 1 throughout it.
+
+- For CPU, divide the change in `process_cpu_us` by elapsed time between the first and last ticks in the window. For traffic, difference `upload_bytes` across the full run first. Sum the increases in the window, multiply by eight and divide by three million.
+- Keep the rows where `images` increased. Count the intervals between them and divide by their span in seconds. Take the nearest-rank p95 of the completion gaps. Compare the change in `pose_us` with that span in µs to check camera speed.
+- Subtract the earlier image's byte charge in µs (`bytes × 8 / mbps`) from each difference in `wake_us`. The smallest margins over the full runs were 452, 106 and 248 µs. A large margin can be intentional while half rate is in effect.
+
 ## Does PNG8 need to pass through the terminal as text?
 
 **Hubble can send the shared object’s name and metadata through the PTY.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1,786 to 425 µs per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.

@@ -41,6 +41,17 @@ impl Cadence {
         self.window = Window::default();
     }
 
+    /// Time between frame targets at the current rate. If another constraint
+    /// also sets a deadline, use the later of that deadline and the last
+    /// target plus this interval. In that case, don't also gate on [Self::due].
+    pub fn interval(&self) -> Duration {
+        if self.half {
+            self.period * 2
+        } else {
+            self.period
+        }
+    }
+
     /// Ask once per tick, using the same elapsed clock as the animation.
     pub fn due(&mut self, elapsed: Duration) -> bool {
         let slot = elapsed.as_nanos() / self.period.as_nanos();
@@ -93,6 +104,7 @@ mod tests {
         let mut cadence = Cadence::new(TICK);
         let mut changes = Vec::new();
         let mut sent = Vec::new();
+        assert_eq!(cadence.interval(), TICK);
         for i in 0..600 {
             let now = TICK * i;
             if !cadence.due(now) {
@@ -102,6 +114,7 @@ mod tests {
             let cost = if i < 120 { Some(TICK * 2) } else { FAST };
             if cadence.observe(now, cost) {
                 changes.push(i);
+                assert_eq!(cadence.interval(), if i < 120 { TICK * 2 } else { TICK });
             }
         }
         assert_eq!(changes.len(), 2);

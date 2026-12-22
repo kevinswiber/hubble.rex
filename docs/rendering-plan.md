@@ -236,6 +236,10 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 [Replaying the scheduled nanoseconds](rex-shared-png8.md#which-timestamp-recreates-the-image) reproduced all 779 timed PNG8 checksums. At the printed microseconds, 673 checksums differed even though just 0.0044% of pixels changed. Use the slot and the original period for exact comparisons. [A color table for large disks](rendering-decisions.md#can-a-color-table-speed-up-large-galaxies) preserved the reference images and increased drawing time in the initial trial. Keep the original calculation.
 
+## 40. Combine adaptive and upload limits · sender check complete
+
+**Keep painting while waiting to send.** With `adaptive=1` and `mbps=8`, [a simulated reader slowdown](rendering-decisions.md#when-the-rate-and-byte-limits-overlap) exposed an extra two-tick delay after the reader recovered. Using the later deadline raised the sender from 7.49 to 12.68 images/s in seconds 3–6. Hubble CPU rose from 8.12% to 14.31% of a core. Both options remain off by default.
+
 ## Next comparison
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.

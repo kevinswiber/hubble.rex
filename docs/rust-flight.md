@@ -117,6 +117,8 @@ Watch `rate_changes` for the number of transitions and `skipped_ticks` for the u
 
 With a positive `mbps` setting, Filtered can [wake between ticks](rendering-decisions.md#pacing-between-ticks). It spaces upload starts using the size of the previous Kitty transfer, including inline encoding. Large images can still take longer than one frame. The limit applies to Hubble's local writes. Measure the remote connection separately.
 
+With both `adaptive=1` and a positive `mbps`, the [later deadline wins](rendering-decisions.md#when-the-rate-and-byte-limits-overlap). The saver can start painting during a skipped tick. A tick counted in `skipped_ticks` may also fall inside a wait for the upload budget. Count actual images with `skies`.
+
 ## Which motion changes?
 
 At 2560 × 1440 and half scale, all modes paint 1032 × 580 sky samples.

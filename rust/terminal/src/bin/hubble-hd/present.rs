@@ -42,10 +42,21 @@ impl Visible {
 struct Display {
     visible: [Option<Visible>; 2],
     next_upload: Duration,
+    next_adaptive_frame: Duration,
     batch: Vec<u8>,
 }
 
 impl Display {
+    // A resize resets the adaptive schedule, even when the event arrived
+    // before this tick. Keep the charge for bytes already written.
+    fn deadline(&self, resized: bool) -> Duration {
+        if resized {
+            self.next_upload
+        } else {
+            self.next_upload.max(self.next_adaptive_frame)
+        }
+    }
+
     fn stale(&self, request: &Request, viewport: Size) -> bool {
         request.viewport != viewport
             || match &self.visible[request.layer.slot()] {
@@ -432,15 +443,14 @@ pub fn run(
         // If the budget opens inside this tick, wake at the deadline
         // instead of spending another whole period on the previous image.
         // A resize interrupts the wait and goes through the stale check.
+        let due = display.deadline(viewport != screen.pixels);
         let (elapsed, screen) = if paced
             && (busy || pending.is_some())
-            && elapsed < display.next_upload
-            && display.next_upload < slot + period
-            && config
-                .duration
-                .is_none_or(|limit| display.next_upload < limit)
+            && elapsed < due
+            && due < slot + period
+            && config.duration.is_none_or(|limit| due < limit)
         {
-            if clock.wait_until(display.next_upload)?.is_none() {
+            if clock.wait_until(due)?.is_none() {
                 break;
             }
             clock.current()
@@ -453,7 +463,7 @@ pub fn run(
             stats.limit_reached = true;
             break;
         }
-        let Some(target) = upload_target(slot, period, elapsed, display.next_upload) else {
+        let Some(target) = upload_target(slot, period, elapsed, due) else {
             continue;
         };
         stats.ticks += 1;
@@ -478,6 +488,7 @@ pub fn run(
             viewport = screen.pixels;
             if let Some(rate) = &mut cadence {
                 rate.reset_samples();
+                display.next_adaptive_frame = Duration::ZERO;
             }
         }
         // At most one published object. Poll once per tick so wake and resize
@@ -512,7 +523,11 @@ pub fn run(
         }
         // Keep input and shared memory cleanup on the fast clock. The camera
         // still uses elapsed time even on the first frame after a rate change.
-        if let Some(rate) = &mut cadence
+        if paced {
+            // The combined deadline already limits presentation. An intervening
+            // tick can still start the paint needed when the budget opens.
+            stats.skipped_ticks += u64::from(display.next_adaptive_frame >= slot + period);
+        } else if let Some(rate) = &mut cadence
             && !rate.due(elapsed)
         {
             stats.skipped_ticks += 1;
@@ -625,6 +640,9 @@ pub fn run(
                         let worker = item.paint + item.encode;
                         let changed = rate.observe(clock.current().0, Some(worker.max(transfer)));
                         stats.rate_changes += u64::from(changed);
+                        if paced {
+                            display.next_adaptive_frame = target + rate.interval();
+                        }
                     }
                     upload = Some(item);
                 }
@@ -695,7 +713,7 @@ pub fn run(
                 slot,
                 period,
                 clock.current().0,
-                display.next_upload,
+                display.deadline(viewport != pixels),
             ) else {
                 continue;
             };
@@ -790,6 +808,44 @@ mod tests {
             paced_pose(first, ms(120), period, ms(134), due),
             Some(ms(86))
         );
+    }
+
+    #[test]
+    fn half_rate_keeps_the_paint_tick_for_a_capped_frame() {
+        let ms = Duration::from_millis;
+        let period = ms(40);
+        // The last target was 87 ms into the flight. Half rate allows the
+        // next one at 167. The byte budget can open on either side of that.
+        for (charge, expected) in [(15, 167), (79, 167), (87, 175), (133, 221)] {
+            let display = Display {
+                next_upload: next_composite(ms(87), period, ms(88), ms(charge)),
+                next_adaptive_frame: ms(87) + 2 * period,
+                ..Display::default()
+            };
+            let due = display.deadline(false);
+            assert_eq!(due, ms(expected));
+            let slot = ms(expected / 40 * 40);
+            let paint = slot - period;
+            assert_eq!(
+                paced_pose(Some(ms(87)), paint, period, paint, due),
+                Some(due - ms(87))
+            );
+            assert_eq!(upload_target(slot, period, due, due), Some(due));
+        }
+    }
+
+    #[test]
+    fn resizing_drops_the_old_frame_deadline_but_keeps_the_upload_charge() {
+        let ms = Duration::from_millis;
+        let mut display = Display {
+            next_upload: ms(157),
+            next_adaptive_frame: ms(197),
+            ..Display::default()
+        };
+        assert_eq!(display.deadline(false), ms(197));
+        assert_eq!(display.deadline(true), ms(157));
+        display.next_upload = ms(210);
+        assert_eq!(display.deadline(true), ms(210));
     }
 
     #[test]
