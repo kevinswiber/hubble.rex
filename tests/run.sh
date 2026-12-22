@@ -48,6 +48,7 @@ if have python3; then
   python3 tests/test_pose_profile.py || failed=1
   python3 tests/test_rex_traffic.py || failed=1
   python3 tests/test_phone_handoff.py || failed=1
+  python3 tests/test_rex_motion.py || failed=1
   if have luajit; then
     python3 tests/terminal.py || failed=1
     python3 tests/terminal.py --seconds 4 --check-motion --pane 100x25x8x18 --resize 200x50 \

@@ -1,0 +1,144 @@
+"""Check playback order and byte accounting without accessing Rex or a device."""
+
+import base64
+from contextlib import nullcontext, redirect_stdout
+import gzip
+from io import StringIO
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import rex_motion as motion
+from png8_reader import decode_png, field_palette
+
+
+class Motion(unittest.TestCase):
+    def test_clip_keeps_every_other_pose_and_validates_the_rest(self):
+        # The middle value contributes to reconstruction despite not being displayed.
+        values = bytes([1, 2, 4, 8] + [0] * 356)
+        with tempfile.TemporaryDirectory() as dest, patch.multiple(motion, WIDTH=1, HEIGHT=1):
+            path = Path(dest) / "small.bin"
+            path.write_bytes(gzip.compress(field_palette() + values))
+            frames = list(motion.pictures(path))
+            self.assertEqual(len(frames), 90)
+            self.assertEqual([decode_png(png, indexed=True)[2] for png in frames[:3]],
+                             [b"\1", b"\7", b"\17"])
+            for data in (field_palette() + values[:-1], field_palette() + values + b"x", bytes(768) + values):
+                path.write_bytes(gzip.compress(data))
+                with self.assertRaises(ValueError):
+                    list(motion.pictures(path))
+
+    def test_kitty_chunks_and_frame_gap(self):
+        png = bytes(range(256)) * 25
+        for frame in (0, 1, 2, 3):
+            wire = motion.upload(45, png, frame, quiet=0)
+            commands = re.findall(rb"\033_G([^;]+);([^\033]+)\033\\", wire)
+            self.assertEqual([len(body) for _, body in commands], [4096, 4096, 344])
+            self.assertEqual(b"".join(base64.b64decode(b, validate=True) for _, b in commands), png)
+            for index, (keys, _) in enumerate(commands):
+                self.assertEqual(b"a=f" in keys, bool(frame))
+                self.assertEqual(b"i=45" in keys, not index)
+                self.assertEqual(b"m=1" in keys, index < 2)
+                self.assertIn(b"q=0", keys)
+            if frame:
+                self.assertIn(f"z={motion.GAPS[frame%3]},".encode(), commands[0][0])
+        self.assertEqual(sum(motion.GAPS) * 30, 3000)
+
+    def test_two_loops_swap_images_inside_one_update(self):
+        frames = [bytes([idx]) for idx in range(90)]
+        live, selects, auto = motion.passes(40, frames, 80, 31)
+        self.assertEqual([len(live), len(selects), len(auto)], [180, 180, 1])
+        old = None
+        for i, (swap, selection) in enumerate(zip(live, selects)):
+            img = 41 + i % 2
+            payload = motion.upload(img, frames[i % 90])
+            self.assertEqual(swap, payload + motion.place(img, 80, 31, old))
+            self.assertIn(b"c=80,r=30,", swap)
+            self.assertTrue(swap.endswith(b"\033[?2026l"))
+            self.assertEqual(selection, motion.command(f"a=a,i=40,c={i%90+1},q=2"))
+            old = img
+        self.assertEqual(auto, [motion.command("a=a,i=40,s=3,v=3,q=2")])
+
+    def test_acknowledgements_are_checked_before_playback(self):
+        base = motion.command("i=40;OK")
+        good = motion.command("i=40,r=2;OK")
+        for reply in (good, base, motion.command("i=40,r=3;OK"), b"q", good+b"x"):
+            with patch.object(motion, "send") as send, patch.object(motion, "wait"), \
+                    patch.object(motion.select, "select", return_value=([0], [], [])), \
+                    patch.object(motion.os, "read", side_effect=[base[:2], base[2:], reply]):
+                if reply == good:
+                    motion.preload(40, [b"a", b"b"], None)
+                    self.assertEqual(send.call_args.args, (motion.command("a=a,i=40,r=1,z=33,q=2"),))
+                else:
+                    with self.assertRaises(motion.Stopped):
+                        motion.preload(40, [b"a", b"b"], None)
+
+    def test_traffic_edges_do_not_enter_playback(self):
+        samples = [(i, 0, n) for i, n in enumerate([0, 100, 150, 270, 300, 305, 310, 500])]
+        windows = [motion.Window("Load", 0.7, 2.6, 90, 10, []),
+                   motion.Window("Rex clock", 3.2, 6.8, 1, 10, [])]
+        _, total, load, play = motion.traffic(samples, windows)
+        self.assertIn("bytes_out=500 ", total)
+        self.assertIn("bytes_out=270 ", load)
+        self.assertIn("bytes_out=10 ", play)
+        with self.assertRaises(ValueError):
+            list(motion.traffic(samples[:4] + samples[5:], windows))
+
+    def test_two_apps_can_observe_but_replacement_invalidates_the_total(self):
+        def helper(other):
+            return motion.meter.Helper("server", 42, "today", frozenset({"first", other}))
+
+        for other in ("second", "replacement"):
+            window = motion.Window("Rex clock", 0.4, 6.4, 1, 29, [])
+            samples = iter((i, 0, 100*i) for i in range(9))
+            with patch.object(motion.sys, "argv", ["rex_motion.py", "clip.bin", "--observe"]), \
+                    patch.object(motion.sys, "platform", "darwin"), \
+                    patch.object(motion.sys.stdin, "isatty", return_value=True), \
+                    redirect_stdout(StringIO()) as output, patch.object(output, "isatty", return_value=True), \
+                    patch.object(motion.os.path, "samestat", return_value=True), \
+                    patch.object(motion, "pictures", return_value=[]), \
+                    patch.object(motion, "compare", return_value=((54, 80, 1600, 2160), [window])), \
+                    patch.object(motion.meter, "helper", side_effect=[helper("second"), helper(other)]), \
+                    patch.object(motion.meter, "samples", return_value=nullcontext(samples.__next__)), \
+                    patch.object(motion.meter, "stream_report", return_value=("status", True)):
+                if other == "second":
+                    motion.main()
+                    self.assertIn("connections at both checks = 2", output.getvalue())
+                    self.assertIn("Whole Mac Rex Tailscale helper", output.getvalue())
+                    self.assertNotIn("first", output.getvalue())
+                else:
+                    with self.assertRaisesRegex(ValueError, "discard traffic"):
+                        motion.main()
+                    self.assertNotIn("bytes_out", output.getvalue())
+
+    def test_wait_uses_bounded_polls_and_checks_input_even_after_deadline(self):
+        with patch.object(motion, "pane", return_value=(1, 2)), \
+                patch.object(motion.select, "poll") as events, \
+                patch.object(motion.time, "monotonic", side_effect=[0.0, .0625, .064]), \
+                patch.object(motion.os, "read", return_value=b"q"):
+            waiter = events.return_value
+            waiter.poll.side_effect = [[], [], [(0, motion.select.POLLIN)]]
+            with self.assertRaisesRegex(motion.Stopped, "input received"):
+                motion.wait(.063, (1, 2))
+            self.assertEqual([c.args[0] for c in waiter.poll.call_args_list], [50, 1, 0])
+
+    def test_key_or_resize_restores_terminal_and_deletes_only_own_ids(self):
+        for reason in ("input received", "pane changed"):
+            with patch.object(motion, "pane", return_value=(30, 80, 1600, 2160)), \
+                    patch.object(motion.secrets, "randbelow", return_value=0), \
+                    patch.object(motion.termios, "tcgetattr", return_value="saved"), \
+                    patch.object(motion.tty, "setraw"), patch.object(motion.termios, "tcsetattr") as restore, \
+                    patch.object(motion, "send") as send, \
+                    patch.object(motion, "wait", side_effect=motion.Stopped(reason)):
+                with self.assertRaisesRegex(motion.Stopped, reason):
+                    motion.compare([b"x"] * 90)
+                restore.assert_called_once_with(0, motion.termios.TCSANOW, "saved")
+                cleanup = send.call_args.args[0]
+                self.assertEqual(re.findall(rb"d=I,i=(\d+)", cleanup), [b"100000", b"100001", b"100002"])
+                self.assertTrue(cleanup.endswith(b"\033[?25h\033[?1049l"))
+
+
+if __name__ == "__main__":
+    unittest.main()

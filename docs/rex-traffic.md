@@ -53,7 +53,7 @@ With advance knowledge of every interval and free switches, the smallest volume 
 
 ## One minute on an iPhone
 
-**The viewer reported smoother motion with indexed PNG.** The Mac's Rex Tailscale helper sent **70.9% fewer bytes** with PNG8. Hubble used another 19.26 percentage points of one CPU core, and the viewer noticed coarser shading in bright galaxies. Both observations used the Rust field, seed 3, Filtered at 30 Hz and 0.25 scale. Both started at 1219 × 2205 with one direct Tailscale app. Run the [phone commands](rust-field.md#viewing-from-a-phone) with `--stats` to see sender timing.
+**The viewer reported smoother motion with indexed PNG.** The Mac's Rex Tailscale helper sent **70.9% fewer bytes** with PNG8. Hubble used another 19.26 percentage points of one CPU core, and the viewer noticed coarser shading in bright galaxies. Both observations used the Rust field, seed 3, Filtered at 30 Hz and 0.25 scale. Both started at 1219 × 2205 with one app on built-in Tailscale. Run the [phone commands](rust-field.md#viewing-from-a-phone) with `--stats` to see sender timing.
 
 | Measurement | Automatic, shared RGB | First PNG8 palette |
 | --- | ---: | ---: |
@@ -109,9 +109,27 @@ cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd co
 
 The first command checks that the fit reproduces the embedded table. Set `HUBBLE_PALETTE_FILE` to a new file path to save a candidate instead. The second prints the per-frame results. Set `HUBBLE_PROFILE_FRAMES` to an existing empty directory to save the PNGs from the upload commands. The test completes portrait preparation synchronously so both encoders see the same pixels.
 
+## Does SSH change the path?
+
+**Keep built-in Tailscale as a remote test case.** We have no matched result showing that switching to SSH helps. [Rex for iOS 0.1.1](https://www.superlogical.com/rex/changelog#ios-0.1.1) documents compression of terminal output and images on **both** paths. That doesn't guarantee identical handling or latency. [An SSH connection can itself use Tailscale](https://www.superlogical.com/rex/changelog#ios-0.1.0-1971).
+
+| How the viewer reaches Rex | What a measurement on the host tells us |
+| --- | --- |
+| Rex's built-in Tailscale endpoint | The [Mac helper counter](../tests/rex_traffic.py) covers the entire server's Tailscale process. One or several apps can share it. |
+| `ssh://` to the same Mac, including SSH to a tailnet address | The server-side SSH connection can bypass that helper. A quiet helper says little about this flight. Use a separate counter for the actual SSH path. |
+| The preloaded browser page on the tailnet | The browser downloads a clip before playback and issues no image requests during it. Its [smooth playback](tablet-motion.md#what-the-viewer-saw) tells us about the pictures and player. It doesn't test Rex's stream. |
+
+**Connection type and network route are separate.** [Rex can join the tailnet as its own device](https://www.superlogical.com/rex/docs/linux/remote-access#built-in-tailscale). Its app list reports `principal.transport=tailscale` for a connection to that listener. Older reports called these “direct Tailscale apps.” We have no evidence that their packets went peer to peer. [Tailscale can connect directly, through a peer relay or through DERP](https://tailscale.com/docs/reference/connection-types). A route seen by the system's Tailscale client can differ from the route taken by Rex's node.
+
+**One iPad and one iPhone can watch the same pane.** Hubble draws once. The server can have a different amount of work for each stream. The [app and size records](rendering-decisions.md#inspect-one-shared-pane) can't establish that both devices are watching or which one is behind. Never divide total bytes by connected apps to estimate a per-viewer rate. On 22 December the viewer confirmed the iPad alone was connected at one check. Rex reported one active iOS app using built-in Tailscale and a local Mac app. That identifies the viewer for that check only.
+
+To compare connections, hold the receiving device, orientation, pane pixels, seed, rate and image format fixed. Swap the order on a second pair. Record motion, any restart or freeze, and how long the picture keeps moving after the sender stops. Check other viewers before and after. If [iOS Network Diagnostics](https://www.superlogical.com/rex/docs/reference/ios-settings#setting-developer-mode-network-diagnostics) is already on, record any path change separately. Leave missing route and display observations unknown. Keep device names, addresses and logs private.
+
+The [three-pass comparison](tablet-motion.md#can-rex-play-the-same-frames-from-memory) works with several viewers. Use its aggregate `--observe` mode only on the Mac's built-in Tailscale path. For SSH, omit that flag and compare the same pictures visually.
+
 ## Measure a remote flight
 
-To [compare the two PNG8 handoffs](rex-shared-png8.md#next-viewer-check) in one pane, use `python3 tests/phone_handoff.py`. This pairs sender checksums with whole-helper traffic. The [two iPad pairs](rex-shared-png8.md#what-the-ipad-viewer-saw) sent 101.2–102.5 MB inline and 99.7 MB shared per flight. The same ten-sample traffic averages accompanied both smooth and jittery shared playback. Add `--check` to count connected direct Tailscale apps without flying. Use `--visual` to compare playback with any number of apps and skip traffic measurement. The single-flight commands below cover other formats, longer observations after exit and aggregate traffic with several connected apps.
+To [compare the two PNG8 handoffs](rex-shared-png8.md#next-viewer-check) in one pane, use `python3 tests/phone_handoff.py`. This pairs sender checksums with whole-helper traffic. The [two iPad pairs](rex-shared-png8.md#what-the-ipad-viewer-saw) sent 101.2–102.5 MB inline and 99.7 MB shared per flight. The same ten-sample traffic averages accompanied both smooth and jittery shared playback. Add `--check` to count apps connected over built-in Tailscale without flying. Use `--visual` to compare playback with any number of apps and skip traffic measurement. The single-flight commands below cover other formats, longer observations after exit and aggregate traffic with several connected apps.
 
 The viewer liked the motion in the [iPad viewing test](rex-profile.md#a-remote-ipad-and-a-local-viewer) with a shared handoff on the Mac. To measure traffic when using the Mac server's **built-in Tailscale**, run the optional [diagnostic](../tests/rex_traffic.py) from the repository root in the pane the remote app is showing. Use a [release build](rust-flight.md#try-it) with the `seconds` option, Python 3, the Rex CLI and macOS `nettop`. Keep other remote panes quiet.
 
@@ -122,7 +140,7 @@ python3 tests/rex_traffic.py format=png
 python3 tests/rex_traffic.py
 ```
 
-Run the commands one at a time. The first only checks the counters. Look for one direct Tailscale app and little idle traffic. The next three use `scene=pass mode=filtered scale=0.375 fps=60 seconds=24.3 --stats`, with PNG between two automatic trials. Hubble runs directly on the terminal and stops on its own. A key can still end it early. Allow up to two more seconds for the last traffic samples.
+Run the commands one at a time. The first only checks the counters. Look for one app on built-in Tailscale and little idle traffic. The next three use `scene=pass mode=filtered scale=0.375 fps=60 seconds=24.3 --stats`, with PNG between two automatic trials. Hubble runs directly on the terminal and stops on its own. A key can still end it early. Allow up to two more seconds for the last traffic samples.
 
 For a [phone viewing the full field](rex-profile.md#an-iphone-viewing-the-full-field), start at 30 Hz. Use an unmetered link. Keep the phone in the same orientation and leave the pane visible. Keep these results separate from the shorter pass above.
 
@@ -148,7 +166,7 @@ If the path is empty, the script now omits `XDG_STATE_HOME` only from that last 
 - **Compare like runs.** Check the same `pane_px`, similar `batches` and the actual `format` on each [exit report](rust-flight.md#read-the-exit-summary). The script keeps Hubble's stats but withholds network results if the flight sends no updates or ends early. The default also rejects resizes. `--observe` retains traffic after a resize and labels any run with resizes or new stream requests as unsuitable for a stable comparison.
 - **Read the intervals.** By default `before` and `after` each cover about one second. `flight` runs from the sample just before launch through the first sample after exit, normally about 25 seconds for the pass. It includes probes and cleanup. The final partial second can lower the average. Compare `bytes_out` at the same duration. `out_mbps` uses the actual interval, and `peak_out_mbps` is the highest rate between consecutive readings during the flight. A busy baseline, a long tail or a reconnect makes attribution unreliable. No baseline is subtracted.
 - **Scope.** These are OS totals for the server's entire `rex-net-tailscale` process. They include protocol traffic and other users of the helper. They exclude an SSH tunnel or system Tailscale path that bypasses this helper. An app connection alone cannot establish that it is displaying this pane.
-- **Checks.** The diagnostic compares server identity, helper PID and start time, and the set of direct Tailscale apps at the endpoints. Each sample uses its receipt time on a monotonic clock. The script rejects decreasing counters and gaps outside 0.5–1.5 seconds. Changes between snapshots can still escape detection. It never reads packet contents. For presentation timing, collect viewer-side timestamps independently.
+- **Checks.** The diagnostic compares server identity, helper PID and start time, and the set of apps using built-in Tailscale at the endpoints. Each sample uses its receipt time on a monotonic clock. The script rejects decreasing counters and gaps outside 0.5–1.5 seconds. Changes between snapshots can still escape detection. It never reads packet contents. For presentation timing, collect viewer-side timestamps independently.
 
 ### Does traffic continue after exit?
 
@@ -174,7 +192,7 @@ These totals cover the entire helper. A busy second can include background traff
 
 ### Ten seconds on the iPhone
 
-**The long playback delay did not recur.** On 21 December 2026 the viewer estimated eight or nine seconds of visible animation for the ten-second control above. Hubble's timer ended at 10.0046 seconds. The estimate is too coarse to measure presentation latency. The test called for screen recording to be off. The server reported one direct Tailscale app. The terminal started at 1219 × 2070 and resized twice. The exit report records only the initial size.
+**The long playback delay did not recur.** On 21 December 2026 the viewer estimated eight or nine seconds of visible animation for the ten-second control above. Hubble's timer ended at 10.0046 seconds. The estimate is too coarse to measure presentation latency. The test called for screen recording to be off. The server reported one app on built-in Tailscale. The terminal started at 1219 × 2070 and resized twice. The exit report records only the initial size.
 
 | Whole Rex Tailscale helper | Seconds | Bytes out | Mean Mbit/s |
 | --- | ---: | ---: | ---: |
@@ -230,7 +248,7 @@ $reader $flight fps=30 scale=0.21875 adaptive=0
 
 **The viewer noticed no stalls or jitter at 0.21875.** All 299 completed updates carried a fresh image. The longest interval between them was 36.447 ms against a 33.333 ms target. At 30 Hz, `fresh_gt25=298` is expected. Look at `fresh_late`, which counts gaps longer than 50 ms at this rate.
 
-These [two iPhone runs](iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 Hz, a ten-second timer and 30 extra traffic samples on 21 December 2026. Both reported one direct Tailscale app and started at 1219 × 2070. The [earlier control](#ten-seconds-on-the-iphone) resized twice. The smaller flight kept the same pane size throughout.
+These [two iPhone runs](iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 Hz, a ten-second timer and 30 extra traffic samples on 21 December 2026. Both reported one app on built-in Tailscale and started at 1219 × 2070. The [earlier control](#ten-seconds-on-the-iphone) resized twice. The smaller flight kept the same pane size throughout.
 
 | Measurement in run order | 0.25 | 0.21875 |
 | --- | ---: | ---: |
@@ -324,7 +342,7 @@ python3 tests/flight_profile.py "$traces/0.25.csv" --gaps-above 50
 
 ### Thirty seconds on the iPhone
 
-**The viewer reported smooth motion through the end, including seconds 20–30.** On 21 December 2026, the [third scale trial](iphone-scale.csv) used Filtered, seed 3, PNG8, 30 Hz and 0.21875 scale. The pane stayed at 1219 × 2070 with one direct Tailscale app. The repaired diagnostic counted zero successful Tailscale `data.connect` requests. That count covers the server and cannot establish when the phone presented each image.
+**The viewer reported smooth motion through the end, including seconds 20–30.** On 21 December 2026, the [third scale trial](iphone-scale.csv) used Filtered, seed 3, PNG8, 30 Hz and 0.21875 scale. The pane stayed at 1219 × 2070 with one app on built-in Tailscale. The repaired diagnostic counted zero successful Tailscale `data.connect` requests. That count covers the server and cannot establish when the phone presented each image.
 
 Hubble completed 900 ticks and sent 899 fresh images in 30.0015 seconds. The first update finished at 35.2 ms. Just **one of 898 intervals** exceeded 50 ms. It ended 1.989 seconds into the flight, well before the largest images. The 52.870 ms interval included 21.341 ms writing the closing image. The next interval was 13.330 ms. Together they spanned 66.200 ms, close to two periods at 30 Hz. No whole ticks expired and the rate never changed.
 
@@ -387,7 +405,7 @@ An interior pixel counts as a peak when its RGB sum exceeds all eight neighbors.
 
 ### Why follow one counter continuously?
 
-**First establish the path.** A same-Mac check through Rex's own Tailscale address transferred a 1,048,576-byte test file with `rex cp` and verified the bytes. Snapshots of the helper counted 1,155,728 bytes out and 55,440 in. Both adjacent idle checks saw zero bytes. This checks the counter path only. No direct Tailscale app was reported at the check.
+**First establish the path.** A same-Mac check through Rex's own Tailscale address transferred a 1,048,576-byte test file with `rex cp` and verified the bytes. Snapshots of the helper counted 1,155,728 bytes out and 55,440 in. Both adjacent idle checks saw zero bytes. This checks the counter path only. No app on built-in Tailscale was reported at the check.
 
 **Then close a socket.** A later terminal test rejected an interval because the counters fell. On this Mac we opened a UDP socket and sent 128 bytes to itself. We added another socket with 8,192 bytes in each direction, took a reading and closed just that socket. New invocations of `nettop` reported 128 → 8,320 → 128 bytes. A single running instance reported 128 → 8,320 → 8,320, then 8,384 after 64 more bytes. A smaller drop hidden inside a busy interval would silently undercount traffic. Keep one reader alive throughout the flight. This loopback check cannot establish how the OS counts every short-lived connection.
 

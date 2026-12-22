@@ -338,9 +338,9 @@ def main():
         parser.error("run inside a terminal or use --check")
     cmd = flight(args.settings)
     target = helper()
-    print(f"Whole Rex Tailscale helper on this Mac. Direct Tailscale apps connected = {len(target.apps)}", flush=True)
+    print(f"Whole Mac Rex helper. Apps on built-in Tailscale = {len(target.apps)}. Peer route unknown.", flush=True)
     if not target.apps:
-        print("No direct Tailscale viewer reported. Traffic could be unrelated to this pane.", flush=True)
+        print("No app reported on this helper. Traffic could be unrelated to this pane.", flush=True)
     elif len(target.apps) > 1:
         print("Multiple apps share these counters. Cannot isolate the flight.", flush=True)
     if not args.check:

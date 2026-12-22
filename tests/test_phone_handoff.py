@@ -134,7 +134,8 @@ class Handoff(unittest.TestCase):
             pair.main()
             counters.assert_not_called()
             run.assert_not_called()
-        self.assertIn("Found 1 direct Tailscale app", output.getvalue())
+        self.assertIn("Found 1 app on built-in Tailscale", output.getvalue())
+        self.assertIn("Peer route unknown", output.getvalue())
         self.assertNotIn("private", output.getvalue())
 
     def test_early_dismissal_stops_the_pair_and_preserves_completed_results(self):
@@ -159,7 +160,7 @@ class Handoff(unittest.TestCase):
 
     def test_ambiguous_helper_or_a_replaced_app_never_yields_a_pair(self):
         for clients in ([], ["a", "b"]):
-            with self.assertRaisesRegex(ValueError, f"one direct.*Found {len(clients)} .*--visual"):
+            with self.assertRaisesRegex(ValueError, f"one app on built-in Tailscale.*Found {len(clients)} .*--visual"):
                 self.compare(helpers=[replace(TARGET, apps=frozenset(clients))])
             self.run.assert_not_called()
             self.counters.assert_not_called()

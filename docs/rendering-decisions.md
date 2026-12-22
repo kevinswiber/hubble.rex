@@ -862,6 +862,12 @@ We sorted each population once, after generating all random traits. Every member
 
 These are single runs of the [offline profile](rust-field.md#reproduce-the-checks) on 22 December 2026 with the M4 Max on AC, Rust 1.100.0 and the renderer from `79281ba`. The test samples seed 3, detail 2, every quarter second for 45 seconds. Each trial prepared the same eight large textures synchronously outside the drawing timer. Average the `_draw_ns` columns for all four layers, including the foreground stars. The baseline also gives each layer separately. Exclude the upper endpoint when selecting a time range. The test measures the Mac painter. Encoding, terminal writes, Rex and client playback are outside this measurement.
 
+## Does the iPad need 60 Hz?
+
+**Keep 30 Hz for the next remote comparison.** The viewer saw no jitter in [either preloaded stretch](tablet-motion.md#what-the-viewer-saw) at either rate. At 60 Hz, sending the additional images individually would double the PNG bytes. Test whether a stream of small frame selections or terminal playback can sustain smooth motion before increasing traffic. Include the initial transfer cost and watch for a still image.
+
+**Keep the connection and route distinct.** The [iOS release notes and server measurements](rex-traffic.md#does-ssh-change-the-path) give us no reason to recommend switching to SSH for smoother playback. Both paths support compression. A Rex app counted on built-in Tailscale may be using a relay, and a connected device can be looking at a different pane.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

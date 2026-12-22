@@ -126,7 +126,7 @@ def comparison(runs, quiet):
 def traffic_target():
     target = meter.helper()
     if len(target.apps) != 1:
-        raise ValueError(f"Traffic comparison needs one direct Tailscale app. Found {len(target.apps)} "
+        raise ValueError(f"Traffic comparison needs one app on built-in Tailscale. Found {len(target.apps)} "
                          "on this Mac's Rex server across all panes. Use --visual to compare playback "
                          "without measuring traffic, or --check to recheck the count.")
     return target
@@ -176,13 +176,13 @@ def main():
     parser.add_argument("--reverse", action="store_true", help="send shared PNG8 first")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--visual", action="store_true", help="skip traffic measurement and allow multiple apps")
-    mode.add_argument("--check", action="store_true", help="check the direct Tailscale app count without flying")
+    mode.add_argument("--check", action="store_true", help="count apps on built-in Tailscale without flying")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("run on the Mac hosting the Rex pane")
     if args.check:
         traffic_target()
-        print("Found 1 direct Tailscale app on this Mac's Rex server. No flights started.")
+        print("Found 1 app on built-in Tailscale on this Mac's Rex server. Peer route unknown. No flights started.")
         return
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run in the Mac Rex terminal pane you are watching over Tailscale")

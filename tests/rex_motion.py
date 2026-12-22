@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Compare three ways of playing the first three seconds of a Hubble tablet clip.
+
+Run in a Rex pane on the Mac. Use an unmetered connection. Each pass restarts
+once at three seconds. A key or resize stops the comparison.
+"""
+
+import argparse
+import base64
+from contextlib import nullcontext
+from dataclasses import dataclass
+import fcntl
+import gzip
+import math
+import os
+from pathlib import Path
+import secrets
+import select
+import signal
+import struct
+import subprocess
+import sys
+import termios
+import time
+import tty
+import zlib
+
+from flight_profile import interval_stats
+from png8_reader import field_palette
+import rex_traffic as meter
+
+
+WIDTH, HEIGHT = 333, 450
+N = 90
+GAPS = (33, 34, 33)  # milliseconds, 100 ms for each three poses
+MODES = ("Live PNG", "Frame numbers", "Rex clock")
+
+
+def chunk(name, body):
+    return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+
+def pictures(path):
+    """Recover every other indexed image from tablet_motion.py, before timing."""
+    size = WIDTH * HEIGHT
+    header = struct.pack(">IIBB3x", WIDTH, HEIGHT, 8, 3)
+    with gzip.open(path, "rb") as stream:
+        palette = stream.read(768)
+        if palette != field_palette():
+            raise ValueError("expected a Hubble tablet clip with the field palette")
+        prefix = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"PLTE", palette)
+        previous = 0
+        for n in range(360):
+            delta = stream.read(size)
+            if len(delta) != size:
+                raise ValueError("incomplete tablet clip")
+            if n >= N * 2:
+                continue
+            previous ^= int.from_bytes(delta, "little")
+            if n % 2 == 0:
+                pixels = previous.to_bytes(size, "little")
+                rows = b"".join(b"\0" + pixels[i:i+WIDTH] for i in range(0, size, WIDTH))
+                yield prefix + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
+        if stream.read(1):
+            raise ValueError("excess tablet clip data")
+
+
+def command(keys, body=b""):
+    return b"\033_G" + keys.encode("ascii") + body + b"\033\\"
+
+
+def upload(image, png, frame=0, quiet=2):
+    first = f"a=f,z={GAPS[frame % 3]}," if frame else "a=t,"
+    first += f"t=d,f=100,i={image},"
+    more = "a=f," if frame else ""
+    return b"".join(command((first if i == 0 else more) + f"q={quiet},m={int(i + 3072 < len(png))};",
+                            base64.b64encode(png[i:i+3072]))
+                    for i in range(0, len(png), 3072))
+
+
+def delete(image):
+    return command(f"a=d,d=I,i={image},q=2")
+
+
+def place(image, columns, rows, old=None):
+    # Leave one text row for the name of the pass. Delete only our last image.
+    put = command(f"a=p,i={image},p=1,c={columns},r={rows-1},C=1,z=1,q=2")
+    return b"\033[?2026h\033[2;1H" + put + (delete(old) if old else b"") + b"\033[?2026l"
+
+
+def control(image, keys):
+    return command(f"a=a,i={image},{keys},q=2")
+
+
+def send(data):
+    view = memoryview(data)
+    while view:
+        n = os.write(1, view)
+        if n <= 0:
+            raise OSError("terminal write failed")
+        view = view[n:]
+
+
+class Stopped(Exception):
+    pass
+
+
+def pane():
+    return struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))
+
+
+def wait(until, size):
+    # On the test Mac, select() could add 10 ms to a 33 ms wait even
+    # without any image traffic. Keep poll interruptible during long holds.
+    events = select.poll()
+    events.register(0, select.POLLIN)
+    while True:
+        if pane() != size:
+            raise Stopped("pane changed")
+        left = math.ceil(1000 * (until - time.monotonic()))
+        if events.poll(max(0, min(50, left))):
+            os.read(0, 1024)
+            raise Stopped("input received")
+        if left <= 0:
+            return
+
+
+def preload(image, frames, size):
+    """Require the expected one-based frame ID from Rex for every append."""
+    total = 0
+    for i, png in enumerate(frames):
+        wait(0, size)
+        data = upload(image, png, i, quiet=0)
+        expected = command(f"i={image}" + (f",r={i+1}" if i else "") + ";OK")
+        send(data)
+        total += len(data)
+        deadline = time.monotonic() + 1.5
+        reply = b""
+        while expected.startswith(reply) and reply != expected:
+            if not select.select([0], [], [], max(0, deadline - time.monotonic()))[0]:
+                raise ValueError(f"no Rex acknowledgement for frame {i+1}")
+            part = os.read(0, 512)
+            if not part:
+                raise Stopped("terminal closed")
+            reply += part
+        if reply != expected:
+            raise Stopped(f"input or unexpected reply at frame {i+1}")
+    gap = control(image, f"r=1,z={GAPS[0]}")
+    send(gap)
+    return total + len(gap)
+
+
+@dataclass
+class Window:
+    name: str
+    start: float
+    end: float
+    count: int
+    nbytes: int
+    times: list
+
+    def describe(self):
+        text = f"{self.name}  {self.end-self.start:.2f}s  {self.nbytes} PTY bytes"
+        if self.times:
+            gaps = [1000*(b-a) for a, b in zip(self.times, self.times[1:])]
+            stats = interval_stats(gaps, 30)
+            return (text + f"  {self.count} writes  p95 error {stats['fresh_p95_error_ms']:.2f} ms"
+                    f"  longest {max(gaps):.2f} ms  late {stats['fresh_late']}")
+        return text + (f"  {self.count} acknowledged frames, includes 2s pause" if self.name == "Load"
+                       else "  one start command, playback unmeasured")
+
+
+def run_pass(name, script, size):
+    start = time.monotonic()
+    times = []
+    for index, data in enumerate(script):
+        wait(start + index / 30, size)
+        send(data)
+        times.append(time.monotonic())
+    wait((times[0] if len(times) == 1 else start) + 6, size)
+    return Window(name, start, time.monotonic(), len(script), sum(map(len, script)),
+                  times if len(script) > 1 else [])
+
+
+def passes(image, frames, cols, rows):
+    if len(frames) != N:
+        raise ValueError("expected 90 pictures")
+    # Only the first placement has no prior image. Keep the loop boundary
+    # synchronized, like every other swap, and reuse the encoded commands.
+    live = []
+    for i, png in enumerate(frames):
+        current = image + 1 + i % 2
+        live.append(upload(current, png) + place(current, cols, rows, image + 2 - i % 2))
+    first = upload(image + 1, frames[0]) + place(image + 1, cols, rows)
+    selects = [control(image, f"c={i+1}") for i in range(N)] * 2
+    return [first] + live[1:] + live, selects, [control(image, "s=3,v=3")]
+
+
+def compare(frames, reverse=False):
+    size = pane()
+    rows, cols = size[:2]
+    if rows < 3 or cols < 24:
+        raise ValueError("use a wider or taller pane")
+    image = 100000 + secrets.randbelow(800000)
+    scripts = passes(image, frames, cols, rows)
+    windows = []
+    original = termios.tcgetattr(0)
+    loaded = False
+    try:
+        tty.setraw(0, termios.TCSANOW)
+        send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
+        for n, mode in enumerate((2, 1, 0) if reverse else (0, 1, 2), 1):
+            if mode and not loaded:
+                send(b"\033[H\033[2KLoading 90 frames...")
+                start = time.monotonic()
+                length = preload(image, frames, size)
+                loaded = True
+                wait(time.monotonic() + 2, size)
+                windows.append(Window("Load", start, time.monotonic(), N, length, []))
+            title = f"{n}. {MODES[mode]}"
+            send(b"\033[H\033[2K" + title.encode())
+            if mode:
+                send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
+            wait(time.monotonic() + 1, size)
+            windows.append(run_pass(MODES[mode], scripts[mode], size))
+            wait(time.monotonic() + 0.5, size)
+            if mode:
+                send(control(image, "s=1"))
+                if n == 2 and reverse:
+                    send(delete(image))
+            else:
+                send(delete(image + 2))
+        return size, windows
+    finally:
+        try:
+            send(b"\033[?2026l" + b"".join(delete(image+i) for i in range(3))
+                 + b"\033[?1006l\033[?1000l\033[?25h\033[?1049l")
+        finally:
+            termios.tcsetattr(0, termios.TCSANOW, original)
+
+
+def traffic(samples, windows):
+    for a, b in zip(samples, samples[1:]):
+        meter.step(a, b)
+    yield "Whole Mac Rex Tailscale helper, all activity. Playback uses complete interior samples."
+    yield "  Total including setup, pauses and load  " + meter.interval(samples[0], samples[-1])
+    for window in windows:
+        # Include the preload and its two-second settling period. The
+        # boundaries can also include adjacent activity. Don't add to total.
+        if window.name == "Load":
+            left = max(r for r in samples if r[0] <= window.start)
+            right = min(r for r in samples if r[0] >= window.end)
+            yield "  Around load + 2s pause (includes edges)  " + meter.interval(left, right)
+        else:
+            inside = [r for r in samples if window.start <= r[0] <= window.end]
+            yield "  " + window.name + "  " + (meter.interval(inside[0], inside[-1])
+                                               if len(inside) >= 2 else "no complete samples")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
+    parser.add_argument("--reverse", action="store_true", help="play the three passes in reverse order")
+    parser.add_argument("--observe", action="store_true", help="also sample the Mac Rex Tailscale helper")
+    args = parser.parse_args()
+    if not sys.stdin.isatty() or not sys.stdout.isatty() or not os.path.samestat(os.fstat(0), os.fstat(1)):
+        parser.error("run in the Rex terminal pane you are watching")
+    if args.observe and sys.platform != "darwin":
+        parser.error("--observe requires the Mac hosting Rex")
+    print("Three six-second passes. Expect one restart halfway through each. Press a key or click to stop.",
+          flush=True)
+    frames = list(pictures(args.clip))
+    target = meter.helper() if args.observe else None
+    if target and not target.apps:
+        raise ValueError("no built-in Tailscale apps connected, omit --observe for a visual test")
+    with (meter.samples(target.pid) if target else nullcontext()) as take:
+        samples = [take()] if take else []
+        size, windows = compare(frames, args.reverse)
+        try:
+            if take:
+                while samples[-1][0] < windows[-1].end + 1:
+                    samples.append(take())
+        finally:
+            print(f"Pane {size[2]}x{size[3]}. Sender only. Each pass requests two 3s loops at 30 Hz.")
+            for window in windows:
+                print(window.describe())
+    if target:
+        final = meter.helper()
+        if target != final:
+            raise ValueError("Rex helper or connected apps changed, discard traffic comparison")
+        print(f"Built-in Tailscale app connections at both checks = {len(target.apps)}")
+        print("\n".join(traffic(samples, windows)))
+        print(meter.stream_report(target, final)[0])
+
+
+if __name__ == "__main__":
+    def stop(signum, frame):
+        raise Stopped("interrupted")
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+    try:
+        main()
+    except Stopped as error:
+        print(f"Stopped, {error}.")
+    except (OSError, ValueError, EOFError, subprocess.SubprocessError, termios.error, zlib.error) as error:
+        sys.exit(f"Cannot compare Rex playback. {error}")

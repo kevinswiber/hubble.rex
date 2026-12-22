@@ -57,7 +57,7 @@ Relative to inline, shared cut write time by **89.4%**, p95 interval error by **
 
 The highest outbound rates came in the last group of ten samples. That makes peak throughput alone a poor explanation for possible earlier jitter. Averages can hide bursts. The second pair had no new successful stream requests in the observed log window. Traffic accounting included about 0.98 seconds past each exit, followed by only 1,785 and 799 outbound bytes over three seconds. We have no iPad presentation or dismissal timestamps. The experiment cannot distinguish link variability, client buffering, display timing or the way the scene moves at 30 Hz.
 
-**Next, [play the opening and middle from memory](tablet-motion.md).** The comparison holds the common frames fixed and renders an extra step between them at 60 Hz. It tests whether the same motion looks uneven when the browser already has every image.
+**[The opening and middle looked smooth from memory](tablet-motion.md#what-the-viewer-saw).** The iPad viewer saw no jitter in either stretch at 30 or 60 Hz. This makes the scene's 30 Hz steps a less likely explanation. The browser also changed the presentation path. Keep 30 Hz and test the timing of live transfers separately.
 
 ## What moved
 
@@ -207,7 +207,7 @@ python3 tests/phone_handoff.py --reverse
 
 The [comparison](../tests/phone_handoff.py) normally runs inline then shared for 30 seconds each. `--reverse` sends shared first. Both use the field, Filtered, 30 Hz, seed 3, scale 0.25, immediate placement and no cap. A key or click during a flight cancels the comparison. Use Ctrl-C during the pause. It saves no logs or traces.
 
-`--check` counts connected direct Tailscale apps across the Mac's entire Rex server without starting a flight. One app is required for the traffic comparison. An app can count while showing a different pane. The local Mac app over a Unix socket is excluded.
+`--check` counts apps using the Mac Rex server's [built-in Tailscale connection](rex-traffic.md#does-ssh-change-the-path) without starting a flight. One app is required for this traffic comparison. An app can count while showing a different pane. The local Mac app over a Unix socket is excluded. This check can't distinguish a peer connection from a relay.
 
 **With several apps connected**, use the command below. It keeps the same flights, timing checks and image comparison. It skips the app count, network sampling and log reads. There is a three-second pause between flights. Keep track of which device you watched and whether other viewers joined or left.
 

@@ -91,6 +91,8 @@ For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start 
 
 If playback stalls, try `scale=0.21875`. In an [iPhone comparison](docs/rendering-decisions.md#which-scale-should-we-use-on-the-phone) both scales looked smooth. The smaller image used about a fifth fewer upload bytes per matched frame. Keep 0.25 for sharper detail.
 
+On the iPad, [preloaded clips](docs/tablet-motion.md) looked smooth at both 30 and 60 Hz. For live viewing, keep 30 Hz while checking [how Rex connects over Tailscale or SSH](docs/rex-traffic.md#does-ssh-change-the-path).
+
 For the LuaJIT script, try `scale=0.5` first. It keeps the usual 60 fps target and the same zoom steps. The image is softer. To limit traffic further, pace the replacement images and lower the frame rate.
 
 ```fish

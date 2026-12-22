@@ -248,13 +248,19 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 Keep the current [PNG8 encoding](rex-traffic.md#can-smaller-png8-files-keep-exactly-the-same-colors) and [sky painter](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies). Lossless compression changes bought little for their CPU cost. Skipping whole groups of distant galaxies saved 2.25% of drawing CPU at best. The extra cost during the approach at 20–30 seconds came mainly from the nearby galaxies and the passage through them. Keep that interval in the next playback check.
 
-## 43. Separate motion in the source images from live delivery · reference ready
+## 43. Separate motion in the source images from live delivery · iPad clips viewed
 
 A [replay of 898 camera positions](tablet-motion.md) reproduced both aggregate image byte counts. The largest whole-image change came at 25.7 seconds. In [four older Mac runs](rex-shared-png8.md#was-the-beginning-less-regular), the highest p95 sender error came in the first ten seconds. The handoff script now reports timing by window and counts gaps across boundaries. Neither result establishes what the iPad displayed.
 
+**Both stretches looked smooth on the iPad at both rates.** The [viewer report](tablet-motion.md#what-the-viewer-saw) covers 2–8 and 12–18 seconds. We have no browser timing counters from that device. Keep the field defaults and the phone recommendation unchanged.
+
+## 44. Separate image traffic from playback timing · private server checked
+
+The [three-pass test](tablet-motion.md#can-rex-play-the-same-frames-from-memory) uses the same 90 pictures each time. Rex acknowledged all 90 on a private server. The first timer added jitter even on an empty terminal. With the revised timer, a local reader received all 180 frame selections, with 1.98 ms p95 interval error. Only a graphical client can establish whether the last pass animates.
+
 ## Next comparison
 
-**Watch the two preloaded clips on the iPad.** Compare seconds 2–8 and 12–18 at 30 and 60 Hz with the same camera, palette and scale. Check the browser’s reported gaps before interpreting the result. If only 60 Hz looks smooth, prioritize more frequent steps within the measured traffic budget. If both look smooth, investigate live delivery and client presentation. If a jump follows a particular scene, inspect the same camera positions in the source. Keep the field defaults and the phone recommendation unchanged.
+**Observe the three passes on the iPad over built-in Tailscale.** Check for a still image or missing loop before judging smoothness. Count the preload separately. Track [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) separately, even if the SSH host is also on the tailnet.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 
