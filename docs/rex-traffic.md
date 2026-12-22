@@ -131,6 +131,8 @@ The [three-pass comparison](tablet-motion.md#can-rex-play-the-same-frames-from-m
 
 To [compare the two PNG8 handoffs](rex-shared-png8.md#next-viewer-check) in one pane, use `python3 tests/phone_handoff.py`. This pairs sender checksums with whole-helper traffic. The [two iPad pairs](rex-shared-png8.md#what-the-ipad-viewer-saw) sent 101.2–102.5 MB inline and 99.7 MB shared per flight. The same ten-sample traffic averages accompanied both smooth and jittery shared playback. Add `--check` to count apps connected over built-in Tailscale without flying. Use `--visual` to compare playback with any number of apps and skip traffic measurement. The single-flight commands below cover other formats, longer observations after exit and aggregate traffic with several connected apps.
 
+To [measure the effect of scale](tablet-motion.md#compare-the-two-scales-in-rex), run `python3 tests/phone_handoff.py --scales --reverse`. This holds the transfer at inline PNG8, runs 0.25 before 0.21875 and checks that both flights sent the same sequence of camera positions before comparing whole-helper bytes. The picture dimensions change, so matching pixels would be unexpected.
+
 The viewer liked the motion in the [iPad viewing test](rex-profile.md#a-remote-ipad-and-a-local-viewer) with a shared handoff on the Mac. To measure traffic when using the Mac server's **built-in Tailscale**, run the optional [diagnostic](../tests/rex_traffic.py) from the repository root in the pane the remote app is showing. Use a [release build](rust-flight.md#try-it) with the `seconds` option, Python 3, the Rex CLI and macOS `nettop`. Keep other remote panes quiet.
 
 ```fish

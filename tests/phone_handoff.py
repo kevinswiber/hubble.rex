@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare inline and shared PNG8 in one Rex pane on a Mac.
+"""Compare PNG8 transfers or image scales in one Rex pane on a Mac.
 
 Two 30-second flights. Use an unmetered link even with --visual. A key or
 click during a flight cancels the comparison. Only Hubble reads the terminal.
@@ -16,7 +16,7 @@ from typing import Optional
 
 import placement
 import rex_traffic as meter
-from flight_profile import check_deadlines, fresh_rows, interval_stats, summarize
+from flight_profile import check_deadlines, field_raster, fresh_rows, interval_stats, summarize
 
 SCALE = 0.25
 
@@ -45,6 +45,7 @@ class Run:
     rows: list
     before: str = ""
     traffic: Optional[meter.Traffic] = None
+    scale: float = SCALE
 
     def describe(self):
         last = self.rows[-1]
@@ -52,8 +53,8 @@ class Run:
         if stats["fresh_hz"] is None:
             raise ValueError("no elapsed time between placements")
         lines = [
-            f"{self.medium}  resizes={last['resizes']}",
-            placement.pane_history(self.rows, SCALE),
+            f"{self.medium}  scale={self.scale}  resizes={last['resizes']}",
+            placement.pane_history(self.rows, self.scale),
             f"  {last['skies']} fresh  {stats['fresh_hz']:.2f} Hz  {stats['fresh_late']} gaps >50 ms  "
             f"{stats['process_cpu_pct']:.1f}% Hubble CPU  {last['shm_waits']} shared waits",
             f"  p95 timing error {stats['fresh_p95_error_ms']:.2f} ms  "
@@ -77,18 +78,18 @@ class Run:
         ])
 
 
-def record(target, medium):
+def record(target, medium, scale=SCALE):
     with (meter.samples(target.pid) if target is not None else nullcontext()) as take:
         if take is not None:
             idle, start = take(), take()
             meter.step(idle, start)
-        result = placement.run_flight(SCALE, 0, medium)
+        result = placement.run_flight(scale, 0, medium)
         finished = time.monotonic()
         rows = placement.read_flight(result)
         last = rows[-1]
         if not last["limit_reached"]:
             return None
-        run = Run(medium, rows)
+        run = Run(medium, rows, scale=scale)
         if take is not None:
             run.traffic = meter.measure(take, start, finished, observe=True, after=3)
             run.before = meter.interval(idle, start)
@@ -112,14 +113,31 @@ def comparison(runs, quiet):
         return "Pane changed. Read the flights separately."
     if any(r["uploads"] != r["skies"] for run in runs for r in run.rows):
         return "Upload and fresh image counts differ. Read the flights separately."
-    a, b = ([(r["pose_us"], r["png8_crc32"]) for r in fresh_rows(run.rows)] for run in runs)
-    if a != b:
+    a, b = (fresh_rows(run.rows) for run in runs)
+    if [r["pose_us"] for r in a] != [r["pose_us"] for r in b]:
         return "Camera positions or images differ. Read the flights separately."
-    counts = {run.medium: run.traffic.bytes_out for run in runs}
-    if not all(counts.values()):
+    same_images = all(x["png8_crc32"] == y["png8_crc32"] for x, y in zip(a, b))
+    if runs[0].scale != runs[1].scale:
+        # The checksum includes raster dimensions. Identical sequences would
+        # suggest the scale change didn't take effect.
+        width, height = sizes.pop()
+        rasters = {field_raster(width, height, run.scale) for run in runs}
+        if len(rasters) != 2 or same_images or any(run.medium != "png8" for run in runs):
+            return "Expected two inline PNG8 sizes. Read the flights separately."
+        trial, reference = sorted(runs, key=lambda run: run.scale)
+        label = f"{trial.scale} vs {reference.scale}"
+        matched = "camera positions"
+    else:
+        if not same_images:
+            return "Camera positions or images differ. Read the flights separately."
+        by_medium = {run.medium: run for run in runs}
+        reference, trial = by_medium["png8"], by_medium["shm-png8"]
+        label = "shared vs inline"
+        matched = "images"
+    if not all(run.traffic.bytes_out for run in runs):
         return "No outbound traffic in a flight. Check which helper serves this pane."
-    change = 100 * (counts["shm-png8"] / counts["png8"] - 1)
-    return (f"Whole helper bytes out, shared vs inline {change:+.1f}% over {len(a)} matched images. "
+    change = 100 * (trial.traffic.bytes_out / reference.traffic.bytes_out - 1)
+    return (f"Whole helper bytes out, {label} {change:+.1f}% over {len(a)} matched {matched}. "
             "Check idle and after traffic for other activity.")
 
 
@@ -132,19 +150,24 @@ def traffic_target():
     return target
 
 
-def compare(reverse=False, visual=False):
+def compare(reverse=False, visual=False, scales=False):
     target = None if visual else traffic_target()
-    order = ("shm-png8", "png8") if reverse else ("png8", "shm-png8")
+    if scales:
+        order = [("png8", placement.PHONE_SCALE), ("png8", SCALE)]
+    else:
+        order = [("png8", SCALE), ("shm-png8", SCALE)]
+    if reverse:
+        order.reverse()
     note = ("Traffic measurement off. Three seconds between flights." if visual else
             "Keep the pane idle until the report appears. Three extra samples follow each flight.")
-    print("Two 30-second flights at 30 Hz, scale 0.25, seed 3. Use an unmetered link.\n"
+    print("Two 30-second flights at 30 Hz, seed 3. Use an unmetered link.\n"
           f"{note}\n"
           "A key or click during a flight stops the pair. Use Ctrl-C during the pause.", flush=True)
     runs, reports = [], []
     try:
-        for number, medium in enumerate(order, 1):
-            print(f"{number}. {medium}", flush=True)
-            run = record(target, medium)
+        for number, (medium, scale) in enumerate(order, 1):
+            print(f"{number}. {medium} scale={scale}", flush=True)
+            run = record(target, medium, scale)
             if run is None:
                 print("Stopped before the timer. No further flights.")
                 return
@@ -163,7 +186,7 @@ def compare(reverse=False, visual=False):
             scope = "Traffic unmeasured." if visual else "Whole Mac Rex Tailscale helper."
             print(f"{scope} Sender times only. Pane pixels -> image pixels.")
             print("\n".join(reports))
-    print(placement.compare_images(*(run.rows for run in runs)))
+    print(placement.compare_images(*(run.rows for run in runs), scales=scales))
     if visual:
         return
     message, quiet = meter.stream_report(target, final)
@@ -173,7 +196,8 @@ def compare(reverse=False, visual=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reverse", action="store_true", help="send shared PNG8 first")
+    parser.add_argument("--scales", action="store_true", help="compare inline PNG8 at 0.21875 then 0.25")
+    parser.add_argument("--reverse", action="store_true", help="send shared PNG8 first, or 0.25 first with --scales")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--visual", action="store_true", help="skip traffic measurement and allow multiple apps")
     mode.add_argument("--check", action="store_true", help="count apps on built-in Tailscale without flying")
@@ -186,7 +210,7 @@ def main():
         return
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run in the Mac Rex terminal pane you are watching over Tailscale")
-    compare(args.reverse, args.visual)
+    compare(args.reverse, args.visual, args.scales)
 
 
 if __name__ == "__main__":

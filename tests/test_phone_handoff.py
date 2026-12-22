@@ -57,7 +57,8 @@ class Handoff(unittest.TestCase):
         self.assertIn("no gaps ended here", middle)
         self.assertIn("n=1  p95 error 19966.67 ms  short 0  late 1", late)
 
-    def compare(self, *, reverse=False, visual=False, flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
+    def compare(self, *, reverse=False, visual=False, scales=False, flights=None, helpers=None, quiet=True,
+                outbound=(2001, 1501)):
         outputs = [process(flight()), process(flight(True))] if flights is None else flights
         streams = [samples(n) for n in outbound]
         if reverse:
@@ -72,7 +73,7 @@ class Handoff(unittest.TestCase):
                 patch.object(subprocess, "run", side_effect=outputs) as run:
             self.run, self.report = run, report
             self.helper, self.counters, self.pause = helper, counters, pause
-            pair.compare(reverse, visual)
+            pair.compare(reverse, visual, scales)
         return self.output.getvalue()
 
     def test_same_order_independent_result_and_unchanged_reference(self):
@@ -98,6 +99,51 @@ class Handoff(unittest.TestCase):
             self.assertEqual(shared, ["format=shm-png8" if a == "format=png8" else a for a in inline])
             self.assertTrue({"scene=field", "seed=3", "fps=30", "scale=0.25", "seconds=30", "place_ms=0",
                              "mbps=0", "adaptive=0", "--trace"}.issubset(inline))
+
+    def test_scale_pair_keeps_inline_settings_and_compares_camera_times_in_both_orders(self):
+        smaller = flight()
+        for row in smaller:
+            row["upload_bytes"] = 800 * row["skies"]
+        smaller[-1]["png8_crc32"] = 12
+        for reverse in (False, True):
+            text = self.compare(reverse=reverse, scales=True, flights=[process(smaller), process(flight())],
+                                outbound=(1500, 2000))
+            self.assertIn("0.21875 vs 0.25 -25.0% over 2 matched camera positions", text)
+            self.assertNotIn("checksums matched", text)
+            self.assertIn("1219x2070 -> 260x441", text)
+            self.assertIn("1219x2070 -> 297x505", text)
+            self.assertIn("1. png8 scale=" + ("0.25" if reverse else "0.21875"), text)
+            self.assertIn(("1.00 / 0.80" if reverse else "0.80 / 1.00") + " kB", text)
+            commands = [item.args[0] for item in self.run.call_args_list]
+            if reverse:
+                commands.reverse()
+            small, large = commands
+            self.assertTrue({"format=png8", "scale=0.21875", "place_ms=0", "fps=30"}.issubset(small))
+            self.assertEqual(large, ["scale=0.25" if a == "scale=0.21875" else a for a in small])
+
+    def test_scale_pair_avoids_misleading_totals(self):
+        for change, quiet, reason in [
+            ({}, True, "Expected two inline PNG8 sizes"),
+            ({"pose_us": 100000}, True, "Camera positions"),
+            ({"resizes": 1}, True, "Pane changed"),
+            ({"uploads": 3}, True, "counts differ"),
+            ({"png8_crc32": 13}, False, "unconfirmed"),
+        ]:
+            larger = flight()
+            larger[-1].update(change)
+            text = self.compare(scales=True, quiet=quiet, flights=[process(flight()), process(larger)])
+            self.assertIn(reason, text)
+            self.assertNotIn("Whole helper bytes out,", text)
+
+    def test_visual_scale_pair_never_queries_the_server(self):
+        text = self.compare(visual=True, scales=True, flights=[process(flight()), process(flight())])
+        self.assertIn("Traffic unmeasured", text)
+        self.assertIn("2 shared poses", text)
+        self.assertNotIn("helper bytes", text)
+        self.helper.assert_not_called()
+        self.report.assert_not_called()
+        self.counters.assert_not_called()
+        self.pause.assert_called_once_with(3)
 
     def test_visual_keeps_timing_and_checksums_without_reading_network_or_server_state(self):
         for reverse in (False, True):

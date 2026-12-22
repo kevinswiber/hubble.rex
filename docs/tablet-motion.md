@@ -175,6 +175,22 @@ end
 
 For the [per-image table](tablet-scale.csv), check that each fresh placement adds one upload. Take the increase in `upload_bytes` and align rows on camera tick. Verify `pose_us` against the [rounded clock](rex-shared-png8.md#which-timestamp-recreates-the-image) within half a microsecond. All four larger runs agreed on every upload length and checksum. The smaller run has its own checksums. To model waiting, begin with zero milliseconds. After each image of `n` bytes, the next waits `max(0, wait + 8 × n / (1000 × capacity_Mbps) − 1000 / 30)` ms before it can start. Take the largest wait across the 898 starts.
 
+### Compare the two scales in Rex
+
+To check how much of the local saving reaches a viewer, use the [paired test](../tests/phone_handoff.py) in the pane you're watching on the iPad. Use an unmetered link. The earlier 0.25 pairs sent about 200 MB each. Keep one app connected to the Mac's [built-in Tailscale listener](rex-traffic.md#does-ssh-change-the-path) and leave the pane size unchanged for about 75 seconds.
+
+```fish
+python3 tests/phone_handoff.py --scales --reverse
+```
+
+This runs 0.25 first, then 0.21875. Omit `--reverse` for the smaller image first. Both use inline PNG8 at 30 Hz with immediate placement, detail 2 and seed 3. Watch the opening, middle and approach separately. Did any pause line up with the bright part at 23–27 seconds? Did the smaller stars or bright galaxies lose detail? A key or click during a flight ends the pair. Use Ctrl-C during the pause.
+
+The upload means follow flight order. The whole-helper percentage always compares 0.21875 to 0.25. Both runs must cover the same camera times in the same pane, one upload per fresh image, with a stable app and stream. Different raster sizes should produce different checksums. An identical sequence suppresses the percentage. Keep the idle and after samples alongside the result because other panes can use the same helper.
+
+For a visual check over SSH or with several clients, add `--visual`. It skips the network counters and Rex logs. The [ordinary handoff test](rex-shared-png8.md#next-viewer-check) without `--scales` still varies the transfer at one size and requires matching image checksums.
+
+We checked both orders with the saved 898-position traces and simulated network counters. The report recovered 102.17 and 82.60 kB per upload at matching positions. That checks the calculation. The iPad playback and network comparison at the two scales remains open.
+
 ## Build a local copy
 
 From the worktree root, use a new output directory. The manual test writes 1,258 PNGs, including 360 extra intermediate images, and reports camera times, checksums and inline upload sizes. Allow about 130 MB for the images and the static page, plus the normal Rust build directory.
