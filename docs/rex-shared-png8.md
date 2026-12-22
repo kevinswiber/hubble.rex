@@ -1,8 +1,35 @@
 # Does passing the same PNG8 through shared memory help?
 
-**It saves work on the Mac. We still need a viewer to judge playback.** At the iPhone pane size, Rex server CPU fell from 13.21% to 10.69% of one core. Hubble and Rex together went from 52.93% to 49.66%, a **6.2%** saving. Both paths already sustained 30 images/s with no gaps over 50 ms on this private server.
+**Shared PNG8 saved work on the Mac. The first iPad comparison also favored it for motion.** The [iPad viewer](#what-the-ipad-viewer-saw) saw a large difference in smoothness with only a 2.7% change in outbound bytes. Shared ran second. We need the opposite order to tell whether that mattered.
+
+In a separate [private server test](#one-pane-in-both-orders) at the iPhone pane size, Rex server CPU fell from 13.21% to 10.69% of one core. Hubble and Rex together went from 52.93% to 49.66%, a **6.2%** saving. Both paths sustained 30 images/s with no gaps over 50 ms.
 
 Keep [inline PNG8 on the phone](rust-field.md#viewing-from-a-phone). The standalone Rust command has an experimental `format=shm-png8` for comparing the handoff to the terminal. Automatic selection and the Lua launcher leave it out. We wanted either 10% combined CPU savings in both orders or a 95% cut in write time where writes limited the frame rate. Neither happened here.
+
+## What the iPad viewer saw
+
+On 22 December 2026 the viewer ran [one pair](rex-ipad-handoff.csv) from an **iPad**. The first flight looked very choppy. The second looked much smoother. Both ran for 30 seconds with Filtered, seed 3, 30 Hz, scale 0.25, immediate placement and no pacing or adaptation. The pane stayed at 1600 × 2160, giving 333 × 450 images after the field's grid limit. **All 898 camera positions and PNG8 source checksums matched** with no extra images on either side.
+
+| In order | Inline PNG8 first | Shared PNG8 second |
+| --- | ---: | ---: |
+| Viewer report | Very choppy | Much smoother |
+| Fresh images per second at sender | 30.00 | 30.00 |
+| Gaps over 50 ms at sender | 0 | 3 |
+| p95 interval error at sender | 5.88 ms | 1.01 ms |
+| Hubble CPU, one core | 38.7% | 38.4% |
+| Total time in writes | 2,315.2 ms | 150.5 ms |
+| PTY upload bytes | 91,746,277 | 67,402 |
+| Local shared bytes | 0 | 68,574,773 |
+| Whole helper bytes out | 102,526,088 | 99,712,017 |
+| Mean / peak Mb/s out | 26.46 / 43.05 | 25.74 / 35.56 |
+
+**The local handoff changed much more than the traffic.** Elapsed write time per image fell from 2.58 to 0.17 ms, a 93.5% reduction. The 95th percentile of the absolute interval error against 33⅓ ms fell by 82.8%. Shared had the only three gaps over 50 ms. Counting late images alone would have favored the flight the viewer found choppy.
+
+The Mac's Rex Tailscale helper sent 114.2 versus 111.0 kB per fresh image. The first two groups of ten network samples averaged 22.4 and 25.8 Mb/s in both flights. The third averaged 33.8 inline and 31.5 shared. There were no new successful data stream requests in the log window. The flight samples included 0.973 and 0.976 seconds past exit. Each following three-second interval had just 442 bytes out. The CSV keeps the printed precision and uses bytes for all `_in` and `_out` columns.
+
+We have no viewer timestamps or time to dismissal for this pair. More regular writes, less bursty traffic, the order of the runs and changes on the link could all affect motion. The checksums describe the source images. A previous [same-settings phone test](rendering-decisions.md#did-the-phone-control-change-color) also found a perceived difference on the second flight. [Reverse the order](#next-viewer-check) on the same iPad before changing a recommendation.
+
+A subsequent iPhone attempt stopped at the connected-app check before the first flight. The original message omitted the count. A later check saw two connected iOS apps and another saw one. There is no iPhone playback result from that attempt.
 
 ## What moved
 
@@ -87,18 +114,27 @@ For the server test, run `hubble-hd $field format=$medium seconds=26 --trace` wi
 
 ### Next viewer check
 
-In the pane you are viewing from an iPhone over the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight), use one direct Tailscale app and an unmetered link. A pair can transfer hundreds of megabytes. Leave the phone in one orientation until the report appears. Allow about 75 seconds.
+For the iPad follow-up, keep the same orientation, pane and connected viewers if possible. Run this in the pane you are watching over the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight). **Use an unmetered link in either mode.** The first iPad pair sent about 202 MB. Allow about 75 seconds.
 
 ```fish
-python3 tests/phone_handoff.py
+python3 tests/phone_handoff.py --check
+python3 tests/phone_handoff.py --reverse
 ```
 
-The [comparison](../tests/phone_handoff.py) runs inline then shared for 30 seconds each. Both use the field, Filtered, 30 Hz, seed 3, scale 0.25, immediate placement and no cap. Add `--reverse` for a second pair in the opposite order. A key or click during a flight cancels the comparison. Use Ctrl-C during the pause. The script holds the report until sampling ends. It saves no logs or traces.
+The [comparison](../tests/phone_handoff.py) normally runs inline then shared for 30 seconds each. `--reverse` sends shared first. Both use the field, Filtered, 30 Hz, seed 3, scale 0.25, immediate placement and no cap. A key or click during a flight cancels the comparison. Use Ctrl-C during the pause. It saves no logs or traces.
 
-**Watch the last ten seconds and how promptly the animation stops.** There are three extra network samples after each flight, even when the picture disappears immediately. Time the disappearance of the image separately from the report. Use [one flight with a longer tail](rex-traffic.md#does-traffic-continue-after-exit) if the animation continues into the second flight.
+`--check` counts connected direct Tailscale apps across the Mac's entire Rex server without starting a flight. One app is required for the traffic comparison. An app can count while showing a different pane. The local Mac app over a Unix socket is excluded.
+
+**With several apps connected**, use the command below. It keeps the same flights, timing checks and image comparison. It skips the app count, network sampling and log reads. There is a three-second pause between flights. Keep track of which device you watched and whether other viewers joined or left.
+
+```fish
+python3 tests/phone_handoff.py --reverse --visual
+```
+
+**Watch the last ten seconds and how promptly the animation stops.** In traffic mode there are three extra network samples after each flight, even when the picture disappears immediately. Time the disappearance of the image separately from the report. Use [one flight with a longer tail](rex-traffic.md#does-traffic-continue-after-exit) if the animation continues into the second flight.
 
 **Read the two byte counts separately.** PTY upload bytes and shared bytes cover the local handoff. Helper bytes out per fresh image divide the whole helper's outgoing bytes by Hubble's fresh placements, including images a viewer might skip. The flight ends at the first sample after Hubble exits. The report shows the extra fraction of a second counted there and lists the following three samples separately. Compare idle and after traffic before attributing a difference to the flight.
 
 The percentage compares shared to inline in either order. It requires the same helper and connected Tailscale app at the boundaries, no new successful stream request in the log window, stable pane dimensions with no resizes, one upload per fresh image and identical sequences of camera times and source checksums. Missing evidence, unequal sequences or a silent helper prevent a percentage. Other panes and traffic can still affect the result.
 
-We checked the report offline using the six recorded traces above and synthetic network counters. Both pairs of 779 images recovered the programmed difference. The 896 and 898 image runs produced separate results. Remote playback and real paired traffic remain unmeasured.
+We checked the report offline using the six recorded traces above and synthetic network counters. Both pairs of 779 images recovered the programmed difference. The 896 and 898 image runs produced separate results. Replaying the shared-first 779-image pair and the unequal pair with `--visual` recovered the same image counts without checking Rex or reporting traffic.

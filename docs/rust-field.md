@@ -81,6 +81,8 @@ In either the command or the Lua launcher, use `format=png`, `format=png8`, `for
 
 Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](rex-traffic.md#one-minute-on-an-iphone) at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain.
 
+On an iPad, [one comparison](rex-shared-png8.md#what-the-ipad-viewer-saw) favored the experimental `format=shm-png8` for motion. Both flights used the same 898 source images. The smoother flight ran second. [Repeat in reverse order](rex-shared-png8.md#next-viewer-check) to check whether that matters. Add `--visual` to the comparison script if several Rex apps are connected.
+
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
 Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.

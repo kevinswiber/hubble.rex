@@ -834,7 +834,7 @@ The [tick table](field-adaptive-pacing.csv) contains `original`, `revised` and `
 
 **Hubble can send the shared object’s name and metadata through the PTY.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1,786 to 425 µs per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.
 
-Keep inline PNG8 as the phone recommendation. The experimental Rust command can test the handoff at fixed image quality. Before considering it for the launcher, measure a real viewer's traffic and time to catch up after exit. A local reader that unlinks promptly can leave the sender unaware of a queue downstream.
+Keep inline PNG8 as the phone recommendation. In the [first iPad pair](rex-shared-png8.md#what-the-ipad-viewer-saw), the viewer found shared PNG8 much smoother. It ran second and had three sender gaps over 50 ms, compared with zero inline. The source images matched and helper bytes fell just 2.7%. A rule based only on long sender gaps would miss the choppy run. Check the opposite order and time to dismissal before considering a launcher change. A local reader that unlinks promptly can leave the sender unaware of a queue downstream.
 
 ## Can a color table speed up large galaxies?
 

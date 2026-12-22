@@ -111,7 +111,7 @@ The first command checks that the fit reproduces the embedded table. Set `HUBBLE
 
 ## Measure a remote flight
 
-To [compare the two PNG8 handoffs](rex-shared-png8.md#next-viewer-check) in one pane, use `python3 tests/phone_handoff.py`. It pairs sender checksums with whole-helper traffic. Use the single-flight commands below for other formats, a longer observation after exit or more than one connected app.
+To [compare the two PNG8 handoffs](rex-shared-png8.md#next-viewer-check) in one pane, use `python3 tests/phone_handoff.py`. This pairs sender checksums with whole-helper traffic. The [first iPad pair](rex-shared-png8.md#what-the-ipad-viewer-saw) sent 102.5 MB inline and 99.7 MB shared. Add `--check` to count connected direct Tailscale apps without flying. Use `--visual` to compare playback with any number of apps and skip traffic measurement. The single-flight commands below cover other formats, longer observations after exit and aggregate traffic with several connected apps.
 
 The viewer liked the motion in the [iPad viewing test](rex-profile.md#a-remote-ipad-and-a-local-viewer) with a shared handoff on the Mac. To measure traffic when using the Mac server's **built-in Tailscale**, run the optional [diagnostic](../tests/rex_traffic.py) from the repository root in the pane the remote app is showing. Use a [release build](rust-flight.md#try-it) with the `seconds` option, Python 3, the Rex CLI and macOS `nettop`. Keep other remote panes quiet.
 

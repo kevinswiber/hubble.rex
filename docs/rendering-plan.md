@@ -230,7 +230,7 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 ## 38. Hand the same PNG8 to Rex through shared memory · server check complete
 
-[Four 26-second runs](rex-shared-png8.md) reduced Rex server CPU by 19.0% and the combined cost of Hubble and the server by 6.2%. All four sent the same 779 camera positions at 30 Hz. Keep `format=shm-png8` as a command-line experiment. The next [phone comparison](rex-shared-png8.md#next-viewer-check) should change only the handoff, keep inline pacing off and include the time until dismissal. Leave the Lua launcher and automatic transfer unchanged.
+[Four 26-second runs](rex-shared-png8.md) reduced Rex server CPU by 19.0% and the combined cost of Hubble and the server by 6.2%. All four sent the same 779 camera positions at 30 Hz. Keep `format=shm-png8` as a command-line experiment. Leave the Lua launcher and automatic transfer unchanged.
 
 ## 39. Reproduce the camera before comparing pixels · complete
 
@@ -240,7 +240,13 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 **Keep painting while waiting to send.** With `adaptive=1` and `mbps=8`, [a simulated reader slowdown](rendering-decisions.md#when-the-rate-and-byte-limits-overlap) exposed an extra two-tick delay after the reader recovered. Using the later deadline raised the sender from 7.49 to 12.68 images/s in seconds 3–6. Hubble CPU rose from 8.12% to 14.31% of a core. Both options remain off by default. A [clock test for slow painting](rendering-decisions.md#what-if-painting-takes-longer-than-one-tick) subsequently showed the worker needed both ticks of lead at half rate. The timing table covers the earlier slow-reader comparison.
 
+## 41. Compare the handoffs on an iPad · first pair complete
+
+**The shared flight looked much smoother.** In [one iPad pair](rex-shared-png8.md#what-the-ipad-viewer-saw), 898 source checksums matched. Total write time fell 93.5% and whole-helper traffic fell 2.7%. The choppy inline flight had no gaps over 50 ms at the sender. Keep automatic selection and the phone recommendation unchanged. The subsequent iPhone attempt stopped before launch.
+
 ## Next comparison
+
+**Reverse the iPad order.** [Send shared PNG8 first](rex-shared-png8.md#next-viewer-check) with the same pane and scale. Note which flight looks smoother and how quickly each stops. If the second flight wins again, check two identical transfers before attributing the difference to the handoff. The visual comparison works with several connected apps. Use a single direct Tailscale app to compare traffic. Keep iPhone observations separate.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 
