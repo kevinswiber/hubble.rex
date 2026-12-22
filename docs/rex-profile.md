@@ -489,6 +489,8 @@ python3 tests/flight_profile.py $trace --check-poses 60 1 --window 1 24
 
 The check requires the first pose at zero and each new one on a later scheduled tick. It allows whole skipped ticks. `pose_multi_tick_steps` counts transitions spanning two or more ticks, including intentional reductions with `adaptive=1`. Compare it with `pose_steps` and with `sender_gt25` and `sender_gt_two_periods`, which count gaps between **completed batches** longer than 25 ms and two requested periods. Both endpoints must be inside the interval. The sender can finish late even when the camera steps evenly. To identify individual poses at the window, [mark the images and compare the numbers](pose-tracking.md).
 
+With `--check-poses`, the reader also measures gaps between **fresh composites**, excluding placements of an old image after a resize. `fresh_p95_error_ms` and `fresh_p99_error_ms` are nearest-rank percentiles of absolute deviation from the requested period. `fresh_short` counts gaps below half a period and `fresh_late` counts gaps above one and a half periods. These include the effect of any intentional skips. The [placement comparison](rendering-decisions.md#repeat-the-placement-comparison) shows how to save traces from the test terminal.
+
 Match the renderer's clock resolution when checking a long run. At 60 Hz it schedules a period of 16,666,667 ns and rounds each scaled pose to microseconds. Multiplying the tick number by exactly 1/60 second can flag correct timestamps as early as tick 500. Older traces, other modes and a positive `mbps` budget can still be summarized without this check.
 
 For reproducibility, the CSV's `build` values identify the renderer sources. Use `1ad116d` for `profile`, `2a35e0c` for `shared`, `8fde446` for `wait`, `c87e2f9` for `pass` and `95d5d2d` for `ordered`. Every row has fixed cadence. The `ordered` build accepts [adaptive mode](rendering-decisions.md#when-should-the-rate-change), with cumulative `rate_changes` and `skipped_ticks` in the trace. The reader accepts earlier traces lacking these columns.
@@ -524,7 +526,8 @@ python3 tests/flight_profile.py $trace --gaps-above 50
 | `to_wake_ms` + `work_ms` | These add up to `gap_ms`. The first includes normal pacing, any intervening ticks and time before the closing tick started. The second runs from that wake through the batch flush. |
 | `expired_ticks`, `wake_offset_ms` | Whole deadlines the clock passed over between sends, then the closing wake's offset from its most recent nominal deadline. A tiny offset can follow several missed deadlines. |
 | `empty_ticks`, `skipped_ticks`, `shm_waits` | Ticks that ran without a batch. The latter two count intentional adaptive skips and waits for release of a shared image within those ticks. |
-| `write_ms`, `paint_cpu_ms` | Image transfer on the closing tick is part of `work_ms`. Worker CPU credited across the interval can overlap earlier work. Never add it to the elapsed split. |
+| `write_ms`, `place_wait_ms` | Separate parts of `work_ms` on the closing tick. The first covers transfer. The second measures the [optional wait](rust-field.md#timing-png8-placements) before placement, including any late wake. It is blank on traces without `place_wait_us`. |
+| `paint_cpu_ms` | Worker CPU credited across the interval can overlap earlier work. Never add it to the elapsed split. |
 
 The raw CSV appends `scheduled_us`, `wake_us`, `expired_ticks` and `shm_waits`. The first two are timestamps. The counters are cumulative. A late wake can follow input handling, resizing, previous work or scheduling delay. The split alone cannot pick a cause.
 

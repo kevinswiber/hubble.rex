@@ -480,6 +480,48 @@ Copying just the edges into a 257 × 257 table (`border`) took 1.983 and 1.991 s
 
 All 12 runs matched the camera times, portrait counts and RGB checksums of all 180 [reference poses](field-poses.csv) in `final2`. At 0.25 and 0.21875 the candidate matched all 480 [PNG8 upload lengths](phone-scale.csv). We compared the actual PNG bytes at nine poses per scale. All 18 files matched. Equal lengths alone would leave the image unverified. See the [terminal comparison](rust-field.md#cpu-at-the-phone-settings) for the cost of running the complete sender.
 
+## Does a placement delay smooth the sender?
+
+**Usually, in a simulated terminal. Keep it optional.** At 30 Hz the camera advances every 33⅓ ms. If two consecutive uploads finish 15 ms and 2 ms into their ticks, the sender places those images just 20⅓ ms apart. A late image followed by a quick catch-up can look uneven even at 30 updates per second.
+
+The [PNG8 experiment](rust-field.md#timing-png8-placements) gives the transfer the first 8 ms of each tick. The old image stays visible until both the upload and that part of the tick are complete. The same two placements would now be 26⅓ ms apart. A transfer that finishes late gets no extra wait. The camera, worker and next deadline keep their original schedules. There is no additional frame queue.
+
+We tested **one release binary** in four fresh processes on an M4 Max on AC power (macOS 27.2.1, Rust 1.100.0). Each ran the full field at seed 3, Filtered, detail 2, PNG8, scale 0.21875, 1219 × 2070 pane, 30 Hz, normal speed and no rate or bandwidth adjustment. After short checks of both settings, we reversed their order in the second pair. Each trace has 900 ticks. The test terminal checked transfers, placements and camera progression. These are times at Hubble's placement flush. Rex, the network and the phone display were outside this test.
+
+| Run in order | Earliest placement | Fresh Hz | p95 error | p99 error | Short | Late | Longest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | Immediate | 29.966 | 11.467 ms | 18.542 ms | 10 | 10 | 60.532 ms |
+| B1 | 8 ms | 29.900 | 5.905 ms | 13.516 ms | 1 | 4 | **78.902 ms** |
+| B2 | 8 ms | 30.000 | 3.954 ms | 9.993 ms | 0 | 0 | 47.035 ms |
+| A2 | Immediate | 29.998 | 9.014 ms | 18.290 ms | 6 | 6 | 57.982 ms |
+
+Of the [3,584 intervals between fresh images](placement.csv), 466 missed the target by more than 2 ms with immediate placement and 177 with the delay. Short gaps (under half a period) fell from 16 to 1. Late gaps (over 50 ms) fell from 16 to 4. The mean time from scheduled tick to placement rose from 3.66 to 8.97 ms. Mean saver CPU was close at 39.76% and 39.30% of one core. B2 and A2 each sent 79,524,401 image command bytes across 898 uploads.
+
+**The worst pause got longer.** At 6.020 s in B1, 25.411 ms had passed since the previous placement when the tick woke. The transfer took 2.493 ms, the placement wait took **50.929 ms** and other work took 0.069 ms. The next interval was 21.903 ms. A timer specifies when the program wants to wake up. It can't guarantee when it will run again. The trace doesn't identify the cause of that delay. Across B1, one deadline expired and the camera advanced by multiple steps three times. Keep the worst case and the step counts alongside the percentiles.
+
+We also deliberately slowed the reader. None of 38 closing writes over 8.01 ms had any placement wait. Waiting resumed when the reader caught up. In separate 4 Hz tests with a 100 ms offset, a click and a resize each canceled an uploaded image before placement. After the resize, the first visible pose was still zero at the new size. A 1.05 s timer skipped an upload whose earliest placement was 1.10 s. A write already in progress can still overrun a deadline.
+
+### Repeat the placement comparison
+
+Use the [release build](rust-field.md) from the repository root. Each trace needs a new path. The harness includes about 0.2 s of startup before the 30-second sample. Check the actual tick counts, pane and elapsed times before comparing.
+
+```fish
+set logs (mktemp -d)
+set trial python3 tests/terminal.py --rust --check-trace --check-motion --pane 53x46x23x45
+set phone scene=field seed=3 fps=30 scale=0.21875 format=png8
+for run in A1 B1 B2 A2
+    set delay 0
+    if string match -q 'B*' $run
+        set delay 8
+    end
+    $trial --seconds 30.2 --save-trace "$logs/$run.csv" $phone place_ms=$delay
+    python3 tests/flight_profile.py "$logs/$run.csv" --check-poses 30 1
+end
+python3 tests/flight_profile.py "$logs/B1.csv" --gaps-above 50
+```
+
+For the table, select rows where `skies` increases. Compute fresh Hz as the number of gaps divided by the time from first to last selected row. For each gap, take the absolute difference from 1000/30 ms. Sort those errors and take the nearest-rank percentiles. The [trace reader](rex-profile.md#split-a-sender-gap) reports them with `--check-poses`. In the CSV, `mean_offset_ms` averages `(elapsed_us - scheduled_us) / 1000` over the selected rows. `wait_ms` is cumulative time inside the placement wait. A resize can place an old image again, so count those placements separately when using a real pane.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

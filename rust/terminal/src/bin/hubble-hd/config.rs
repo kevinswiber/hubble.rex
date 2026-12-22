@@ -18,6 +18,8 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   fps=60                        Target ticks per second (1..60)
   seconds=24.3                  Optional run time after probes (default unlimited)
   adaptive=0                    1 permits half-rate updates under load (filtered)
+  place_ms=0                    Earliest placement after a tick, in whole ms
+                                PNG8, fixed rate, mbps=0, up to half a period
   scale=0.5                     Painting resolution (field 0.125..1, others 0.25..1)
   speed=1                       Camera speed (0.05..4)
   seed=3                        Unsigned seed for the study scenes
@@ -180,6 +182,7 @@ pub struct Config {
     pub fps: u32,
     pub duration: Option<Duration>,
     pub adaptive: bool,
+    pub place_delay: Duration,
     pub scale: f64,
     pub speed: f64,
     pub seed: u64,
@@ -211,6 +214,7 @@ impl Config {
             fps: 60,
             duration: None,
             adaptive: false,
+            place_delay: Duration::ZERO,
             scale: if full { 0.375 } else { 0.5 },
             speed: 1.,
             seed: if full { 0 } else { 3 },
@@ -258,6 +262,9 @@ impl Config {
                 ("scene", "field") => c.scene = SceneKind::Field(field),
                 ("trust", "0" | "1") => c.trust = value == "1",
                 ("adaptive", "0" | "1") => c.adaptive = value == "1",
+                ("place_ms", _) => {
+                    c.place_delay = Duration::from_millis(value.parse().map_err(|_| invalid())?);
+                }
                 ("fps", _) => {
                     c.fps = value
                         .parse()
@@ -302,6 +309,14 @@ impl Config {
         if c.format == Format::Png8 && c.mode != Mode::Filtered {
             return Err("format=png8 requires mode=filtered".into());
         }
+        if !c.place_delay.is_zero() {
+            if c.format != Format::Png8 || c.adaptive || c.mbps > 0. {
+                return Err("place_ms requires format=png8, adaptive=0 and mbps=0".into());
+            }
+            if c.place_delay.as_millis() > u128::from(500 / c.fps) {
+                return Err("place_ms must fit in half a frame period".into());
+            }
+        }
         if c.format == Format::Shm && !c.can_share() {
             return Err(
                 "format=shm requires macOS or Linux, mode=filtered, trust=0 and mbps=0".into(),
@@ -323,6 +338,36 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduled_placement_needs_a_fixed_png8_clock() {
+        let parse =
+            |arg| Config::parse(["scene=field", "format=png8", "place_ms=8", arg].into_iter());
+        assert_eq!(
+            parse("fps=60").unwrap().place_delay,
+            Duration::from_millis(8)
+        );
+        for arg in [
+            "place_ms=9",
+            "place_ms=2.5",
+            "place_ms=-1",
+            "adaptive=1",
+            "mbps=1",
+            "format=auto",
+        ] {
+            assert!(parse(arg).is_err(), "{arg}");
+        }
+        let slow =
+            Config::parse(["place_ms=16", "format=png8", "scene=field", "fps=30"].into_iter())
+                .unwrap();
+        assert_eq!(slow.place_delay, Duration::from_millis(16));
+        assert!(
+            Config::parse(["scene=field", "place_ms=0"].into_iter())
+                .unwrap()
+                .place_delay
+                .is_zero()
+        );
+    }
 
     #[test]
     fn default_flight_and_overrides() {

@@ -132,9 +132,15 @@ Keep the smooth phone setting (Filtered PNG8, 0.21875, 30 Hz) and the local 0.37
 
 **Decision.** Keep the [texture sampler and cloud table](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu). At 180 desktop poses they saved 12.7% of drawing CPU and 5.1% of portrait preparation CPU. All reference checksums matched. In [four local runs at the phone settings](rust-field.md#cpu-at-the-phone-settings) mean saver CPU barely moved, from 40.68% to 40.38% of a core. The result reversed with order. Don't promise smoother playback or an overall CPU saving.
 
+## 16. Separate image delivery from placement
+
+Three of the four longest gaps in the CPU comparison ended in a slow inline transfer followed by an interval under 18 ms. Test whether reserving part of the frame period for delivery before a fixed placement time could smooth those pairs. Check the extra delay, slow transfers, dismissals and resizes. Keep one image in flight.
+
+**Decision.** Keep [`place_ms=8`](rust-field.md#timing-png8-placements) experimental and leave the default at zero. In [four 30-second runs](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) with a simulated terminal, the delay roughly halved the 95th percentile of interval error in both orders. Gaps over 50 ms fell from 16 to 4, but the longest grew from 60.5 to 78.9 ms. Placement came 5.3 ms later on average. A slow transfer used up the reserved time. A click or resize could interrupt the wait.
+
 ## Next comparison
 
-**Separate image delivery from placement.** Three of the four longest gaps ended in a slow inline transfer followed by an interval under 18 ms. Test whether reserving part of the frame period for delivery before a fixed placement time could smooth those pairs. Check the extra delay, slow transfers, dismissals and resizes. Keep one image in flight and keep the existing defaults. Treat sender intervals and viewer playback as separate observations.
+**Check whether a viewer sees a difference.** Use a settled iPhone pane, the same 30-second flight, seed 3, PNG8, 30 Hz and scale 0.21875. Change only `place_ms` between 0 and 8. Leave screen recording off. Check for brief holds and quick catch-ups, especially through the close approach. Keep the sender's gap statistics separate from what the viewer saw. If both look smooth, favor immediate placement for lower delay. The earlier [smooth run](rex-traffic.md#thirty-seconds-on-the-iphone) used immediate placement.
 
 **Check the sharper setting under the same load.** Run [0.25 for 30 seconds](rex-traffic.md#thirty-seconds-on-the-iphone) in a settled iPhone pane at 30 Hz, seed 3 and PNG8. Compare fine stars and bright shading alongside motion, fresh updates, missed deadlines, write time and traffic. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 

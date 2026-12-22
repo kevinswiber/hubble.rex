@@ -47,6 +47,17 @@ class CameraTime(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pose_us"):
             summarize(rows, check_poses=(60, 1))
 
+    def test_fresh_interval_error_counts_both_sides_of_a_stall(self):
+        # A 20 ms clock. The resize batch at 45 ms reuses the previous
+        # image, so the three fresh intervals are 36, 4 and 20 ms.
+        rows = [dict(trace()[0], elapsed_us=t, ticks=i+1, batches=i, skies=n, pose_us=(n-1)*20000)
+                for i, (t, n) in enumerate([(0, 1), (36000, 2), (40000, 3), (45000, 3), (60000, 4)])]
+        result = summarize(rows, check_poses=(50, 1))
+        self.assertEqual((result["fresh_short"], result["fresh_late"]), (1, 1))
+        self.assertEqual((result["fresh_p95_error_ms"], result["fresh_p99_error_ms"]), (16, 16))
+        window = summarize(rows, .041, .061, check_poses=(50, 1))
+        self.assertIsNone(window["fresh_p95_error_ms"])
+
 
 class BatchGaps(unittest.TestCase):
     def test_late_wake_and_long_transfer_have_different_splits(self):
@@ -64,6 +75,12 @@ class BatchGaps(unittest.TestCase):
         self.assertEqual((late["gap_ms"], late["to_wake_ms"], late["work_ms"]), (30, 29, 1))
         self.assertEqual((late["expired_ticks"], late["wake_offset_ms"], late["write_ms"]), (2, 1, .12))
         self.assertEqual((write["gap_ms"], write["work_ms"], write["write_ms"]), (30, 21.5, 20))
+        self.assertIsNone(write["place_wait_ms"])
+        for row, wait in zip(rows, (0, 0, 0, 900, 900, 900, 1100)):
+            row["place_wait_us"] = wait
+        self.assertEqual([g["place_wait_ms"] for g in batch_gaps(rows, 21)], [0, .9])
+        for row in rows:
+            del row["place_wait_us"]
         self.assertEqual((write["expired_ticks"], write["next_ms"]), (0, 21))
         self.assertEqual((held["empty_ticks"], held["shm_waits"], held["skipped_ticks"]), (2, 1, 1))
         self.assertEqual((held["paint_cpu_ms"], held["next_ms"]), (3.5, None))

@@ -139,6 +139,33 @@ test("Rust starts the field without a LuaJIT or its script", function()
   eq(table.concat(rust.savers()["hubble-hd"].command, " "), "luajit " .. rust.script)
 end)
 
+test("only fixed rate Rust PNG8 accepts a placement delay", function()
+  local rust = rust_module(binary)
+  local function check(settings)
+    rust.setup({ rust = binary, settings = settings })
+  end
+  check({ place_ms = 0 })
+  check({ format = "png8", fps = 30, place_ms = 16 })
+  check({ format = "png8", place_ms = 8.0 })
+  eq(table.concat(rust.savers()["hubble-hd"].command, " ", 2), "scene=field format=png8 place_ms=8")
+  for _, bad in ipairs({
+    { place_ms = 1 },
+    { format = "png8", place_ms = 8, adaptive = 1 },
+    { format = "png8", place_ms = 8, mbps = 20 },
+    { format = "png8", place_ms = 9 },
+    { format = "png8", fps = 30, place_ms = 17 },
+    { format = "png8", place_ms = -1 },
+    { format = "png8", place_ms = 1.5 },
+  }) do
+    raises(function()
+      check(bad)
+    end, "place_ms")
+  end
+  raises(function()
+    hubble.setup({ luajit = "luajit", settings = { place_ms = 8 } })
+  end, "place_ms is not a setting")
+end)
+
 test("Rust requires a readable absolute path", function()
   for _, path in ipairs({
     binary,

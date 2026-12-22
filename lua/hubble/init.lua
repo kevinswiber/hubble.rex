@@ -109,7 +109,7 @@ end
 -- in step with it in tests/module_spec.lua. Leave defaults and clamping to the executable.
 local RUST = { settings = { only = "text", format = "text" }, kinds = {} }
 local RUST_NUMBERS = [[
-  adaptive companions crowd detail enter fps gas group hold mbps novae pass_far pass_near
+  adaptive companions crowd detail enter fps gas group hold mbps novae pass_far pass_near place_ms
   relief scale seed space speed stars swing through trust turn turn_at wander
 ]]
 local RUST_KINDS = [[
@@ -173,6 +173,12 @@ local function rust_number(name, n)
       error("hubble: fps must be an integer from 1 to 60", 0)
     end
     return ("%.0f"):format(n)
+  end
+  if name == "place_ms" then
+    if n < 0 or n > 500 or n % 1 ~= 0 then
+      error("hubble: place_ms must be a whole number from 0 to 500", 0)
+    end
+    return n == 0 and "0" or ("%.0f"):format(n)
   end
   local range = RUST_RANGES[name]
   if range and (n < range[1] or n > range[2]) then
@@ -321,6 +327,14 @@ function M.setup(opts)
   end
   if settings.format == "shm" and (settings.trust == "1" or tonumber(settings.mbps or 0) ~= 0) then
     error("hubble: format=shm requires trust=0 and mbps=0", 0)
+  end
+  if settings.place_ms and settings.place_ms ~= "0" then
+    if settings.format ~= "png8" or settings.adaptive == "1" or tonumber(settings.mbps or 0) ~= 0 then
+      error("hubble: place_ms requires format=png8, adaptive=0 and mbps=0", 0)
+    end
+    if tonumber(settings.place_ms) * tonumber(settings.fps or 60) > 500 then
+      error("hubble: place_ms must fit in half a frame period", 0)
+    end
   end
   M.options = options
   return M

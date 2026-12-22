@@ -142,6 +142,7 @@ parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WI
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
 parser.add_argument("--timing-only", action="store_true", help="measure Rust output without storing or decoding images")
 parser.add_argument("--check-trace", action="store_true", help="verify a short Rust CPU trace against the actual transfers")
+parser.add_argument("--save-trace", metavar="PATH", help="keep the --check-trace CSV in a new file")
 parser.add_argument("--check-marks", metavar="POSE_WATCH", help="verify marked shared RGB or PNG8 images with the offline reader")
 parser.add_argument("--expect-rate-changes", type=int, help="check the number of adaptive rate transitions in a trace")
 parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
@@ -150,6 +151,7 @@ parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roug
 parser.add_argument("--resume-after", type=float, help="remove the reader limit after this many seconds")
 parser.add_argument("--resize", help="change to COLUMNSxROWS after the first frame (Rust field allows a new aspect)")
 parser.add_argument("--resize-in-flight", action="store_true", help="resize during the first Rust upload")
+parser.add_argument("--resize-before-place", action="store_true", help="resize during the first PNG8 placement wait")
 parser.add_argument("--check-motion", action="store_true", help="require a moving crop and a replacement near image")
 parser.add_argument("--frame-edits", action="store_true", help="support and require a replacement using Kitty frame edits")
 parser.add_argument("settings", nargs="*", help="settings for the saver, such as seed=7")
@@ -157,6 +159,9 @@ options = parser.parse_args()
 settings = dict(word.split("=", 1) for word in options.settings if "=" in word)
 fps = min(60, max(1, int(float(settings.get("fps", 60)))))
 mbps = float(settings.get("mbps", 0))
+place_ms = int(settings.get("place_ms", 0))
+if options.save_trace and not options.check_trace:
+    parser.error("--save-trace requires --check-trace")
 if options.read_mbps is not None and not 1 <= options.read_mbps:
     parser.error("--read-mbps must be at least 1")
 if options.resume_after is not None and (not options.read_mbps or not 0 < options.resume_after < options.seconds):
@@ -207,6 +212,9 @@ COLUMNS, ROWS, CELL_WIDTH, CELL_HEIGHT = (int(number) for number in options.pane
 script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hubble-hd.lua")
 if options.resize_in_flight and not (options.rust and options.resize):
     parser.error("--resize-in-flight requires --rust and --resize")
+if options.resize_before_place and not (options.resize and options.check_trace and indexed and place_ms
+                                        and not options.resize_in_flight):
+    parser.error("--resize-before-place needs --resize, --check-trace, format=png8 and place_ms > 0")
 if options.timing_only:
     if not options.rust or options.no_graphics or options.check_motion or options.resize:
         parser.error("--timing-only requires --rust and cannot check motion, resize or missing graphics")
@@ -231,7 +239,12 @@ if options.resize:
         parser.error("only the Rust field accepts a change in aspect ratio in this test")
     resize = struct.pack("HHHH", rows, cols, cols * CELL_WIDTH, rows * CELL_HEIGHT)
 
-trace = tempfile.TemporaryFile(mode="w+") if options.check_trace else None
+trace = None
+if options.check_trace:
+    try:
+        trace = open(options.save_trace, "x+") if options.save_trace else tempfile.TemporaryFile(mode="w+")
+    except OSError as error:
+        parser.error(str(error))
 child, terminal = pty.fork()
 if child == 0:
     if trace:
@@ -275,7 +288,14 @@ while time.monotonic() - started < options.seconds + 6:
         output += data
         if probe_shm and (shared or not reader.query):
             reader.receive(output, GRAPHICS)
-        if resize and (b"\x1b_Ga=t,t=d" in output if options.resize_in_flight else frames):
+        if resize and options.resize_before_place:
+            # Wait for the final chunk, then give the writer time to enter
+            # its input poll. The trace below checks that we hit the wait.
+            if re.search(rb"q=2,m=0;[^\x1b]*\x1b\\", output):
+                time.sleep(place_ms / 2000)
+                fcntl.ioctl(terminal, termios.TIOCSWINSZ, resize)
+                resize = None
+        elif resize and (b"\x1b_Ga=t,t=d" in output if options.resize_in_flight else frames):
             fcntl.ioctl(terminal, termios.TIOCSWINSZ, resize)
             resize = None
         if query:
@@ -564,11 +584,20 @@ elif not options.timing_only:
                 problems.append("missing CPU samples")
             if "wake_us" in counts:
                 period_ns = round(1e9 / fps)
-                for row in rows:
+                for i, row in enumerate(rows):
                     slot = row["ticks"] - 1 + row["expired_ticks"]
                     if row["scheduled_us"] != slot * period_ns // 1000:
                         problems.append(f"incorrect deadline at tick {row['ticks']}")
                         break
+                    if place_ms and row["skies"] > (rows[i-1]["skies"] if i else 0):
+                        if row["elapsed_us"] < row["scheduled_us"] + 1000 * place_ms:
+                            problems.append(f"early placement at tick {row['ticks']}")
+                if not place_ms and counts.get("place_wait_us", 0):
+                    problems.append("waited for placement without a delay")
+                if options.resize_before_place:
+                    first = next((r for r in rows if r["uploads"]), None)
+                    if not first or first["batches"] or not first.get("place_wait_us"):
+                        problems.append("resize missed the wait before the first placement")
                 longest = max(batch_gaps(rows, 0), key=lambda gap: gap["gap_ms"], default=None)
                 if longest:
                     print("longest sender gap {gap_ms:.3f} ms, {to_wake_ms:.3f} before wake, "
@@ -631,6 +660,9 @@ if not options.no_graphics and not png_error and not shm_error:
                 problems.append(f"stats {key}={fields.get(key)}, expected {value}")
         try:
             check_gaps(fields, composite, shared, fps)
+            held = float(fields.get("place_wait_ms", 0))
+            if not 0 <= held <= float(fields["elapsed_ms"]) or (held and not place_ms):
+                problems.append("unexpected placement wait")
             requested_seed = int(settings.get("seed", 0 if field else 3))
             actual_seed = int(fields["seed"])
             if field and requested_seed == 0:

@@ -281,6 +281,23 @@ impl Clock {
         self.input(Duration::ZERO)
     }
 
+    /// Wait for a time on the elapsed clock without advancing the tick.
+    /// A key or click returns None. A change in pixel dimensions returns
+    /// early so the caller can discard an image prepared for the old size.
+    pub fn wait_until(&mut self, deadline: Duration) -> io::Result<Option<Screen>> {
+        let pixels = self.screen.pixels;
+        while self.screen.pixels == pixels {
+            let left = deadline.saturating_sub(self.start.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            if self.input(left)? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(self.screen))
+    }
+
     /// Recheck time and dimensions after writes that may have blocked.
     pub fn current(&self) -> (Duration, Screen) {
         (self.start.elapsed(), self.screen)
@@ -383,6 +400,17 @@ mod tests {
             ..initial
         });
         assert_eq!(clock.resizes(), 3);
+    }
+
+    #[test]
+    fn an_expired_wait_does_not_consume_a_tick() {
+        let mut clock = test_clock();
+        let next = clock.next;
+        assert_eq!(
+            clock.wait_until(Duration::ZERO).unwrap(),
+            Some(clock.screen)
+        );
+        assert_eq!(clock.next, next);
     }
 
     #[test]

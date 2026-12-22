@@ -56,6 +56,8 @@ pub struct Stats {
     pub encode: Duration,
     pub write: Duration,
     pub max_write: Duration,
+    /// Intentional time held after transfer, before opening a synchronized update.
+    pub place_wait: Duration,
     pub paint_cpu: Duration,
     pub encode_cpu: Duration,
     pub write_cpu: Duration,
@@ -247,7 +249,7 @@ impl Stats {
                 "ticks={} batches={} uploads={} upload_bytes={} edits={} ",
                 "skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} ",
                 "rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} ",
-                "write_ms={:.1} max_write_ms={:.1} elapsed_ms={:.1}{} ",
+                "write_ms={:.1} max_write_ms={:.1} place_wait_ms={:.1} elapsed_ms={:.1}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
                 "sender_max_ms={:.3} sender_gt25={} target_fps={} sender_late={} ",
                 "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
@@ -271,6 +273,7 @@ impl Stats {
             ms(self.encode),
             ms(self.write),
             ms(self.max_write),
+            ms(self.place_wait),
             ms(elapsed),
             cpu_field,
             sender.first.tick,
@@ -321,7 +324,7 @@ impl Trace {
                 "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,",
                 "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
                 "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
-                "scheduled_us,wake_us,expired_ticks,shm_waits"
+                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us"
             )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
@@ -332,7 +335,7 @@ impl Trace {
                     "{},{},{},{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},",
-                    "{},{},{},{}"
+                    "{},{},{},{},{}"
                 ),
                 elapsed.as_micros(),
                 w,
@@ -360,7 +363,8 @@ impl Trace {
                 s.scheduled_us,
                 s.wake_us,
                 s.expired_ticks,
-                s.shm_waits
+                s.shm_waits,
+                s.place_wait.as_micros()
             )?;
         }
         out.flush()
@@ -524,6 +528,7 @@ mod tests {
                 bytes: 7 * i,
                 paint: Duration::from_micros(i * 3),
                 paint_cpu: Duration::from_micros(i),
+                place_wait: Duration::from_micros(4 * i),
                 pose_us: 100 * i,
                 ..Stats::default()
             };
@@ -537,12 +542,14 @@ mod tests {
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
         let header = rows.next().unwrap();
-        assert_eq!(header.split(',').count(), 27);
-        assert!(header.ends_with("pose_us,scheduled_us,wake_us,expired_ticks,shm_waits"));
+        assert_eq!(header.split(',').count(), 28);
+        assert!(
+            header.ends_with("pose_us,scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us")
+        );
         let row = rows
             .nth(1)
             .unwrap()
-            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0")
+            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8")
             .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());

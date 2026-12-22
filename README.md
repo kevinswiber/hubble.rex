@@ -193,7 +193,7 @@ Left to itself, the module looks for LuaJIT in every directory on the Rex server
 
 ## Settings
 
-These are the **LuaJIT** defaults. All but `only` and `encoder` take a number. The [Rust field](docs/rust-field.md#settings) accepts the same visual controls, adds `format` and `adaptive`, and has its own sampling and transfer defaults.
+These are the **LuaJIT** defaults. All but `only` and `encoder` take a number. The [Rust field](docs/rust-field.md#settings) accepts the same visual controls, adds `format`, `adaptive` and an experimental [PNG8 placement delay](docs/rust-field.md#timing-png8-placements), and has its own sampling and transfer defaults.
 
 | Setting | Default | Description |
 | --- | --- | --- |

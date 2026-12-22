@@ -150,6 +150,37 @@ enum Delivery {
     Wake,
 }
 
+impl Delivery {
+    fn cancel(out: &mut impl Write, item: Upload, wake: bool) -> io::Result<Self> {
+        item.image.delete(out)?;
+        out.flush()?;
+        Ok(if wake { Self::Wake } else { Self::Resized })
+    }
+
+    // The previous image stays visible. Wait outside the synchronized
+    // update and outside write timing, with the next paint already running.
+    fn place_at(
+        self,
+        deadline: Duration,
+        clock: &mut Clock,
+        out: &mut impl Write,
+        stats: &mut Stats,
+    ) -> io::Result<Self> {
+        let Self::Show(item) = self else {
+            return Ok(self);
+        };
+        let start = clock.current().0;
+        if start < deadline {
+            let screen = clock.wait_until(deadline)?;
+            stats.place_wait += clock.current().0 - start;
+            if screen.is_none_or(|s| s.pixels != item.request.viewport) {
+                return Self::cancel(out, item, screen.is_none());
+            }
+        }
+        Ok(Self::Show(item))
+    }
+}
+
 /// The worker paints one frame ahead. Pose zero may take several ticks to
 /// prepare. Anchor the motion when we can actually show it, so the second
 /// pose advances by one period regardless of the startup cost.
@@ -221,13 +252,7 @@ fn send(
         }
         let wake = clock.waking()?;
         if wake || clock.current().1.pixels != item.request.viewport {
-            item.image.delete(out)?;
-            out.flush()?;
-            return Ok(if wake {
-                Delivery::Wake
-            } else {
-                Delivery::Resized
-            });
+            return Delivery::cancel(out, item, wake);
         }
     }
     item.sent = end;
@@ -372,6 +397,17 @@ pub fn run(
         if config.trace {
             stats.trace_tick(elapsed, slot, clock.period());
         }
+        // The timer is normally checked at each tick. If this last tick
+        // cannot place its image before the limit, don't start an upload.
+        if config
+            .duration
+            .is_some_and(|limit| slot + config.place_delay >= limit)
+        {
+            if config.trace {
+                trace.record(elapsed, screen, stats);
+            }
+            continue;
+        }
         if viewport != screen.pixels {
             viewport = screen.pixels;
             if let Some(rate) = &mut cadence {
@@ -447,7 +483,7 @@ pub fn run(
             }
             spare = stale.bytes;
         }
-        let following = on_grid.then(|| {
+        let mut following = on_grid.then(|| {
             next_pose(first_pose, slot, clock.period(), pending.is_some()).as_secs_f64()
                 * config.speed
         });
@@ -494,11 +530,17 @@ pub fn run(
                     }
                 }
             }
-            let delivery = send(out, item, &mut clock, &mut stats)?;
+            let mut delivery = send(out, item, &mut clock, &mut stats)?;
             transfer = start.elapsed();
             stats.write_cpu += thread_cpu(config.trace).saturating_sub(cpu);
             stats.write += transfer;
             stats.max_write = stats.max_write.max(transfer);
+            if !config.place_delay.is_zero() {
+                // A slow transfer uses up the time reserved for delivery.
+                // Keep the same tick schedule, even on the final tick.
+                let deadline = slot + config.place_delay;
+                delivery = delivery.place_at(deadline, &mut clock, out, &mut stats)?;
+            }
             if config.mbps > 0. {
                 display.next_upload =
                     now + 8. * (stats.bytes - before) as f64 / (config.mbps * 1e6);
@@ -522,7 +564,22 @@ pub fn run(
                     }
                     break;
                 }
-                Delivery::Resized => {}
+                Delivery::Resized => {
+                    // A resize during the hold has already consumed the
+                    // event. The successor was painted for the old size
+                    // with the ID that's still visible. Refill below if
+                    // it's ready, otherwise the next tick checks staleness.
+                    if !config.place_delay.is_zero()
+                        && let Some(next) = take_frame(&ready, Duration::ZERO, &mut stats)?
+                    {
+                        spare = next?.bytes;
+                        busy = false;
+                        viewport = clock.current().1.pixels;
+                        if first_pose.is_none() {
+                            following = Some(0.);
+                        }
+                    }
+                }
             }
         }
         // Recheck after a slow write. Paint during the last tick of a pacing

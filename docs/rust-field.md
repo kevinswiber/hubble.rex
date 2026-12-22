@@ -59,6 +59,7 @@ The [LuaJIT settings](../README.md#settings) describe the same visual controls. 
 | `relief`, `detail` | `1`, `2` | Light and shade on dust lanes from 0 to 100. Detail 0, 1 and 2 use 1024, 1280 and 1536 pixels per texture side. |
 | `companions`, `novae` | `1`, `10` | Companion multiplier from 0 to 10 and target flares per minute from 0 to 600. An eligible disk must be available. |
 | `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. |
+| `place_ms` | `0` | Experimental [PNG8 placement timing](#timing-png8-placements). Whole milliseconds after the scheduled tick, at most half a period. Requires `format=png8`, `adaptive=0` and `mbps=0` when enabled. |
 
 Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the [`--mark-poses` diagnostic](pose-tracking.md) are for direct commands. The Lua launcher selects the field and its required Filtered mode.
 
@@ -88,6 +89,18 @@ Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-
 ```
 
 For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.
+
+### Timing PNG8 placements
+
+**Leave `place_ms` off unless you want to test it.** An upload can take 2 ms on one tick and 12 ms on the next. Even at a steady 30 Hz, Hubble then sends the two placement commands about 43 ms apart. If the following upload takes 2 ms, the next interval shrinks to about 23 ms.
+
+Try `place_ms=8` to give the upload the first 8 ms of each tick. An image that takes 2 ms to send waits about 6 ms before placement. A 12 ms transfer goes straight to placement. Hubble can paint the following image during the wait. It keeps one unplaced upload, checks input and resizes, and opens the synchronized update only when it's ready to place the image. The camera, scale and palette stay the same.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 place_ms=8 seconds=30 --stats
+```
+
+To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, format = "png8", place_ms = 8 }`. Remove `place_ms` to go back. This applies to everyone viewing the pane. A slow client can still fall behind. The [local comparison](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) found fewer long and short intervals, an extra 5.3 ms on average from scheduled tick to placement and one worse pause. There is no phone playback result for this setting yet.
 
 ### Keep both choices in Rex
 

@@ -29,7 +29,7 @@ def read_trace(source):
     return rows
 
 
-GAP_COLUMNS = ("tick", "end_ms", "gap_ms", "to_wake_ms", "work_ms", "write_ms", "next_ms",
+GAP_COLUMNS = ("tick", "end_ms", "gap_ms", "to_wake_ms", "work_ms", "write_ms", "place_wait_ms", "next_ms",
                "wake_offset_ms", "expired_ticks", "empty_ticks", "skipped_ticks", "shm_waits",
                "paint_cpu_ms")
 
@@ -56,6 +56,8 @@ def batch_gaps(rows, above_ms, windows=None):
             to_wake_ms=(last["wake_us"] - start) / 1000,
             work_ms=(end - last["wake_us"]) / 1000,
             write_ms=(last["write_us"] - rows[b-1]["write_us"]) / 1000,
+            place_wait_ms=((last["place_wait_us"] - rows[b-1]["place_wait_us"]) / 1000
+                           if "place_wait_us" in last else None),
             next_ms=(following - end) / 1000 if following is not None else None,
             wake_offset_ms=(last["wake_us"] - last["scheduled_us"]) / 1000,
             expired_ticks=last["expired_ticks"] - first["expired_ticks"],
@@ -66,12 +68,17 @@ def batch_gaps(rows, above_ms, windows=None):
         )
 
 
-def poses(rows, start=0, end=math.inf):
-    """Simulation times of new composites in a wall-clock interval, in microseconds."""
+def fresh_rows(rows, start=0, end=math.inf):
+    """Exclude batches that only place the previous image at a new size."""
     return [
-        r["pose_us"] for i, r in enumerate(rows)
+        r for i, r in enumerate(rows)
         if start * 1e6 <= r["elapsed_us"] < end * 1e6 and r["skies"] > (rows[i-1]["skies"] if i else 0)
     ]
+
+
+def poses(rows, start=0, end=math.inf):
+    """Simulation times of new composites in a wall-clock interval, in microseconds."""
+    return [r["pose_us"] for r in fresh_rows(rows, start, end)]
 
 
 def scheduled_ticks(samples, fps, speed, *, from_start=True):
@@ -130,7 +137,8 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
         result["rate_changes"] = delta("rate_changes")
         result["skipped_ticks"] = delta("skipped_ticks")
     if "pose_us" in first and rows[-1]["pose_us"] > 0:
-        samples = poses(rows, start, end)
+        fresh = fresh_rows(rows, start, end)
+        samples = [r["pose_us"] for r in fresh]
         steps = [(b - a) / 1000 for a, b in zip(samples, samples[1:])]
         result["pose_first_ms"] = steps[0] if steps else None
         result["pose_min_ms"] = min(steps, default=None)
@@ -142,12 +150,21 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
             result["pose_multi_tick_steps"] = sum(b - a > 1 for a, b in zip(slots, slots[1:]))
             result["sender_gt25"] = sum(g > 25 for g in gaps)
             result["sender_gt_two_periods"] = sum(g * fps > 2000 for g in gaps)
+            # Include the short recovery after a stall and any missed ticks.
+            intervals = [(b["elapsed_us"] - a["elapsed_us"]) / 1000 for a, b in zip(fresh, fresh[1:])]
+            errors = sorted(abs(g - 1000 / fps) for g in intervals)
+            result["fresh_p95_error_ms"] = errors[math.ceil(.95 * len(errors)) - 1] if errors else None
+            result["fresh_p99_error_ms"] = errors[math.ceil(.99 * len(errors)) - 1] if errors else None
+            result["fresh_short"] = sum(g * fps < 500 for g in intervals)
+            result["fresh_late"] = sum(g * fps > 1500 for g in intervals)
     elif check_poses is not None:
         raise ValueError("need an unpaced Filtered trace with advancing pose_us")
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):
         result[stage + "_ms"] = delta(stage + "_us") / 1000
+    if "place_wait_us" in first:
+        result["place_wait_ms"] = delta("place_wait_us") / 1000
     return result
 
 
