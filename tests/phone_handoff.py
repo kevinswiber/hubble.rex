@@ -44,6 +44,10 @@ class Run:
             f"total write time {last['write_us'] / 1000:.1f} ms",
             f"  PTY upload bytes {last['upload_bytes']}  shared bytes {last['shared_bytes']}",
         ]
+        if "fresh_wake_p95_error_ms" in stats:
+            lines.append(f"  p95 wake interval error {stats['fresh_wake_p95_error_ms']:.2f} ms  "
+                         f"write change {stats['fresh_write_change_p95_ms']:.2f} ms  "
+                         f"remaining error {stats['fresh_residual_p95_error_ms']:.2f} ms")
         if self.traffic is None:
             return "\n".join(lines)
         return "\n".join(lines + [

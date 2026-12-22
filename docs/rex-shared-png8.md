@@ -59,6 +59,23 @@ All four flights placed 779 fresh images. All 779 source checksums agreed at mat
 - The [image table](rex-shared-png8-poses.csv) uses A for inline and B for shared. Each time column records microseconds from that run's clock to a completed fresh batch. Blank means that run never sent the pose. Take successive differences within a column, skipping blanks. Timing error is the absolute difference from 1/30 second. Use the nearest rank for p95. Short gaps are below half a period and late gaps exceed 1.5 periods.
 - We kept one [source CRC32](rex-profile.md#collect-another-trace) per pose after verifying agreement wherever the pose occurred. The PNG length comes from the shared object's unpadded byte count. For a one-digit image ID and a PNG of length N, the inline command uses `4 × ceil(N / 3)` Base64 bytes plus 31 bytes for the first command and 13 bytes for each additional chunk of up to 3,072 input bytes. We checked those lengths against the inline trace. Checksums and lengths alone cannot prove every viewer decoded the image.
 
+## Where the sender lost its rhythm
+
+**The timer woke regularly in both orders. The time spent writing varied more inline.** In the fourth run, the ticks for camera times 8.600, 8.633 and 8.667 seconds woke **33.346 and 33.317 ms** apart. The three writes took 1.101, 14.107 and 1.008 ms. Hubble finished the intervals **46.351 and 20.214 ms** apart. Neither crossed the 16⅔ or 50 ms thresholds, yet the first interval lasted more than twice as long as the second.
+
+Each row uses the same 778 intervals from one of the four private Mac flights. Values are 95th percentiles in milliseconds. Error means absolute distance from 33⅓ ms. The write column measures the absolute change in duration between successive writes.
+
+| Run | Wake error | Completion error | Write change | Remaining error |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Inline A1 | 1.767 | 6.141 | 5.992 | 1.762 |
+| 2 · Shared B1 | 1.745 | 3.116 | 2.964 | 1.800 |
+| 3 · Shared B2 | 1.785 | 2.769 | 1.900 | 1.779 |
+| 4 · Inline A2 | 1.720 | 5.533 | 5.266 | 1.714 |
+
+Join the [wake and write times](rex-shared-png8-writes.csv) to the [completion times](rex-shared-png8-poses.csv) by `pose_us`. Each `_write_us` here is the time for one tick. For remaining error, subtract each tick's write duration from its completion time, then take successive differences, subtract the target period and rank the absolute errors. **The percentiles cannot be subtracted from one another.** A slow write can compensate for a short wake interval. Earlier writes may already have affected later wakes.
+
+This explains where much of the variation entered those four sender traces. Which intervals reached the iPad remains unknown. The first iPad report had no wake breakdown. [Current reports](rex-profile.md#collect-another-trace) include it for both traffic and visual comparisons.
+
 ## Did the reader get what we sent?
 
 A [Rust test](../rust/terminal/src/bin/hubble-hd/cost.rs) compared complete PNG files byte for byte across repeated uploads and two resizes. An independent [test terminal](../tests/terminal.py) read the PTY and opened the shared objects. It decoded all 896 inline and 898 shared PNGs in two 30-second runs. Every decoded image matched its sender checksum. All 896 common positions matched across the two runs. Inline skipped camera times 2.233 and 17.633 seconds. There were five sender gaps over 50 ms inline and one with shared memory. This reader does its own decoding and checking, so use the separate Rex measurements above for CPU.

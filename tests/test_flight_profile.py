@@ -104,6 +104,36 @@ class CameraTime(unittest.TestCase):
         self.assertIsNone(summarize(rows, .011, .051, check_poses=(60, 1))["fresh_hz"])
         self.assertNotIn("fresh_hz", summarize(rows))
 
+    def test_write_changes_stretch_and_shorten_gaps_even_with_regular_wakes(self):
+        # One 9 ms write between 1 ms writes gives successive intervals of
+        # 28 and 12 ms at 50 Hz. The canceled 6 ms write doesn't end a gap.
+        values = [(10000, 11000, 1000, 1), (30000, 39000, 10000, 2),
+                  (40000, 46000, 16000, 2), (50000, 51000, 17000, 3),
+                  (70000, 71000, 18000, 4)]
+        rows = [dict(trace()[0], wake_us=w, elapsed_us=t, write_us=total, ticks=i+1,
+                     skies=n, batches=n, pose_us=(n-1)*20000)
+                for i, (w, t, total, n) in enumerate(values)]
+        for start, end in [(0, 1), (.038, .052), (.011, .040)]:
+            result = summarize(rows, start, end, check_poses=(50, 1))
+            self.assertEqual(result["fresh_wake_p95_error_ms"], 0)
+            self.assertEqual(result["fresh_p95_error_ms"], 8)
+            self.assertEqual(result["fresh_write_change_p95_ms"], 8)
+            self.assertEqual(result["fresh_residual_p95_error_ms"], 0)
+        one = summarize(rows, .039, .05, check_poses=(50, 1))
+        for name in ("fresh_wake_p95_error_ms", "fresh_write_change_p95_ms", "fresh_residual_p95_error_ms"):
+            self.assertIsNone(one[name])
+            self.assertNotIn(name, summarize(trace(), check_poses=(60, 1)))
+
+    def test_late_wake_can_cancel_a_shorter_write(self):
+        rows = [dict(trace()[0], wake_us=w, elapsed_us=t, write_us=total, ticks=i+1,
+                     skies=i+1, batches=i+1, pose_us=i*20000)
+                for i, (w, t, total) in enumerate([(0, 8000, 8000), (26000, 28000, 10000)])]
+        result = summarize(rows, check_poses=(50, 1))
+        self.assertEqual(result["fresh_p95_error_ms"], 0)
+        self.assertEqual(result["fresh_wake_p95_error_ms"], 6)
+        self.assertEqual(result["fresh_write_change_p95_ms"], 6)
+        self.assertEqual(result["fresh_residual_p95_error_ms"], 6)
+
 
 class CappedFlight(unittest.TestCase):
     def rows(self):

@@ -836,6 +836,8 @@ The [tick table](field-adaptive-pacing.csv) contains `original`, `revised` and `
 
 Keep inline PNG8 as the phone recommendation. In the [first iPad pair](rex-shared-png8.md#what-the-ipad-viewer-saw), the viewer found shared PNG8 much smoother. It ran second and had three sender gaps over 50 ms, compared with zero inline. The source images matched and helper bytes fell just 2.7%. A rule based only on long sender gaps would miss the choppy run. Check the opposite order and time to dismissal before considering a launcher change. A local reader that unlinks promptly can leave the sender unaware of a queue downstream.
 
+**Track changes in write time as well as late frames.** [Replaying the four Mac traces](rex-shared-png8.md#where-the-sender-lost-its-rhythm) showed nearly equal timing error at wake. In one inline sequence, writes stretched a 33 ms step to 46 ms and shortened the next to 20 ms. Neither triggered the late counter. Keep measuring the sender and viewer separately.
+
 ## Can a color table speed up large galaxies?
 
 **Keep the direct calculation.** A trial computed the tinted value of each possible input byte once per RGB channel for projected disks with a radius of at least 48 pixels. The next step looked up each channel after interpolation and added it to the background as before. The intent was to replace thousands of multiplies and conversions with three 256-byte tables.

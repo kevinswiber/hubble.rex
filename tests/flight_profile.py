@@ -105,6 +105,31 @@ def fresh_rows(rows, start=0, end=math.inf):
     ]
 
 
+def handoff_errors(rows, fresh, fps):
+    """Compare the same pairs of fresh images at tick wake and at completion."""
+    # write_us is cumulative. A canceled upload or resize between images
+    # doesn't belong to the write on the tick that placed the next image.
+    def write(row):
+        i = row["ticks"] - 1
+        return row["write_us"] - (rows[i-1]["write_us"] if i else 0)
+
+    def p95(values):
+        ordered = sorted(abs(v) / 1000 for v in values)
+        return ordered[math.ceil(.95 * len(ordered)) - 1] if ordered else None
+
+    period = 1e6 / fps
+    wake, change, residual = [], [], []
+    for a, b in zip(fresh, fresh[1:]):
+        # A long write can stretch one interval and shorten the next.
+        # Remove the signed change before taking absolute errors or ranks.
+        delta = write(b) - write(a)
+        wake.append(b["wake_us"] - a["wake_us"] - period)
+        change.append(delta)
+        residual.append(b["elapsed_us"] - a["elapsed_us"] - period - delta)
+    return dict(fresh_wake_p95_error_ms=p95(wake), fresh_write_change_p95_ms=p95(change),
+                fresh_residual_p95_error_ms=p95(residual))
+
+
 def poses(rows, start=0, end=math.inf):
     """Simulation times of new composites in a wall-clock interval, in microseconds."""
     return [r["pose_us"] for r in fresh_rows(rows, start, end)]
@@ -238,6 +263,8 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None, check_pacing=Non
             result["fresh_p99_error_ms"] = errors[math.ceil(.99 * len(errors)) - 1] if errors else None
             result["fresh_short"] = sum(g * fps < 500 for g in intervals)
             result["fresh_late"] = sum(g * fps > 1500 for g in intervals)
+            if check_poses is not None and "wake_us" in first:
+                result.update(handoff_errors(rows, fresh, fps))
             if check_pacing is not None:
                 # At a byte limit a longer step can be just right for the
                 # elapsed time. Express both differences in wall-clock ms.

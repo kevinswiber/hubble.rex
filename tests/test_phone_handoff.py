@@ -22,6 +22,7 @@ def flight(shared=False, width=1219):
         row["shared_bytes"] = row["skies"] * 800 if shared else 0
         row["batches"] = row["skies"]
         row["scheduled_us"] = (row["ticks"] - 1) * 33_333_333 // 1000
+        row["wake_us"] = row["scheduled_us"]
     return rows
 
 
@@ -60,6 +61,7 @@ class Handoff(unittest.TestCase):
             self.assertIn("PNG8 checksums matched at 2/2", text)
             self.assertIn("helper bytes out per fresh image 1000.5", text)
             self.assertIn("helper bytes out per fresh image 750.5", text)
+            self.assertEqual(text.count("p95 wake interval error 33.33 ms"), 2)
             self.assertIn("0.500 s after exit", text)
             self.assertIn("after  seconds=3.000 bytes_in=0 bytes_out=600", text)
             self.assertNotIn("private", text)
@@ -84,6 +86,7 @@ class Handoff(unittest.TestCase):
             self.pause.assert_called_once_with(3)
             self.assertIn("Traffic unmeasured", text)
             self.assertEqual(text.count("p95 timing error"), 2)
+            self.assertEqual(text.count("write change 0.00 ms  remaining error 33.33 ms"), 2)
             self.assertIn("PNG8 checksums matched at 2/2", text)
             self.assertNotIn("helper bytes", text)
             self.assertNotIn("shared vs inline", text)
