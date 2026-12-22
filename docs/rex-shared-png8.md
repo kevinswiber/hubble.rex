@@ -174,8 +174,18 @@ python3 tests/phone_handoff.py --reverse --visual
 
 **Watch the last ten seconds and how promptly the animation stops.** In traffic mode there are three extra network samples after each flight, even when the picture disappears immediately. Time the disappearance of the image separately from the report. Use [one flight with a longer tail](rex-traffic.md#does-traffic-continue-after-exit) if the animation continues into the second flight.
 
+If the second flight looks smoother in both orders, check whether the difference persists with identical settings. On an unmetered link, run the command below twice with the same pane and viewers. Let the first flight finish and wait three seconds after it clears before repeating it. This uses the iPad comparison's scale of 0.25. The earlier `placement.py --control` uses 0.21875.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 mode=filtered fps=30 scale=0.25 format=png8 seconds=30 --stats
+```
+
+This gives separate sender summaries. It does not compare source checksums or measure traffic.
+
 **Read the two byte counts separately.** PTY upload bytes and shared bytes cover the local handoff. Helper bytes out per fresh image divide the whole helper's outgoing bytes by Hubble's fresh placements, including images a viewer might skip. The flight ends at the first sample after Hubble exits. The report shows the extra fraction of a second counted there and lists the following three samples separately. Compare idle and after traffic before attributing a difference to the flight.
 
 The percentage compares shared to inline in either order. It requires the same helper and connected Tailscale app at the boundaries, no new successful stream request in the log window, stable pane dimensions with no resizes, one upload per fresh image and identical sequences of camera times and source checksums. Missing evidence, unequal sequences or a silent helper prevent a percentage. Other panes and traffic can still affect the result.
 
 We checked the report offline using the six recorded traces above and synthetic network counters. Both pairs of 779 images recovered the programmed difference. The 896 and 898 image runs produced separate results. Replaying the shared-first 779-image pair and the unequal pair with `--visual` recovered the same image counts without checking Rex or reporting traffic.
+
+We also ran `--reverse --visual` through a private test terminal at 1600 × 2160 with the release binary and no Rex connection. The reader decoded 899 shared and 898 inline images at 333 × 450. All 898 common camera positions matched and the report identified the extra shared image at 29.933 seconds. Both flights restored the terminal. A key after 21 images stopped the pair in separate short checks with each transfer first. These checks exercise the runner and image delivery to a simulated reader. The reversed iPad playback comparison remains open.
