@@ -148,7 +148,7 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 ## 19. Check which images Hubble sent
 
-**Compare fresh images by camera position and pane size.** In the [local check](rendering-decisions.md#do-repeated-flights-send-the-same-images), two immediate starts and one delayed start agreed on all 43 shared images. That covers the first 1.5 seconds in a simulated terminal. The previous iPhone pairs had no checksums.
+**Compare fresh images by camera position and pane size.** In the [simulated phone pane](rendering-decisions.md#do-repeated-flights-send-the-same-images), two 30-second immediate flights matched all 898 checksums, including the first detail transition and the bright approach. The second run had one interval above 50 ms. The previous iPhone pairs had no checksums.
 
 ## Next comparison
 

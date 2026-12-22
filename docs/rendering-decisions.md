@@ -547,11 +547,28 @@ For the table, select rows where `skies` increases. Compute fresh Hz as the numb
 
 ### Do repeated flights send the same images?
 
-We checked the start of seed 3 in a simulated 1219 × 2070 terminal on the Mac. Two 1.5-second runs placed images immediately. A third used an 8 ms offset. At 0.21875, 30 Hz and PNG8, **all 43 shared camera positions had matching checksums across the three runs.** The [independent decoder](rex-profile.md#collect-another-trace) agreed with the Rust trace on all 129 placements. The images were 260 × 441 pixels. These short tests exercised the comparison itself. They ended before the bright close approach and tell us nothing about which images the iPhone displayed.
+**The two 30-second runs matched at all 898 camera positions.** On 21 December 2026 we ran `9011bd2` twice in a simulated 1219 × 2070 terminal on the Mac. Each process started fresh with the same field, seed 3, Filtered, detail 2, normal speed, 30 Hz, PNG8, scale 0.21875 and immediate placement. We used the [terminal check](rex-profile.md#collect-another-trace) twice with `--seconds 31` and `seconds=30`, saving each trace with `--save-trace`. There was no Rex viewer or network connection in this test.
+
+The [independent decoder](../tests/png8_reader.py) matched all 1,796 fresh placements to the sender checksums. Both flights used 260 × 441 images and sent 79,524,401 bytes of image commands. Each placed camera ticks 0 through 897 in order. Every checksum in one flight was distinct. The two flights agreed on every checksum and command length, with no unpaired images, resizes or expired ticks.
+
+| Camera time | Shared positions | Matching PNG8 checksums |
+| --- | ---: | ---: |
+| Before the first blend | 55 | 55 |
+| First blend, 1.829 to 3.029 s | 36 | 36 |
+| After the first blend through just before 20 s | 509 | 509 |
+| 20 to 30 s | 298 | 298 |
+
+These are the scheduled blend times. At normal speed the first group [enters](../rust/terminal/src/bin/hubble-hd/field/journey.rs) at `6 × log2(0.42 / 0.17)`, about 7.829 camera seconds. Its [detailed portraits](../rust/terminal/src/bin/hubble-hd/field.rs) can start to replace the previews six seconds earlier. The fade takes 1.2 seconds. A late portrait can shift that transition. All 120 positions from 23 seconds up to 27 seconds matched during the bright approach.
+
+The images agreed even though the timestamps in `elapsed_us` differed on 897 of the 898 placements. The longest interval grew from 46.812 ms to 51.066 ms on the repeat. This shows how a repeated image sequence can have different timing at the sender. We still need the [same control in a phone pane](rust-field.md#compare-placement-times-in-one-pane) to associate a visual observation with the new measurements.
+
+**Why compare checksums?** The older [offline scale test](rex-traffic.md#where-the-phone-images-get-larger) and both new flights each used 92,529 bytes at the nominal 12.5-second position. Yet the saved 260 × 441 PNG had checksum `4029217277`, while both timed runs gave `1508599613`. All three used the same palette. The offline test used an earlier build, finished portraits synchronously and sampled exact quarter seconds. The live clock rounds a period to 33,333,333 nanoseconds, so tick 375 falls 125 nanoseconds before 12.5 seconds. These comparisons illustrate the limits of equal lengths. They don't isolate the cause or magnitude of that pixel difference.
+
+**Checks on the method.** Before the full pair, two 1.5-second runs placed images immediately and a third used an 8 ms offset. All 43 shared camera positions matched across the three runs. They ended before the first scheduled blend, which is why we ran the longer control.
 
 Three checks covered other cases. At 0.25 the decoder matched all 43 images at 297 × 505. Resizing before a delayed placement at 4 Hz and `place_ms=100` left six uploads but only five new images. All five matched, and the discarded upload contributed no checksum. A full-color PNG run correctly reported no indexed checksums.
 
-The [control](rust-field.md#compare-placement-times-in-one-pane) repeats immediate placement twice for 30 seconds each. A mismatch at the same camera position and pane size would give us a specific image to investigate. If the second flight still looks softer with matching checksums, check unpaired frames and changes to the pane first. Presentation timing, scaling and viewing conditions remain open questions.
+A mismatch at the same camera position and pane size would give us a specific image to investigate. If the second flight still looks softer with matching checksums, check unpaired frames and changes to the pane first. Presentation timing, scaling and viewing conditions remain open questions.
 
 ## What to record next
 
