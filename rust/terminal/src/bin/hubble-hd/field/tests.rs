@@ -188,6 +188,66 @@ fn indexed_checksum(size: Size, indices: &[u8]) -> u32 {
     crc.sum()
 }
 
+/// Use the same camera clock as the paired 30 Hz renders. Each density
+/// needs its own field because the sky caches whole birth cohorts.
+#[test]
+#[ignore = "manual comparison of fixed background densities at the tablet size"]
+fn compare_tablet_density() {
+    use crate::{
+        camera::{grid, samples},
+        palette::Palette,
+    };
+    use kitty_graphics::Encoder;
+    use std::time::Duration;
+
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let size @ [w, h] = samples(grid([1600, 2160], 1.), 0.21875);
+    assert_eq!(size, [291, 394]);
+    let period = Duration::from_secs_f64(1. / 30.);
+    let mut palette = Palette::new();
+    let mut encoder = Encoder::default();
+    let mut upload = Vec::new();
+    println!("\ncamera_tick,crowd_pct,png8_crc32,inline_bytes,rgb_white,png8_white,png8_black");
+    for percent in [100_u8, 75, 50] {
+        let mut field = Field::new(
+            3,
+            FieldOptions {
+                crowd: f32::from(percent) / 100.,
+                ..FieldOptions::default()
+            },
+        );
+        for slot in 0..898 {
+            let at = (period * slot).as_secs_f64();
+            prepare_at(&mut field, at);
+            let view = field.render(size, at);
+            let white = view.pixels.iter().filter(|&&p| p == [255; 3]).count();
+            let mut rgb = view.pixels.into_flattened();
+            let ids = palette.indices(&mut rgb);
+            let count = |color: [u8; 3]| {
+                ids.iter()
+                    .filter(|&&i| Palette::COLORS[usize::from(i)] == color)
+                    .count()
+            };
+            upload.clear();
+            encoder
+                .upload_indexed_png(&mut upload, 2, w, h, ids, Palette::COLORS)
+                .unwrap();
+            println!(
+                "{slot},{percent},{},{},{white},{},{}",
+                indexed_checksum(size, ids),
+                upload.len(),
+                count([255; 3]),
+                count([0; 3])
+            );
+            if let Some(dir) = &frames
+                && matches!(slot, 74 | 180 | 390 | 490 | 630 | 705 | 771 | 840)
+            {
+                save_upload(dir.join(format!("sky-{slot}-{percent}.png")), &upload);
+            }
+        }
+    }
+}
+
 /// Recreate the 898 poses in an uninterrupted tablet flight. Add one
 /// independently painted midpoint between poses in the two playback clips.
 /// A separate 60 Hz clock would shift even poses by a nanosecond per slot.

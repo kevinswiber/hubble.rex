@@ -272,13 +272,17 @@ The [smaller image](tablet-motion.md#what-changed-on-the-ipad) saved 19.1% of up
 
 The [PNG8 tests](field-pressure.md) saved 20.7% per matched sequence by halving distant galaxies, compared with 0.12% by removing five foreground stars. At a 14 Mb/s reader limit, `adaptive=crowd` held 30 Hz after the fade while `adaptive=1` had switched to 15 Hz. Keeping motion cost more CPU and total traffic. At 6 Mb/s the field faded, slowed, then restored motion and finally detail after the reader recovered. With a 15 Mb/s upload budget alone, fading allowed 130 more updates over 30 seconds.
 
-## 48. Check how the fade looks under a byte limit · first viewer pair complete
+## 48. Check how the fade looks under a byte limit · both orders complete
 
-In the [live comparison](field-pressure.md#did-the-controller-overcorrect), the fade looked natural and the second flight felt steadier. The viewer saw one stall in the first flight and about eight mild stutters in the second. The sender made one density change and no half-rate transitions. It sent 131 more images for 4.45% fewer terminal bytes. Keep the lighter background optional and leave the uncapped settings alone.
+In the [first live pair](field-pressure.md#did-the-controller-overcorrect), the fade looked natural and the second flight felt steadier despite several mild stutters. In reverse both looked smooth. Fading first saved 4.45% of terminal bytes and delivered 131 more images to the terminal in each pair. It cost another 1.3–1.4 percentage points of a CPU core. Each fade happened once and all four targets held at 30 Hz. Keep `adaptive=crowd` optional for a deliberate 15 Mb/s terminal budget and leave the uncapped settings alone.
+
+## 49. Compare the picture independently of pacing · fixed images complete
+
+The [three-density comparison](field-density.md#how-does-density-change-the-tablet-image) puts 898 camera positions on the same clock. In reverse the fading flight might have looked cleaner. At half density, the number of pure-white pixels in the PNG8 images fell by 51%. At three-quarter density most of that difference remained, but only 171 images fit the budget, compared with 444 at half density. Keep the midpoint available as a visual choice. The data give no reason to weaken the reduction for this budget.
 
 ## Next comparison
 
-**Separate a single fade from repeated stutters.** The [comparison](field-pressure.md#compare-the-policies-in-one-rex-pane) now identifies how much of a gap the byte budget required and when a delayed update came right before a fast one. Reverse the order before changing the recommendation. Check whether interruptions follow the fade, the second position or the busy passage. To remove the transition entirely, use fixed `crowd=0.5 adaptive=0` at the same 15 Mb/s budget. Compare elapsed windows after the fade would have finished. Record how noticeable the interruptions are and how promptly the view clears. The previous visual run provides no per-frame playback times.
+**Check recovery before changing the thresholds.** The two live pairs held the same byte limit throughout. Neither tested the return to full density. Separate a slow reader that recovers from a standing upload budget. Look for delayed restoration or repeated changes under sustained spare capacity. Compare the timing with fixed `crowd=0.5 adaptive=0` if interruptions recur. A new viewer comparison is most useful when it can locate the interruptions or measure how long the view takes to clear.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 

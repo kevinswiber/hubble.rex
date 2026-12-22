@@ -93,7 +93,9 @@ The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motio
 
 ### Comparing remote settings
 
-If you already use a 15 Mb/s terminal upload budget, try `adaptive=crowd`. In the [first live comparison](field-pressure.md#did-the-controller-overcorrect) the fade looked natural and motion felt steadier despite several brief stutters. Leave the ordinary phone and iPad profiles uncapped unless you need a limit.
+If you already use a 15 Mb/s terminal upload budget, try `adaptive=crowd`. In [both orders](field-pressure.md#did-the-controller-overcorrect) the sender produced about 19% more images with slightly less terminal traffic and a little more CPU. The fade looked natural and both flights looked smooth in reverse. Leave the ordinary phone and iPad profiles uncapped unless you need a limit.
+
+For a less crowded sky at the same resolution, try `crowd=0.75 adaptive=0`. The [three-way image comparison](field-density.md#compare-three-skies-at-the-same-position) hides the settings until you reveal them. With `adaptive=crowd` the saver can halve whatever density you choose.
 
 To [compare adaptive settings](field-pressure.md#compare-the-policies-in-one-rex-pane), run `python3 tests/phone_handoff.py --adaptive --visual`. Both policies use the same 15 Mb/s terminal upload limit. It takes about a minute and skips the single-app requirement for measuring traffic. Watch for a change in the background as well as the motion.
 

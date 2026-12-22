@@ -75,6 +75,38 @@ end
 
 Use CPU counter differences from the first to the last trace row divided by elapsed time. For image size, difference successive `shared_bytes` whenever `uploads` advances. Match by `pose_us` across the four files and weight each shared position equally.
 
+## How does density change the tablet image?
+
+In the [reversed viewer comparison](field-pressure.md#did-the-controller-overcorrect) the sky that faded to half density might have looked cleaner. To isolate the picture from the pacing, we rendered **the same 898 camera positions** with three fixed populations of distant galaxies. Changing `crowd` leaves the resolution, foreground, camera, color settings and palette alone.
+
+| Fixed `crowd` | Nonblack area | Pure white pixels before PNG8 | Pure white pixels in PNG8 | Terminal uploads | Images ≤ 62,500 B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 66.21% | 554,517 | 681,627 | 74.18 MB | 0 |
+| 0.75 | 61.49% | 274,688 | 383,726 | 66.39 MB | 171 |
+| 0.5 | 57.70% | 236,760 | 335,059 | 58.84 MB | 444 |
+
+The [totals](field-density-tablet.csv) cover about 103 million pixels per setting. Nonblack area uses the final PNG8 images. Pure white means all three channels equal 255. The palette can turn a near-white pixel white, so we counted before and after that step. At half density, pure white fell from 0.66% to 0.33% of the final pixels. The decrease was already present before palette conversion.
+
+Look at the bright core on the left at **2.47 seconds**. Removing some overlapping light leaves more of the structure visible. At other positions, an entire galaxy disappears. Fewer pure-white pixels could help explain the impression of a cleaner sky. They don't measure sharpness, the number of overexposed objects or what a viewer prefers. This is one course.
+
+**For appearance alone**, try `crowd=0.75 adaptive=0`. It captures 86% of the drop in pure-white PNG8 pixels between the two endpoints on this seed. **For a 15 Mb/s terminal budget at 30 Hz**, the midpoint offers much less relief. In the opening ten seconds, 125 of 300 uploads fit at three-quarter density and all 300 fit at half density. During seconds 23–27 none fit, even at half density. The adaptive policy still fades to half the requested population. Starting it at 0.75 would reduce that to 0.375.
+
+### Compare three skies at the same position
+
+From the checkout, build the [manual test](../rust/terminal/src/bin/hubble-hd/field/tests.rs) and generate a self-contained page. These commands open it on macOS. No Rex session is needed.
+
+```fish
+set work (mktemp -d)
+mkdir "$work/frames"
+env HUBBLE_PROFILE_FRAMES="$work/frames" cargo test --release --locked --manifest-path rust/Cargo.toml -p saver-terminal --bin hubble-hd field::tests::compare_tablet_density -- --exact --ignored --nocapture --test-threads=1 > "$work/run.log"
+python3 tests/tablet_density.py "$work/frames" "$work/run.log" "$work/study"
+open "$work/study/density.html"
+```
+
+The [page generator](../tests/tablet_density.py) checks 24 exported PNGs against their render checksums. The letters shuffle on each reload and stay fixed across eight positions. Tap one letter at a time to compare in place, then reveal the settings. The page contains stills and stores no votes.
+
+The 22 December 2026 run used the same [seed 3 tablet setup](field-pressure.md#what-we-measured) with 291 × 394 samples. The test renders ticks 0 through 897 at the 30 Hz camera positions, completing each painting job before sampling. It measures the inline Kitty upload size without sending frames or running a controller. All 1,796 checksums and upload sizes matched the earlier runs at [full](tablet-scale.csv) and [half density](field-pressure-poses.csv). In `density.csv` the start tick is inclusive and the end is exclusive. The 690–810 window overlaps the last 298 ticks.
+
 ## How to check the counts
 
 The [center counts](field-centers.csv) use 0.25, 0.75, …, 44.75 seconds of camera time. Add the `deep_` and `middle_` columns for each criterion before averaging. `rust-half` changes only `crowd`. Rust sampled the exact positions. LuaJIT sampled the first placement at or after each target, at most 17.022 ms later. We kept the coordinates from the layer being shown, even when a replacement was already being prepared.

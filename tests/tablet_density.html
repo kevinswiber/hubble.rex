@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Three skies · Hubble</title>
+<style>
+:root {
+  color-scheme:dark;
+  --ink:#f0f5fa; --soft:#b6c6d8; --line:#304153; --mint:#80ebc7;
+  --type:ui-monospace,"SF Mono",monospace;
+  font:16px/1.5 system-ui,sans-serif; color:var(--ink); background:#0c131c;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:radial-gradient(ellipse at top left,#162938,transparent 58%) }
+main { width:min(960px,94%); margin:auto; padding:clamp(18px,4vw,42px) 0 }
+header { margin-bottom:22px }
+small { color:var(--mint); font:600 12px var(--type); letter-spacing:.16em }
+h1 { margin:6px 0 2px; font-size:clamp(1.45rem,4.5vw,2.5rem); line-height:1.2; letter-spacing:-.04em }
+p { margin:6px 0; color:var(--soft) }
+button {
+  min-height:44px; min-width:44px; font:600 .92rem system-ui,sans-serif;
+  color:var(--ink); border-radius:9px; border:1px solid var(--line);
+  background:#101e2b; cursor:pointer; touch-action:manipulation;
+}
+button:hover, button:focus-visible { border-color:var(--mint) }
+button:focus-visible, input:focus-visible { outline:2px solid #ffca75; outline-offset:2px }
+button[aria-pressed=true] { background:var(--mint); border-color:var(--mint); color:#0c131c }
+.controls, .timeline, .views { display:flex; align-items:center; gap:6px }
+.controls { justify-content:space-between; flex-wrap:wrap }
+#reveal { padding:0 14px; color:var(--mint); border-color:#497971 }
+section { display:flex; gap:2%; justify-content:center; margin:16px 0 }
+figure { margin:0; width:min(100%,291px); min-width:0 }
+img { width:100%; display:block; height:auto; border-radius:10px; outline:1px solid var(--line) }
+figcaption { margin-top:8px; text-align:center; font:600 .92rem/1.55 var(--type) }
+figcaption span { display:block; color:var(--soft); font-size:.8rem; font-weight:400 }
+.timeline { margin:12px 0; padding:12px 0; gap:14px; border-block:1px solid var(--line) }
+input { min-width:48px; height:40px; flex:1; margin:0; accent-color:var(--mint); cursor:pointer }
+output { text-align:center; font:500 .9rem var(--type); color:var(--mint); font-variant-numeric:tabular-nums }
+footer { font-size:.88rem }
+@media(max-width:660px) {
+  header { margin-bottom:14px }
+  header p { font-size:.9rem }
+  #all { display:none }
+  section { margin:12px 0 }
+  .timeline { gap:7px; padding:8px 0 }
+  output { font-size:.79rem }
+  #reveal { padding:0 8px; font-size:.84rem }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>HUBBLE &nbsp;/&nbsp; FIELD STUDY</small>
+  <h1>Which sky do you prefer?</h1>
+  <p>Same camera, three backgrounds. Compare the bright cores and the space between them.</p>
+</header>
+<noscript>This comparison needs JavaScript to switch between images.</noscript>
+<div class="controls">
+  <div class="views" role="group" aria-label="Sky to display">
+    <button id="all">All</button><button>A</button><button>B</button><button>C</button>
+  </div>
+  <button id="reveal" aria-expanded="false" aria-controls="details">Show densities</button>
+</div>
+<section aria-label="Skies at the same camera position" aria-live="polite"></section>
+<div class="timeline">
+  <button id="prev" aria-label="Previous position">←</button>
+  <input type="range" id="pose" value="0" min="0" max="7" aria-label="Camera position">
+  <output for="pose"></output>
+  <button id="next" aria-label="Next position">→</button>
+</div>
+<footer>
+  <p>Move through eight positions or tap a letter to compare in place. The letters shuffle when you reload.</p>
+  <p id="details" hidden>Density changes the number of distant galaxies. Each view uses the same foreground,
+    291 × 394 pixels and PNG8 palette. Sizes show terminal uploads in decimal kB. White counts pixels
+    that are pure white in this image. Neither measure tells you how smoothly it played.</p>
+</footer>
+</main>
+<script type="application/json" id="skies">@skies@</script>
+<script>
+"use strict";
+const skies = JSON.parse(document.querySelector("#skies").textContent);
+const narrow = matchMedia("(max-width:660px)");
+const controls = [...document.querySelectorAll(".views button")];
+const pose = document.querySelector("#pose");
+const reveal = document.querySelector("#reveal");
+const details = document.querySelector("#details");
+const order = [0, 1, 2];
+for (let i = 2; i > 0; i--) {
+  const j = Math.floor(Math.random() * (i + 1));
+  [order[i], order[j]] = [order[j], order[i]];
+}
+const figures = order.map((source, i) => {
+  const figure = document.createElement("figure");
+  const photo = new Image(291, 394);
+  const label = document.createElement("figcaption");
+  figure.append(photo, label);
+  document.querySelector("section").append(figure);
+  return {figure, photo, label, source, letter:controls[i+1].textContent};
+});
+let selected = narrow.matches ? 1 : 0;
+function show() {
+  if (narrow.matches && !selected) selected = 1;
+  controls.forEach((button, i) => button.setAttribute("aria-pressed", i === selected));
+  const images = skies[+pose.value];
+  const time = (images[0].camera_tick / 30).toFixed(2);
+  document.querySelector("output").textContent = (+pose.value + 1) + "/8 · " + time + "s";
+  pose.setAttribute("aria-valuetext", "Position " + (+pose.value + 1) + " at " + time + " seconds");
+  figures.forEach(({figure, photo, label, source, letter}, i) => {
+    const frame = images[source];
+    figure.hidden = !!selected && i + 1 !== selected;
+    if (photo.src !== frame.src) photo.src = frame.src;
+    photo.alt = "Sky " + letter + " at " + time + " seconds";
+    label.textContent = letter;
+    if (!details.hidden) {
+      label.textContent += " · crowd=" + frame.crowd_pct / 100;
+      const info = document.createElement("span");
+      info.textContent = (frame.inline_bytes / 1000).toFixed(1) + " kB · " + frame.png8_white + " white";
+      label.append(info);
+    }
+  });
+}
+function step(direction) {
+  pose.value = (+pose.value + direction + skies.length) % skies.length;
+  show();
+}
+controls.forEach((button, i) => button.onclick = () => { selected = i; show(); });
+document.querySelector("#prev").onclick = () => step(-1);
+document.querySelector("#next").onclick = () => step(1);
+pose.oninput = show;
+narrow.addEventListener("change", show);
+reveal.onclick = () => {
+  details.hidden = !details.hidden;
+  reveal.setAttribute("aria-expanded", !details.hidden);
+  reveal.textContent = details.hidden ? "Show densities" : "Hide densities";
+  show();
+};
+show();
+</script>
+</body>
+</html>

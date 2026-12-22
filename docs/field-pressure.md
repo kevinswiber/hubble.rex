@@ -82,20 +82,35 @@ We captured two four-second runs with `adaptive=crowd`. One reader ran freely. T
 
 ## Did the controller overcorrect?
 
-**The viewer noticed the fade, found it natural and said the second flight felt steadier.** They saw one stall in the middle of the first flight and estimated about eight small stutters in the second. The stutters felt mild, with no apparent skips. Record the severity separately from the count.
+**Neither order showed repeated switching.** In each [live pair](rex-field-pressure.csv) the fade happened once, near the start. All four flights kept the 30 Hz target. The byte budget could still stretch the time between updates as each image changed size.
 
-This was one [live pair](rex-field-pressure.csv) on 22 December 2026 with `--adaptive --visual`. Both runs used the same settings as the 15 Mb/s comparison above, with no resizes. The 1600 × 2160 pane matched the earlier iPad setup. Visual mode measures the sender only. It doesn't identify the device, measure network traffic or record presentation times.
+In the first pair the viewer saw one stall in the middle with rate control alone. They noticed the fade on the second flight and found it natural. Motion felt steadier overall despite about eight mild stutters with no apparent skips. In reverse, **both looked pretty smooth**. The first flight, this time with fading, might have looked a little cleaner. The viewer was unsure.
+
+Both pairs on 22 December 2026 used `--adaptive --visual` and the settings from the 15 Mb/s comparison above. The 1600 × 2160 pane matched the earlier iPad setup and never resized. Visual mode measures the sender only. It doesn't identify the device, measure network traffic or record presentation times.
 
 | In order | Fresh images | Sender rate | Rate at 23–27 s | Terminal uploads | Hubble CPU | Gaps over 50 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rate only | 672 | 22.41 Hz | 17.51 Hz | 54.44 MB | 32.7% | 132 |
-| Fade first | 803 | 26.83 Hz | 19.58 Hz | 52.01 MB | 34.1% | 58 |
+| Forward 1 · Rate only | 672 | 22.41 Hz | 17.51 Hz | 54.44 MB | 32.7% | 132 |
+| Forward 2 · Fade first | 803 | 26.83 Hz | 19.58 Hz | 52.01 MB | 34.1% | 58 |
+| Reverse 1 · Fade first | 804 | 26.81 Hz | 19.57 Hz | 52.09 MB | 33.5% | 64 |
+| Reverse 2 · Rate only | 673 | 22.46 Hz | 17.53 Hz | 54.52 MB | 32.2% | 127 |
 
-**There was no repeated switching.** Hubble requested one density reduction at 1.16 s. The optional half faded out and stayed out. Neither run changed the 30 Hz target. The byte budget still varied the spacing as each image changed size. The longest write in either run took 16.29 ms. Zero `skipped_ticks` means the half-rate policy omitted no updates. The 34 and 13 expired clock ticks count deadlines that passed. Neither counter tells us how many pictures a screen displayed.
+**Fading sent 131 more images in each pair** for 4.45% fewer terminal bytes and 1.3–1.4 percentage points more CPU on one core. The benefit shrank to about two more images per second during the busy passage. The p95 difference between sender intervals and camera steps fell from 4.08 to 3.71 ms in the first pair and rose from 3.51 to 4.63 ms in reverse. More updates didn't consistently mean more even timing.
 
-**Could we have faded fewer galaxies?** It depends on the scene. In the [fixed renders](field-pressure-poses.csv) none of the 898 full-density images fit the 62,500-byte allowance. At half density all 300 in the first ten seconds fit, but none of the 120 between seconds 23 and 27 did. There may be room for a smaller change early on. The smallest half-density upload was 45,330 bytes, above the 37,500-byte threshold for restoring the rest. Briefly fitting the budget doesn't immediately bring the galaxies back.
+Hubble requested the reduction at 1.16 s in the first pair and 1.13 s in reverse. In reverse, the optional half was gone by 2.17 s and stayed gone. The strongest delay followed by a catch-up came much later. Rate control alone produced an even larger swing.
 
-The second run sent 131 more images with 4.45% fewer terminal bytes and used 1.4 percentage points more of one core. The extra updates could still cost a viewer more work. The summary can't locate the reported stutters. Prefer fading first when using this budget. Keep the regular iPad profile uncapped. The order, the short flight and the lack of a recovery transition limit what we can conclude.
+| Reverse pair | Middle image at | Camera steps | Sender intervals | Gaps over 50 ms required by budget |
+| --- | ---: | ---: | ---: | ---: |
+| Fade first | 29.969 s | 38.01 / 39.27 ms | 63.00 / 17.87 ms | At least 14 of 64 |
+| Rate only | 13.332 s | 48.01 / 46.51 ms | 78.32 / 11.39 ms | At least 74 of 127 |
+
+These extra diagnostics arrived after the first pair. Blank fields in the CSV indicate unavailable or inapplicable measurements. The remaining long gaps can have several causes. Zero `skipped_ticks` means the half-rate policy omitted no updates. Expired ticks count deadlines that passed. Neither counter tells us how many pictures a screen displayed. The earlier stutters didn't recur reliably enough to tie them to the fade or the order.
+
+**Could we have faded fewer galaxies?** In [fixed renders at three densities](field-density.md#how-does-density-change-the-tablet-image), 125 of the first 300 images fit the allowance at three-quarter density, versus all 300 at half density. No setting fit during seconds 23–27. The smallest half-density upload was 45,330 bytes, above the 37,500-byte threshold for restoring the rest. Neither pair tested recovery.
+
+**Would restoring detail immediately trigger another cut?** Divide `half_bytes` by `full_bytes` at each of the [898 matching positions](field-pressure-poses.csv). That ratio ranged from 70.0% to 91.0%. If a higher cap let the half-density charge meet the 60% recovery threshold at any of those positions, the full charge there would use at most about 86% of the allowance (60% divided by 70%). The next part of the course, a different seed or a slow write could still change the answer.
+
+Prefer fading first when deliberately limiting terminal uploads to 15 Mb/s on this course. Keep the regular iPad profile uncapped. A fixed `crowd=0.75` is also worth trying for appearance alone.
 
 ### Why a brief stutter can miss the gap count
 
