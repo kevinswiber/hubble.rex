@@ -2,7 +2,7 @@
 
 **For the fixed pass on the Mac, keep Filtered, 0.375 scale, 60 Hz and `format=auto`.** Hubble sent the same 1,454 poses in each trial with the Mac app attached. We measured 17.8% less combined Hubble and Rex CPU with shared RGB than with inline PNG. Full-color PNG reduced the bytes reaching the app by 5.1% overall and 21.3% in the busiest second.
 
-**For a phone that stalls, try the full field at 30 Hz with `format=png8`.** Start at [0.25 scale](#one-minute-on-an-iphone) for detail or try [0.21875 for motion](#a-smaller-image-on-the-iphone). The viewer reported no stalls or jitter in a ten-second trial at the smaller scale. We still need a comparison with a stable pane at both sizes. The [revised palette](#keeping-color-in-bright-galaxies) recovers some shading in bright galaxies.
+**For a phone that stalls, try the full field at 30 Hz with `format=png8`.** The viewer found [0.25 scale](#one-minute-on-an-iphone) a little sharper. At [0.21875](#thirty-seconds-on-the-iphone) motion stayed smooth through the busiest part of a 30-second iPhone flight. Keep the [revised palette](#keeping-color-in-bright-galaxies) for more shading in bright galaxies.
 
 ## From the saver to the Mac app
 
@@ -156,7 +156,7 @@ These totals cover the entire helper. A busy second can include background traff
 
 ### Ten seconds on the iPhone
 
-**The long playback delay did not recur.** On 21 December 2026 the viewer estimated eight or nine seconds of visible animation for the ten-second control above. Hubble's timer ended at 10.0046 seconds. The estimate is too coarse to measure presentation latency. The test called for screen recording to be off. The server reported one direct Tailscale app. The terminal resized twice and ended at 1219 × 2070.
+**The long playback delay did not recur.** On 21 December 2026 the viewer estimated eight or nine seconds of visible animation for the ten-second control above. Hubble's timer ended at 10.0046 seconds. The estimate is too coarse to measure presentation latency. The test called for screen recording to be off. The server reported one direct Tailscale app. The terminal started at 1219 × 2070 and resized twice. The exit report records only the initial size.
 
 | Whole Rex Tailscale helper | Seconds | Bytes out | Mean Mbit/s |
 | --- | ---: | ---: | ---: |
@@ -197,7 +197,7 @@ The adaptive run changed rate once, deliberately skipped 132 ticks and delivered
 
 At fixed 30 Hz, going from 297 × 505 to 260 × 441 cut bytes per upload by 18.3% on average. Hubble sent 298 images instead of 263 and used 1.30 percentage points more of a core. The two runs sampled different poses. We chose 0.21875 halfway between the reference and the [0.1875 phone test](rex-profile.md#did-01875-help-the-phone). That earlier test used shared RGB. We still need to judge the effect on fine stars and galaxy detail with PNG8.
 
-**Method.** One ten-second run per setting in table order on a Mac on AC using renderer source `40326f8`. We used the phone's final pane size throughout. The [terminal harness](../tests/terminal.py) read at a nominal 20 Mbit/s to put pressure on the writer. This test measures a local pipe. We chose the limit for the experiment. The phone's available bandwidth remains unknown. The local reader produced only one sender interval over 50 ms at the reference setting, compared with 28 in the phone run. The [numbers](phone-reader.csv) distinguish Hubble's fresh image rate from the harness's observed rate. No Rex app, network or screen recorder participated.
+**Method.** One ten-second run per setting in table order on a Mac on AC using renderer source `40326f8`. We held the phone's initial 1219 × 2070 pane size throughout. The [terminal harness](../tests/terminal.py) read at a nominal 20 Mbit/s to put pressure on the writer. This test measures a local pipe. We chose the limit for the experiment. The phone's available bandwidth remains unknown. The local reader produced only one sender interval over 50 ms at the reference setting, compared with 28 in the phone run. The [numbers](phone-reader.csv) distinguish Hubble's fresh image rate from the harness's observed rate. No Rex app, network or screen recorder participated.
 
 ```fish
 set reader python3 tests/terminal.py --rust --timing-only --expect-timer --seconds 11 --pane 53x46x23x45 --read-mbps 20 --window 0 2 --window 2 10
@@ -212,7 +212,7 @@ $reader $flight fps=30 scale=0.21875 adaptive=0
 
 **The viewer noticed no stalls or jitter at 0.21875.** All 299 completed updates carried a fresh image. The longest interval between them was 36.447 ms against a 33.333 ms target. At 30 Hz, `fresh_gt25=298` is expected. Look at `fresh_late`, which counts gaps longer than 50 ms at this rate.
 
-These [two iPhone runs](iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 Hz, a ten-second timer and 30 extra traffic samples on 21 December 2026. Both reported one direct Tailscale app and ended at 1219 × 2070. The [earlier control](#ten-seconds-on-the-iphone) resized twice. The smaller flight kept the same pane size throughout.
+These [two iPhone runs](iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 Hz, a ten-second timer and 30 extra traffic samples on 21 December 2026. Both reported one direct Tailscale app and started at 1219 × 2070. The [earlier control](#ten-seconds-on-the-iphone) resized twice. The smaller flight kept the same pane size throughout.
 
 | Measurement in run order | 0.25 | 0.21875 |
 | --- | ---: | ---: |
@@ -229,7 +229,7 @@ These [two iPhone runs](iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 
 
 Each upload averaged **14.4% fewer bytes**. Hubble sent 28 more images, so its total upload volume fell only 5.6%. The whole helper sent 6.3% fewer bytes. Neither run showed sustained outbound traffic after exit. Both scripts reported an unknown log result. A separate check found two matching local client lists 42 seconds apart in each case and zero successful Tailscale `data.connect` requests between each pair.
 
-The large drop in write time could reflect a change in how quickly Rex accepted images. The pane also stopped resizing, and we didn't control other load or link conditions. We have no display timestamps or judgment of detail at the smaller size. Keep 0.21875 as a motion option and 0.25 as the reference.
+The large drop in write time could reflect a change in how quickly Rex accepted images. The pane also stopped resizing, and we didn't control other load or link conditions. We have no client presentation timestamps. The viewer found 0.25 a little sharper and considered the smaller image a reasonable trade-off. Keep 0.21875 as a motion option and 0.25 as the reference.
 
 ### Where the phone images get larger
 
@@ -259,12 +259,48 @@ env HUBBLE_PROFILE_FRAMES="$frames" cargo test --release --locked --manifest-pat
 echo "$frames"
 ```
 
-**Next phone comparison.** Run the smaller size first and watch seconds 20–30. Keep recording off and leave orientation and keyboard unchanged. If the flight is smooth, try 0.25 in the same settled pane. Compare fine stars, bright galaxy shading and visible pauses. Compare throughput only if both finish without resizes or new stream requests. Use the longer [30-sample tail](#does-traffic-continue-after-exit) if the animation continues well past the timer. Three extra samples here only check for immediate activity.
+### Thirty seconds on the iPhone
+
+**The viewer reported smooth motion through the end, including seconds 20–30.** On 21 December 2026, the [third scale trial](iphone-scale.csv) used Filtered, seed 3, PNG8, 30 Hz and 0.21875 scale. The pane stayed at 1219 × 2070 with one direct Tailscale app. The repaired diagnostic counted zero successful Tailscale `data.connect` requests. That count covers the server and cannot establish when the phone presented each image.
+
+Hubble completed 900 ticks and sent 899 fresh images in 30.0015 seconds. The first update finished at 35.2 ms. Just **one of 898 intervals** exceeded 50 ms. It ended 1.989 seconds into the flight, well before the largest images. The 52.870 ms interval included 21.341 ms writing the closing image. The next interval was 13.330 ms. Together they spanned 66.200 ms, close to two periods at 30 Hz. No whole ticks expired and the rate never changed.
+
+| Ten-second window | Offline mean bytes per image | Mac helper Mbit/s per ten samples |
+| --- | ---: | ---: |
+| Opening | 77,196 | 20.1 |
+| Middle | 86,644 | 22.6 |
+| Final | 101,615 | 26.5 |
+
+The [offline series](phone-scale.csv) predicted 88,485 bytes per upload over the first 120 camera positions. The actual mean was **88,564** (79,618,951 bytes over 899 uploads), within 0.1%. The helper's last ten samples averaged 31.8% more traffic than its first ten, close to the 31.6% rise in offline image size. The network intervals follow the sampling clock, so these are approximate window comparisons. The offline results can help pick a demanding scene. They can't predict smooth playback.
+
+Hubble used 36.89% of one core and spent 2.318 seconds writing. The entire helper sent 86,448,828 bytes in 30.009 seconds, averaging 23.046 Mbit/s with a peak of 28.868 Mbit/s. It sent zero bytes in the preceding interval and 902 in the three following intervals. There was little immediate traffic after exit. These three samples cannot rule out later traffic or a queue on the phone.
+
+**Next comparison.** The first command below reproduces this run. Try the second for 0.25 in the same settled pane. Keep recording off and leave orientation and keyboard unchanged. Compare fine stars, bright galaxy shading and visible pauses. Compare throughput only if both finish without resizes or new stream requests. Use the longer [30-sample tail](#does-traffic-continue-after-exit) if the animation continues well past the timer.
 
 ```fish
 python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.21875 format=png8 seconds=30
 python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=30
 ```
+
+### Can compression keep the sharper image?
+
+**Keep the current PNG8 encoder.** We tried 21 lossless combinations on [nine matched views](phone-compression.csv). Even the smallest 0.25 encoding used 11.9% more bytes in total than 0.21875 and missed its size at all nine positions. No compression time or playback comparison was needed to answer that size question.
+
+| Scale and encoding | Bytes for nine uploads | Change from 0.25 at level 1 |
+| --- | ---: | ---: |
+| 0.25, current order, no filter, level 1 | 1,029,936 | — |
+| 0.25, current order, Sub, level 1 | 1,158,145 | +12.4% |
+| 0.25, current order, Up, level 1 | 1,220,919 | +18.5% |
+| 0.25, current order, no filter, level 6 | 977,785 | −5.1% |
+| 0.25, current order, no filter, level 12 | 933,190 | −9.4% |
+| 0.25, sorted palette, no filter, level 12 | 927,839 | −9.9% |
+| 0.21875, current order, no filter, level 1 | 828,905 | −19.5% |
+
+**Method.** Use the [nine exported PNG pairs](#where-the-phone-images-get-larger) from the 1219 × 2070 field. The CSV column `smaller` gives 0.21875. For 0.25, columns give palette order, filter number (0 none, 1 Sub, 2 Up) and libdeflate level. For `luma`, stably sort the 256 RGB entries by increasing `2126R + 7152G + 722B` and remap the indices to preserve colors. Apply the filter to each row of indices with the corresponding filter byte. Test levels 1, 6 and 12 in each case, plus 2, 3 and 9 for the current unfiltered palette.
+
+The offline probe used the same libdeflate 1.27 archive as the Rust build. It matched all 18 original compressed streams byte for byte at level 1, inflated every candidate and checked that undoing the filter and permutation recovered the original indices. Keep the same PNG framing and count the [Kitty chunks](../rust/src/lib.rs) including Base64 and command delimiters. Sub helped [full-color RGB](rendering-decisions.md#change-one-encoder-variable-at-a-time), but subtracting neighboring palette indices increased the level 1 payload here.
+
+**What if detail matters more?** The first 120 positions suggest a near match in sender volume. Multiply the mean upload bytes by the requested rate and eight. At 0.25 and 24 Hz that gives 21.09 Mbit/s, compared with 21.24 Mbit/s at 0.21875 and 30 Hz. Over seconds 20–30 the same estimates are 24.45 and 24.39 Mbit/s. This exchanges six camera updates per second for the sharper image. The larger individual writes could still stall. We haven't tested that 24 Hz setting on the phone. Keep the observed smooth 30 Hz option for motion.
 
 ### Why follow one counter continuously?
 
