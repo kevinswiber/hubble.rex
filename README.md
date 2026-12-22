@@ -83,7 +83,7 @@ luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 
 ### Over a slower connection
 
-For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start with 30 Hz and PNG8. This trades some color precision and host CPU for lower traffic. Omit `format=png8` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. In [two iPad comparisons](docs/rex-shared-png8.md#what-the-ipad-viewer-saw), shared PNG8 looked much smoother once. Both transfers looked jittery in the reverse run.
+For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start with 30 Hz and PNG8 at scale 0.25. On [the iPad](docs/rust-field.md#viewing-from-an-ipad), scale 0.21875 looked smoother with similar detail. PNG8 trades some color precision and host CPU for lower traffic. Omit `format=png8` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field fps=30 scale=0.25 format=png8

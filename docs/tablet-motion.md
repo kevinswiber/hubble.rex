@@ -122,7 +122,7 @@ The reader records the time of the read containing the end of each synchronized 
 
 ## How much room does a smaller image buy?
 
-**At the iPad pane size, scale 0.21875 saved 19.1% in terminal upload bytes.** A separate immediate run sent 74,178,123 bytes at the same 898 camera positions. The raster changed from 333 × 450 to 291 × 394. The iPhone viewer found [0.25 a little sharper](rust-field.md#viewing-from-a-phone). We haven't compared the two sizes visually on the iPad.
+**At the iPad pane size, scale 0.21875 saved 19.1% in terminal upload bytes.** A separate immediate run sent 74,178,123 bytes at the same 898 camera positions. The raster changed from 333 × 450 to 291 × 394. The iPhone viewer found [0.25 a little sharper](rust-field.md#viewing-from-a-phone). On the [iPad](#what-changed-on-the-ipad), the viewer found the detail similar.
 
 | Camera seconds | Images | Mean kB at 0.25 | Mean kB at 0.21875 | Reduction |
 | --- | ---: | ---: | ---: | ---: |
@@ -175,6 +175,29 @@ end
 
 For the [per-image table](tablet-scale.csv), check that each fresh placement adds one upload. Take the increase in `upload_bytes` and align rows on camera tick. Verify `pose_us` against the [rounded clock](rex-shared-png8.md#which-timestamp-recreates-the-image) within half a microsecond. All four larger runs agreed on every upload length and checksum. The smaller run has its own checksums. To model waiting, begin with zero milliseconds. After each image of `n` bytes, the next waits `max(0, wait + 8 × n / (1000 × capacity_Mbps) − 1000 / 30)` ms before it can start. Take the largest wait across the 898 starts.
 
+### What changed on the iPad?
+
+**Start at 0.21875, 30 Hz, inline PNG8 with immediate placement.** In [one pair](rex-ipad-scales.csv) on 22 December 2026, the viewer saw jitter at the beginning and in the middle at 0.25. At 0.21875 it was barely noticeable. The viewer found the stars and bright galaxies about as detailed. The smaller flight ran second. [Earlier pairs](rex-shared-png8.md#what-the-ipad-viewer-saw) varied with order, so this is a starting point for this setup.
+
+| Scale in order | Fresh images | Mean upload at 895 common positions | Whole helper out | Helper peak | Hubble CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.25 | 897 | 102.14 kB | 99.64 MB at 25.712 Mb/s | 35.485 Mb/s | 39.8% |
+| 0.21875 | 896 | 82.59 kB | 80.31 MB at 20.730 Mb/s | 27.870 Mb/s | 38.2% |
+
+**Compare the same camera positions.** The larger flight missed tick 182. The smaller missed 747 and 883. Dropping those rows from their respective columns of the [898-position replay](tablet-scale.csv) reproduces the two reported upload totals exactly. Drop all three from both columns and the totals are 91,417,854 and 73,914,364 bytes, a **19.1%** saving. This checks sizes. We don't have per-image checksums from this device run.
+
+Both flights used one app on built-in Tailscale, a fixed 1600 × 2160 pane and no new logged Tailscale data connections. Each helper interval included about 0.98 s past exit. Both three-second tails sent only 234 bytes. The helper sent 111.1 and 89.6 kB per fresh image across the respective **whole flights**. Its counters include other activity and can't be split by camera position. The script correctly withheld a paired network percentage.
+
+**The smoother flight had worse sender timing in all three windows.** The [intervals](rex-ipad-windows.csv) are grouped by when the sender finished the second placement. Error is the absolute difference from 33⅓ ms. The traffic columns in the full report use ten samples each, with different boundaries.
+
+| Seconds | 0.25 p95 error | 0.21875 p95 error | Gaps over 50 ms at 0.25 / 0.21875 |
+| --- | ---: | ---: | ---: |
+| 0–10 | 7.05 ms | 8.50 ms | 5 / 1 |
+| 10–20 | 4.73 ms | 6.71 ms | 0 / 0 |
+| 20–end | 5.78 ms | 12.68 ms | 0 / 5 |
+
+Neither sender had a gap under half a period or over 50 ms in the middle, where the viewer saw some of the first flight's jitter. Total write time rose from 2.35 to 2.95 seconds at the smaller size. This is a reason to treat sender stalls as evidence of local pressure only. Even perfectly regular writes can't tell us when the iPad showed a frame.
+
 ### Compare the two scales in Rex
 
 To check how much of the local saving reaches a viewer, use the [paired test](../tests/phone_handoff.py) in the pane you're watching on the iPad. Use an unmetered link. The earlier 0.25 pairs sent about 200 MB each. Keep one app connected to the Mac's [built-in Tailscale listener](rex-traffic.md#does-ssh-change-the-path) and leave the pane size unchanged for about 75 seconds.
@@ -189,7 +212,7 @@ The upload means follow flight order. The whole-helper percentage always compare
 
 For a visual check over SSH or with several clients, add `--visual`. It skips the network counters and Rex logs. The [ordinary handoff test](rex-shared-png8.md#next-viewer-check) without `--scales` still varies the transfer at one size and requires matching image checksums.
 
-We checked both orders with the saved 898-position traces and simulated network counters. The report recovered 102.17 and 82.60 kB per upload at matching positions. That checks the calculation. The iPad playback and network comparison at the two scales remains open.
+We checked both orders with the saved 898-position traces and simulated network counters. The report recovered 102.17 and 82.60 kB per upload at matching positions. The [live pair](#what-changed-on-the-ipad) covered 895 common positions.
 
 ## Build a local copy
 

@@ -10,7 +10,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
-**On an iPad**, use the phone settings as the starting point. [Longer flights](rex-shared-png8.md#what-the-ipad-viewer-saw) varied even within one pane size. A [three-second sequence in Rex](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) looked smooth both live and with preloaded frame selections. Repetition is the reason the latter saved bytes.
+**On this iPad**, start with `fps=30 scale=0.21875 format=png8` and immediate placement. The [two-scale comparison](tablet-motion.md#what-changed-on-the-ipad) favored the smaller frame for motion, with similar detail. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
 ## 1. Establish the visual reference · complete
 
@@ -264,9 +264,15 @@ Rex acknowledged all 90 pictures on a [private server](tablet-motion.md#what-we-
 
 **Keep immediate placement.** In [four flights in a test terminal](tablet-motion.md#can-the-next-image-arrive-before-placement) at the iPad size, waiting up to 16 ms saved about 0.5 ms of p95 reader timing error at the cost of 14 ms of added delay. All 898 images matched in each run. [Scale 0.21875](tablet-motion.md#how-much-room-does-a-smaller-image-buy) reduced terminal upload bytes by 19.1% overall and 20.8% through seconds 23–27.
 
-## Next comparison
+## 46. Compare live iPad scales · first pair complete
 
-**If iPad stalls return, try [changing only the scale](tablet-motion.md#compare-the-two-scales-in-rex).** Keep the pane at 1600 × 2160 if possible and compare 0.25 with 0.21875 at 30 Hz, PNG8 and immediate placement. Separate the first 20 seconds from the busier approach. Record brightness, sharpness, visible holds, dismissal and whole-helper traffic. The [queue model](tablet-motion.md#a-queue-that-empties-before-the-end) predicts where a steady constraint could first matter. It can't identify the cause of the earlier stutters. Track [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) separately, even if the SSH host is also on the tailnet.
+The [smaller image](tablet-motion.md#what-changed-on-the-ipad) saved 19.1% of upload bytes at 895 common camera positions and looked smoother even though Hubble's timing error rose in every window. Keep the phone and desktop settings. One sender cannot identify a struggling viewer.
+
+## 47. Try fewer distant galaxies before slowing the camera updates
+
+The first local PNG8 check at 0.21875 saved 20.7% by halving the density of distant galaxies, compared with 0.12% by removing the five foreground stars. Preserve the stars, close encounters, resolution, camera speed and palette. Test an opt-in fade after sustained local pressure, a slower recovery, and a rate fallback. Check the visible subset against fixed renders, then simulate a slow reader, restore it and compare with the rate-only controller. Keep separate records of intentional pacing, late work and viewer experience.
+
+## Next comparison
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 

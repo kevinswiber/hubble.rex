@@ -81,9 +81,15 @@ In either the command or the Lua launcher, use `format=png`, `format=png8`, `for
 
 Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](rex-traffic.md#one-minute-on-an-iphone) at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain.
 
-On an iPad, the experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
+### Viewing from an iPad
 
-The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motion.md#what-the-viewer-saw) at 30 or 60 Hz. In [a short Rex comparison](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) at 30 Hz, both live images and preloaded frame selections looked smooth. There may have been a stall when Rex ran the animation clock. For a lower traffic option, try 0.21875 at 30 Hz. A [test terminal sized like the iPad](tablet-motion.md#how-much-room-does-a-smaller-image-buy) saw 19.1% fewer upload bytes. The effect on iPad playback and network traffic remains open.
+**Start with `fps=30 scale=0.21875 format=png8` and leave placement immediate.** Over built-in Tailscale the [smaller image](tablet-motion.md#what-changed-on-the-ipad) looked about as detailed and had barely noticeable jitter. At 0.25 the viewer saw jitter in the opening and middle. The smaller image ran second in this one pair. In the Rust launcher use `settings = { fps = 30, scale = 0.21875, format = "png8" }`.
+
+The experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
+
+The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motion.md#what-the-viewer-saw) at 30 or 60 Hz. In [a short Rex comparison](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) at 30 Hz, both live images and preloaded frame selections looked smooth. There may have been a stall when Rex ran the animation clock.
+
+### Comparing remote settings
 
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
