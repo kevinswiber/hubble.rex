@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Compare immediate and delayed PNG8 placement in the pane you are watching.
+
+Two 30-second flights use the same camera and scale. A key or click ends the
+comparison. Hubble records sender times in memory. No Rex logs or recording
+are needed. Watch the motion separately from the numbers.
+"""
+
+import argparse
+import csv
+import io
+from pathlib import Path
+import subprocess
+import sys
+
+from flight_profile import fresh_rows, read_trace, summarize
+
+
+BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
+SETTINGS = ("scene=field", "seed=3", "mode=filtered", "format=png8", "scale=0.21875",
+            "fps=30", "speed=1", "detail=2", "adaptive=0", "mbps=0", "seconds=30")
+
+
+def flight(delay):
+    # Leave the terminal attached to the child. Only the small CSV written
+    # to standard error on exit goes through a pipe.
+    result = subprocess.run([str(BINARY), *SETTINGS, f"place_ms={delay}", "--trace"],
+                            stderr=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or f"Hubble exited with status {result.returncode}")
+    rows = read_trace(io.StringIO(result.stderr))
+    if "limit_reached" not in rows[-1] or "resizes" not in rows[-1]:
+        raise ValueError("rebuild hubble-hd to record timer and resize outcomes")
+    return rows
+
+
+def report(rows, delay):
+    """Use fresh placements for all intervals, even when a resize reuses an image."""
+    fresh = fresh_rows(rows)
+    if len(fresh) < 2:
+        raise ValueError("too few fresh images to compare")
+    summary = summarize(rows, check_poses=(30, 1))
+    offsets = [r["elapsed_us"] - r["scheduled_us"] for r in fresh]
+    if min(offsets) < delay * 1000 or (delay == 0 and rows[-1]["place_wait_us"]):
+        raise ValueError("trace does not match the requested placement delay")
+    span = fresh[-1]["elapsed_us"] - fresh[0]["elapsed_us"]
+    if not span:
+        raise ValueError("no elapsed time between placements")
+    hz = (len(fresh) - 1) * 1e6 / span
+    gap, end = max(((b["elapsed_us"] - a["elapsed_us"], b) for a, b in zip(fresh, fresh[1:])),
+                   key=lambda pair: pair[0])
+    previous_tick = rows[end["ticks"] - 2]
+    write = (end["write_us"] - previous_tick["write_us"]) / 1000
+    wait = (end["place_wait_us"] - previous_tick["place_wait_us"]) / 1000
+    return (
+        f"place_ms={delay}  {len(fresh)} images  {hz:.3f} Hz  {summary['process_cpu_pct']:.1f}% CPU\n"
+        f"  p95 error {summary['fresh_p95_error_ms']:.3f} ms  short {summary['fresh_short']}  "
+        f"late {summary['fresh_late']}  expired {rows[-1]['expired_ticks']}\n"
+        f"  mean offset {sum(offsets) / len(offsets) / 1000:.3f} ms  "
+        f"longest {gap / 1000:.3f} ms at {end['elapsed_us'] / 1e6:.3f} s\n"
+        f"  closing tick write {write:.3f} ms  placement wait {wait:.3f} ms"
+    )
+
+
+def compare(reverse=False):
+    print("Two 30-second flights. Press a key or click to stop the comparison.", flush=True)
+    sizes = set()
+    changes = 0
+    reports = []
+    for delay in ((8, 0) if reverse else (0, 8)):
+        rows = flight(delay)
+        if not rows[-1]["limit_reached"]:
+            for completed in reports:
+                print(completed)
+            print("Stopped before the timer. No further flights.")
+            return
+        sizes.update((r["width"], r["height"]) for r in rows)
+        changes += rows[-1]["resizes"]
+        reports.append(report(rows, delay))
+
+    print("Sender only. PNG8 at 30 Hz, scale 0.21875, seed 3.")
+    print("\n".join(reports))
+    if changes or len(sizes) != 1:
+        print(f"Pane changed ({changes} resizes, {len(sizes)} pixel sizes). Treat the runs separately.")
+    else:
+        width, height = sizes.pop()
+        print(f"Stable pane {width}x{height}. Short <½ period, late >50 ms.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reverse", action="store_true", help="try the 8 ms offset first")
+    args = parser.parse_args()
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        parser.error("run this in the terminal pane you want to watch")
+    try:
+        compare(args.reverse)
+    except (OSError, ValueError, csv.Error, KeyError, TypeError) as error:
+        parser.exit(1, f"Cannot compare placement. {error}\n")
+
+
+if __name__ == "__main__":
+    main()

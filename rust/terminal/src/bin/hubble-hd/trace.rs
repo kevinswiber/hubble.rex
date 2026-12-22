@@ -34,6 +34,8 @@ fn cpu_time(thread: bool) -> Duration {
 #[derive(Clone, Copy, Default)]
 pub struct Stats {
     pub ticks: u64,
+    pub resizes: u64,
+    pub limit_reached: bool,
     pub batches: u64,
     pub skies: u64,
     pub spirals: u64,
@@ -138,8 +140,6 @@ impl Intervals {
 /// Constant space for the entire --stats run, independent of the trace limit.
 pub struct Summary {
     pub initial_pixels: [u32; 2],
-    pub resizes: u64,
-    pub limit_reached: bool,
     pub shm_waits: u64,
     expired: u64,
     target_fps: u32,
@@ -154,8 +154,6 @@ impl Summary {
     pub fn start(filtered: bool, target_fps: u32) -> Self {
         Self {
             initial_pixels: [0, 0],
-            resizes: 0,
-            limit_reached: false,
             shm_waits: 0,
             expired: 0,
             target_fps,
@@ -296,8 +294,8 @@ impl Stats {
             fresh,
             summary.initial_pixels[0],
             summary.initial_pixels[1],
-            summary.resizes,
-            u8::from(summary.limit_reached),
+            self.resizes,
+            u8::from(self.limit_reached),
             seed,
             format.name()
         );
@@ -310,9 +308,21 @@ const LIMIT: usize = 3600;
 pub struct Trace(Vec<(Duration, Screen, Stats, Duration)>);
 
 impl Trace {
-    pub fn record(&mut self, elapsed: Duration, screen: Screen, stats: Stats) {
+    pub fn record(&mut self, elapsed: Duration, screen: Screen, mut stats: Stats, resizes: u64) {
         if self.0.len() < LIMIT {
+            stats.resizes = resizes;
             self.0.push((elapsed, screen, stats, cpu_time(false)));
+        }
+    }
+
+    // The timer or another resize can arrive between the last sample and
+    // exit. A truncated trace must never claim it reached a later timer.
+    pub fn finish(&mut self, totals: &Stats) {
+        if let Some((_, _, last, _)) = self.0.last_mut()
+            && last.ticks == totals.ticks
+        {
+            last.resizes = totals.resizes;
+            last.limit_reached = totals.limit_reached;
         }
     }
 
@@ -324,7 +334,7 @@ impl Trace {
                 "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,",
                 "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
                 "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
-                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us"
+                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,resizes,limit_reached"
             )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
@@ -335,7 +345,7 @@ impl Trace {
                     "{},{},{},{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},",
-                    "{},{},{},{},{}"
+                    "{},{},{},{},{},{},{}"
                 ),
                 elapsed.as_micros(),
                 w,
@@ -364,7 +374,9 @@ impl Trace {
                 s.wake_us,
                 s.expired_ticks,
                 s.shm_waits,
-                s.place_wait.as_micros()
+                s.place_wait.as_micros(),
+                s.resizes,
+                u8::from(s.limit_reached)
             )?;
         }
         out.flush()
@@ -535,25 +547,53 @@ mod tests {
             let period = Duration::from_millis(10);
             let slot = period * i as u32;
             stats.trace_tick(slot + Duration::from_micros(500), slot, period);
-            trace.record(slot + Duration::from_millis(2), screen, stats);
+            trace.record(slot + Duration::from_millis(2), screen, stats, i / 2);
         }
+        trace.finish(&Stats {
+            ticks: LIMIT as u64 + 1,
+            resizes: 2000,
+            limit_reached: true,
+            ..Stats::default()
+        });
         let mut buf = Vec::new();
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
         let header = rows.next().unwrap();
-        assert_eq!(header.split(',').count(), 28);
-        assert!(
-            header.ends_with("pose_us,scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us")
-        );
+        assert_eq!(header.split(',').count(), 30);
+        assert!(header.ends_with("expired_ticks,shm_waits,place_wait_us,resizes,limit_reached"));
+        assert!(csv.lines().last().unwrap().ends_with(",1800,0"));
         let row = rows
             .nth(1)
             .unwrap()
-            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8")
+            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,0")
             .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
         assert_eq!(data, "22000,640,384,2,1,0,0,0,14,0,6,0,0,2,0,0");
         assert_eq!(rows.count(), LIMIT - 2);
+    }
+
+    #[test]
+    fn trace_records_a_timer_and_resize_after_the_last_tick() {
+        let mut trace = Trace::default();
+        let screen = Screen {
+            cells: [80, 24],
+            pixels: [640, 384],
+        };
+        let mut stats = Stats::default();
+        for tick in 1..=2 {
+            stats.ticks = tick;
+            trace.record(Duration::from_millis(tick), screen, stats, 0);
+        }
+        stats.resizes = 1;
+        stats.limit_reached = true;
+        trace.finish(&stats);
+        let mut buf = Vec::new();
+        trace.write(&mut buf).unwrap();
+        let csv = String::from_utf8(buf).unwrap();
+        let mut rows = csv.lines().skip(1);
+        assert!(rows.next().unwrap().ends_with(",0,0"));
+        assert!(rows.next().unwrap().ends_with(",1,1"));
     }
 }

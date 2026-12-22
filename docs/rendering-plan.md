@@ -140,7 +140,7 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 ## Next comparison
 
-**Check whether a viewer sees a difference.** Use a settled iPhone pane, the same 30-second flight, seed 3, PNG8, 30 Hz and scale 0.21875. Change only `place_ms` between 0 and 8. Leave screen recording off. Check for brief holds and quick catch-ups, especially through the close approach. Keep the sender's gap statistics separate from what the viewer saw. If both look smooth, favor immediate placement for lower delay. The earlier [smooth run](rex-traffic.md#thirty-seconds-on-the-iphone) used immediate placement.
+**Check whether a viewer sees a difference.** Run [`python3 tests/placement.py`](rust-field.md#compare-placement-times-in-one-pane) in a settled iPhone pane. It repeats the same 30-second flight at seed 3, PNG8, 30 Hz and scale 0.21875, changing only `place_ms` between 0 and 8. Leave screen recording off. Check for brief holds and quick catch-ups, especially through the close approach. Keep the sender's gap statistics separate from what the viewer saw. If both look smooth, favor immediate placement for lower delay. The earlier [smooth run](rex-traffic.md#thirty-seconds-on-the-iphone) used immediate placement.
 
 **Check the sharper setting under the same load.** Run [0.25 for 30 seconds](rex-traffic.md#thirty-seconds-on-the-iphone) in a settled iPhone pane at 30 Hz, seed 3 and PNG8. Compare fine stars and bright shading alongside motion, fresh updates, missed deadlines, write time and traffic. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 

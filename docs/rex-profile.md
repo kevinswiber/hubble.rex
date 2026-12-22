@@ -481,6 +481,8 @@ python3 tests/flight_profile.py $trace --window 10 19
 
 The saver keeps the first 3,600 ticks in memory, then writes a CSV to standard error on exit. It rejects an interactive error stream and simultaneous `--stats`. The [reader](../tests/flight_profile.py) takes differences between the first and last samples in each interval. It uses the first tick as a baseline, ignores ticks without a new batch when computing gaps and reports the measured duration. A paste, key or click can end the run early. Check duration and dimensions before comparing runs.
 
+New traces count observed changes to cell or pixel dimensions in `resizes`. The last row includes changes between the final tick and exit. Only a complete trace that ended on the requested timer has `limit_reached=1` on its last row. Dismissed, untimed and truncated traces keep zero. Older CSVs lack both fields. The [one-pane comparison](rust-field.md#compare-placement-times-in-one-pane) checks this marker before launching the second flight, since a dismissal just before the timer can look like a complete run.
+
 For an **unpaced Filtered** trace from `6eb0cf9` or later, supply the actual `fps` and `speed` to check the camera clock. The command below uses the trace collected above. Omit the window for a shorter run.
 
 ```fish

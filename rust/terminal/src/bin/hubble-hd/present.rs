@@ -382,9 +382,7 @@ pub fn run(
         // Check before waiting for shared data or skipping an adaptive tick.
         // Follow the normal wake path to release images and restore the TTY.
         if config.duration.is_some_and(|limit| elapsed >= limit) {
-            if let Some(timing) = &mut summary {
-                timing.limit_reached = true;
-            }
+            stats.limit_reached = true;
             break;
         }
         let now = elapsed.as_secs_f64();
@@ -404,7 +402,7 @@ pub fn run(
             .is_some_and(|limit| slot + config.place_delay >= limit)
         {
             if config.trace {
-                trace.record(elapsed, screen, stats);
+                trace.record(elapsed, screen, stats, clock.resizes());
             }
             continue;
         }
@@ -429,7 +427,7 @@ pub fn run(
                         stats.rate_changes += u64::from(rate.observe(elapsed, None));
                     }
                     if config.trace {
-                        trace.record(elapsed, screen, stats);
+                        trace.record(elapsed, screen, stats, clock.resizes());
                     }
                     continue;
                 }
@@ -451,7 +449,7 @@ pub fn run(
         {
             stats.skipped_ticks += 1;
             if config.trace {
-                trace.record(elapsed, screen, stats);
+                trace.record(elapsed, screen, stats, clock.resizes());
             }
             continue;
         }
@@ -560,7 +558,7 @@ pub fn run(
                 Delivery::Wake => {
                     if config.trace {
                         let (elapsed, screen) = clock.current();
-                        trace.record(elapsed, screen, stats);
+                        trace.record(elapsed, screen, stats, clock.resizes());
                     }
                     break;
                 }
@@ -610,7 +608,7 @@ pub fn run(
         }
         if config.trace {
             let (elapsed, screen) = clock.current();
-            trace.record(elapsed, screen, stats);
+            trace.record(elapsed, screen, stats, clock.resizes());
         }
         // Startup or a discarded resize job can leave the one-frame
         // pipeline empty. Use the same timeline when filling it again.
@@ -623,8 +621,9 @@ pub fn run(
             busy = true;
         }
     }
-    if let Some(timing) = summary {
-        timing.resizes = clock.resizes();
+    stats.resizes = clock.resizes();
+    if config.trace {
+        trace.finish(&stats);
     }
     drop(waiting);
     if let Some(item) = pending

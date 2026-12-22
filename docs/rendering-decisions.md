@@ -486,7 +486,7 @@ All 12 runs matched the camera times, portrait counts and RGB checksums of all 1
 
 The [PNG8 experiment](rust-field.md#timing-png8-placements) gives the transfer the first 8 ms of each tick. The old image stays visible until both the upload and that part of the tick are complete. The same two placements would now be 26⅓ ms apart. A transfer that finishes late gets no extra wait. The camera, worker and next deadline keep their original schedules. There is no additional frame queue.
 
-We tested **one release binary** in four fresh processes on an M4 Max on AC power (macOS 27.2.1, Rust 1.100.0). Each ran the full field at seed 3, Filtered, detail 2, PNG8, scale 0.21875, 1219 × 2070 pane, 30 Hz, normal speed and no rate or bandwidth adjustment. After short checks of both settings, we reversed their order in the second pair. Each trace has 900 ticks. The test terminal checked transfers, placements and camera progression. These are times at Hubble's placement flush. Rex, the network and the phone display were outside this test.
+We tested **one release binary** (`609bf97`) in four fresh processes on an M4 Max on AC power (macOS 27.2.1, Rust 1.100.0). Each ran the full field at seed 3, Filtered, detail 2, PNG8, scale 0.21875, 1219 × 2070 pane, 30 Hz, normal speed and no rate or bandwidth adjustment. After short checks of both settings, we reversed their order in the second pair. Each trace has 900 ticks. The test terminal checked transfers, placements and camera progression. These are times at Hubble's placement flush. Rex, the network and the phone display were outside this test.
 
 | Run in order | Earliest placement | Fresh Hz | p95 error | p99 error | Short | Late | Longest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

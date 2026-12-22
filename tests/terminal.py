@@ -219,9 +219,10 @@ if options.timing_only:
     if not options.rust or options.no_graphics or options.check_motion or options.resize:
         parser.error("--timing-only requires --rust and cannot check motion, resize or missing graphics")
     options.stats = True
-if options.expect_timer and not (options.rust and options.stats and not (options.no_graphics or png_error or shm_error)
+if options.expect_timer and not (options.rust and (options.stats or options.check_trace)
+                                 and not (options.no_graphics or png_error or shm_error)
                                  and 0 < float(settings.get("seconds", 0)) < options.seconds):
-    parser.error("--expect-timer requires --rust --stats, a successful run and seconds= below --seconds")
+    parser.error("--expect-timer needs --rust with --stats or --check-trace, a successful run and seconds= below --seconds")
 program = [options.luajit, script, *options.settings]
 if options.rust:
     program = [os.path.join(os.path.dirname(script), "rust/target/release/hubble-hd"), *options.settings]
@@ -577,6 +578,11 @@ elif not options.timing_only:
                 rows = read_trace(trace)
             result = summarize(rows)
             counts = rows[-1]
+            if options.expect_timer or "limit_reached" in counts:
+                if counts.get("limit_reached") != int(options.expect_timer) or any(r["limit_reached"] for r in rows[:-1]):
+                    problems.append("trace timer outcome does not match the observed exit")
+                if counts.get("resizes") != int(bool(options.resize)):
+                    problems.append("trace resize count does not match the test terminal")
             for key, expected_count in expected_counts.items():
                 if counts[key] != expected_count:
                     problems.append(f"trace {key}={counts[key]}, measured {expected_count}")

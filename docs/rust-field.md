@@ -102,6 +102,18 @@ Try `place_ms=8` to give the upload the first 8 ms of each tick. An image that t
 
 To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, format = "png8", place_ms = 8 }`. Remove `place_ms` to go back. This applies to everyone viewing the pane. A slow client can still fall behind. The [local comparison](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) found fewer long and short intervals, an extra 5.3 ms on average from scheduled tick to placement and one worse pause. There is no phone playback result for this setting yet.
 
+### Compare placement times in one pane
+
+On macOS or Linux, use the [current release build](#run-it) in the pane you want to watch. Settle the pane size and leave screen recording off. From the checkout, run
+
+```fish
+python3 tests/placement.py
+```
+
+Watch for holds and quick catch-ups, especially near the end of each approach. The scene starts over after 30 seconds. The first flight places each image immediately and the second tries an 8 ms offset. Both use seed 3, Filtered, 30 Hz, PNG8, scale 0.21875 and detail 2. Add `--reverse` to run the delayed one first. A key or click after the initial half-second guard stops the comparison. The [helper](../tests/placement.py) reads Hubble's trace in memory and leaves the Rex configuration and logs alone.
+
+The report lists the flights in viewing order. **Lower p95 error means more regular delivery from Hubble.** Compare that with the longest gap, the time spent writing and waiting on its last tick, and what you saw. Short and late gaps are below half a period and above one and a half periods. The offset is the average time from a scheduled tick to placement. CPU covers the saver as a percentage of one core. If the pane changed, the images could have different sizes. Treat the results separately.
+
 ### Keep both choices in Rex
 
 To leave idle playback in full color, add a separate command for the phone. This is a complete alternative to the setup above on a Mac host. If you already register savers, add just the `hubble-phone` entry to that table before setup.
