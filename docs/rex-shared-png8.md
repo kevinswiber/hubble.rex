@@ -44,6 +44,8 @@ A second check asked Rex itself for replies. The [Rex release notes](https://www
 | 297 × 505 indexed | 23.50 s | 99,187 | 132,700 | 76 |
 | 759 × 444 full color | 26.00 s | 569,830 | 762,213 | 77 |
 
+**The saved images and the timed flights are separate controls.** At 23.5 seconds, the saved 297 × 505 PNG had 99,187 bytes and the timed PNG had 99,188. At 12.5 seconds both used 85,600 bytes, yet the saved source checksum was `868368955` and all four timed runs gave `1620884830`. As in the [smaller phone comparison](rendering-decisions.md#do-repeated-flights-send-the-same-images), the exports used exact quarter seconds, synchronous painting and an earlier build. The running clock rounds each period to 33,333,333 ns. We cannot attribute the differences to one of those factors. Compare each transport against its own matched control.
+
 A VT capture of the pane contained the text marker and no image commands for either path. That capture cannot establish what a graphical client received. The timed flights use quiet uploads (`q=2`). They require a successful indexed shared-memory query and its release before the first transfer. We also exercised refusal, a positive reply without release, a stalled reader, resize, input and hangup with the test terminal.
 
 ## Repeat the comparison

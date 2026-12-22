@@ -780,7 +780,7 @@ Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the resu
 
 ## Does PNG8 need to pass through the terminal as text?
 
-**Only the name needs to travel through the PTY when the local reader supports shared PNG.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1.79 to 0.43 ms per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.
+**Only the name needs to travel through the PTY when the local reader supports shared PNG.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1,786 to 425 µs per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.
 
 Keep inline PNG8 as the phone recommendation. The experimental Rust command can test the handoff at fixed image quality. Before considering it for the launcher, measure a real viewer's traffic and time to catch up after exit. A local reader that unlinks promptly can leave the sender unaware of a queue downstream.
 
