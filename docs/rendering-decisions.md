@@ -310,6 +310,8 @@ The [screensaver manager](https://github.com/kevinswiber/screensaver.rex/blob/33
 
 **Why the writer can miss a struggling viewer.** The server changes in the [7 October 2026 Mac preview 0.1.0-preview.11](https://www.superlogical.com/rex/changelog?platform=mac) described slowing the terminal producer when **all** connected clients had a queue. Under that policy, a Mac keeping up could mask a phone falling behind. This is historical evidence. We haven't confirmed the same rule in the current server. A [sender trace](rex-profile.md#split-a-sender-gap) can separate a late wake from a slow local transfer, but neither identifies a particular viewer.
 
+**Can we wait for a reply after each image?** We [tried KittyBrowser's status request](remote-checklist.md#who-answers-kittybrowsers-status-request) in an isolated Rex terminal. Even with no viewer attached, Rex answered after both a regular upload and a quiet replacement. This can tell us about local progress. It gives us no guarantee that a viewer has caught up.
+
 **What to do now.** Choose the [phone profile](rust-field.md#keep-both-choices-in-rex) for a shared flight when the phone needs it. Leave the Mac setting alone when someone merely attaches. `adaptive=1` can respond to sustained trouble producing frames. In one [iPhone recording](pose-tracking.md#what-reached-the-iphone-recording) the same poses spanned 114.53 seconds on video and 29.87 seconds at the sender. No individual write took more than 11.861 ms of the 33.33 ms frame budget. The writer alone cannot tell us which viewer needs help. Separate panes running separate savers can use different settings today.
 
 **What would change the decision.** Ask for a per-block signal from each visible viewer, such as a recent sustainable rate at the current image size or a sequence of presentation times and queue ages. A stable 30 Hz display and an ever-growing backlog at 30 Hz need different treatment. If the goal is to keep every visible screen current, cap the shared rate at the lowest sustained viewer budget, the user's cap or the host limit, whichever is lower. Drop only after sustained pressure, recover more slowly, age out stale hints and ignore background viewers. Missing feedback means unknown. Keep the camera on elapsed time. Independent rates or colors from one saver would need Rex to adapt delivery separately for each viewer while preserving the terminal's image and placement state.
@@ -632,7 +634,7 @@ The Rex server and app used about three quarters of the measured CPU. The server
 
 ## Can exact rectangle edits reduce the work?
 
-**Keep sending a complete Filtered image.** In the first pair, just 19.28% of pixels changed, scattered across every 32 × 32 tile. During the approach the fraction reached 90.83%. A single rectangle enclosing the changes covered the entire image in every sampled pair.
+**Keep sending a complete Filtered image.** In the [iPad PNG8 replay](remote-checklist.md#would-a-row-cache-help), even matching rows anywhere in the previous image gave zero hits. For the 60 Hz RGB test below, just 19.28% of pixels changed in the first pair, scattered across every 32 × 32 tile. During the approach the fraction reached 90.83%. A single rectangle enclosing the changes covered the entire image in every sampled pair.
 
 | Replacement unit | Mean area replaced | Mean separate rectangles per pair | Range of area replaced |
 | --- | ---: | ---: | ---: |

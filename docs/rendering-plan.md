@@ -336,6 +336,10 @@ In [two pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad) the
 
 [Mark one flight](pose-tracking.md#record-one-ipad-flight) with a readable clock and a camera number in the same image. Compare the video timestamps to the trace without synchronizing clocks. [Bracket changes between readings](pose-tracking.md#could-sampling-alone-explain-a-stutter) before interpreting a short stutter. In a synthetic movie all 78 readings matched the expected sequence. The iPad pairs above had no recording.
 
+## 62. Check remote playback advice · keep the current iPad settings
+
+We [checked the suggested fixes](remote-checklist.md) against the live field and the projects that inspired them. An isolated Rex server answered `CSI 5 n` after placement without an app attached. A reply cannot tell us when an iPad displayed the image. Over 897 transitions in the unmarked iPad replay, zero full-width rows matched anywhere in the previous image. Unchanged 32 × 32 tiles covered 0.052% of the area. Keep whole images and measure what the viewer receives before changing pacing.
+
 ## Next milestone
 
 **Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.

@@ -7,7 +7,7 @@ use crate::{
     quality::pane_sample,
 };
 use kitty_graphics::Encoder;
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 /// Lift the detail relative to four neighbors by 25%. Limit each correction
 /// to 12 levels and a quarter of the remaining headroom. In the second
@@ -126,6 +126,95 @@ fn compare_tablet_resolution() {
 #[ignore = "manual comparison of upload demand at larger tablet sizes"]
 fn compare_larger_tablet_resolution() {
     compare_resolutions([0.2925, 0.333, 0.375], [[390, 527], [444, 599], [500, 675]]);
+}
+
+/// Give a row cache every advantage. Even a single pixel-high strip can
+/// come from anywhere in the preceding frame or be sent once and repeated.
+fn row_hits(before: &[u8], after: &[u8], width: usize) -> (usize, usize) {
+    let held: HashSet<_> = before.chunks_exact(width).collect();
+    let mut new = HashSet::new();
+    let (mut reused, mut duplicate) = (0, 0);
+    for row in after.chunks_exact(width) {
+        if held.contains(row) {
+            reused += 1;
+        } else if !new.insert(row) {
+            duplicate += 1;
+        }
+    }
+    (reused, duplicate)
+}
+
+/// Count unchanged pixels in whole tiles. The right and bottom edges can
+/// be much smaller than a full tile, so tile count alone overstates savings.
+fn tile_hits(before: &[u8], after: &[u8], width: usize, side: usize) -> (usize, usize) {
+    let height = after.len() / width;
+    let (mut tiles, mut area) = (0, 0);
+    for y in (0..height).step_by(side) {
+        let h = side.min(height - y);
+        for x in (0..width).step_by(side) {
+            let w = side.min(width - x);
+            if (y..y + h).all(|j| {
+                let i = j * width + x;
+                before[i..i + w] == after[i..i + w]
+            }) {
+                tiles += 1;
+                area += w * h;
+            }
+        }
+    }
+    (tiles, area)
+}
+
+#[test]
+fn moved_rows_repeated_rows_and_clipped_tiles() {
+    assert_eq!(row_hits(b"abcdefghi", b"ghixyzxyz", 3), (1, 1));
+    // Change the top left tile. Two strips and a single corner pixel remain.
+    assert_eq!(tile_hits(b"abcdefghi", b"zbcdefghi", 3, 2), (3, 5));
+    assert_eq!(tile_hits(b"abcdefghi", b"abcdefghz", 3, 2), (3, 8));
+}
+
+#[test]
+#[ignore = "manual comparison of row reuse and exact tile updates on iPad PNG8"]
+fn compare_tablet_reuse() {
+    let size @ [w, h] = samples(grid([1600, 2160], 1.), 0.2925);
+    assert_eq!(size, [390, 527]);
+    // With one fixed palette of distinct colors, index equality is RGB equality.
+    assert_eq!(Palette::COLORS.iter().collect::<HashSet<_>>().len(), 256);
+    let mut field = Field::new(
+        3,
+        FieldOptions {
+            crowd: 0.5,
+            ..FieldOptions::default()
+        },
+    );
+    let period = Duration::from_secs_f64(1. / 30.);
+    let mut palette = Palette::new();
+    let mut previous = Vec::new();
+    println!(
+        "\nslot,png8_crc32,reused_rows,duplicate_rows,tiles_8,area_8,tiles_16,area_16,tiles_32,area_32"
+    );
+    for slot in 0..898 {
+        let at = (period * slot).as_secs_f64();
+        prepare_at(&mut field, at);
+        let mut rgb = field.render(size, at).pixels.into_flattened();
+        let ids = palette.indices(&mut rgb, w);
+        assert_eq!(ids.len(), (w * h) as usize);
+        let crc = palette_checksum(size, ids, Palette::COLORS);
+        print!("{slot},{crc}");
+        if !previous.is_empty() {
+            let (reused, duplicate) = row_hits(&previous, ids, w as usize);
+            print!(",{reused},{duplicate}");
+            for side in [8, 16, 32] {
+                let (tiles, area) = tile_hits(&previous, ids, w as usize, side);
+                print!(",{tiles},{area}");
+            }
+        } else {
+            print!(",,,,,,,,");
+        }
+        println!();
+        previous.clear();
+        previous.extend_from_slice(ids);
+    }
 }
 
 fn compare_resolutions(scales: [f64; 3], expected: [Size; 3]) {
