@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare PNG8 transfers, image scales or adaptive policies in one Rex pane on a Mac.
+"""Compare PNG8 transfers, image scales, fixed densities or adaptive policies in one Rex pane on a Mac.
 
 Two 30-second flights. Use an unmetered link even with --visual. A key or
 click during a flight cancels the comparison. Only Hubble reads the terminal.
@@ -121,10 +121,15 @@ class Run:
     traffic: Optional[meter.Traffic] = None
     scale: float = SCALE
     policy: Optional[str] = None
+    crowd: Optional[float] = None
 
     def describe(self):
         last = self.rows[-1]
         label = f"{self.medium}  scale={self.scale}"
+        if self.crowd is not None:
+            label += f"  crowd={self.crowd:g}"
+            if last.get("crowd_changes") or last.get("rate_changes") or any(r.get("crowd_fade") for r in self.rows):
+                raise ValueError("unexpected adaptation in a fixed-density flight")
         if self.policy:
             if not {"crowd_changes", "crowd_fade"} <= last.keys():
                 raise ValueError("rebuild hubble-hd to record adaptive transitions")
@@ -157,6 +162,11 @@ class Run:
                              f"write change {stats['fresh_write_change_p95_ms']:.2f} ms  "
                              f"remaining error {stats['fresh_residual_p95_error_ms']:.2f} ms")
             lines.extend(sender_windows(self.rows))
+        if stats["motion_ahead"] or stats["motion_behind"]:
+            lines.append(f"  Camera step differs from sender gap by >½ period  "
+                         f"ahead {stats['motion_ahead']}  behind {stats['motion_behind']}\n"
+                         f"  Largest difference at {stats['motion_peak_end_ms'] / 1000:.3f}s  "
+                         f"camera {stats['motion_peak_step_ms']:.2f} ms  sender {stats['motion_peak_gap_ms']:.2f} ms")
         if self.traffic is None:
             return "\n".join(lines)
         return "\n".join(lines + [
@@ -167,18 +177,19 @@ class Run:
         ])
 
 
-def record(target, medium, scale=SCALE, policy=None):
+def record(target, medium, scale=SCALE, policy=None, crowd=None):
     with (meter.samples(target.pid) if target is not None else nullcontext()) as take:
         if take is not None:
             idle, start = take(), take()
             meter.step(idle, start)
-        result = placement.run_flight(scale, 0, medium, adaptive=policy or "0", mbps=BUDGET_MBPS if policy else 0)
+        result = placement.run_flight(scale, 0, medium, adaptive=policy or "0",
+                                      mbps=BUDGET_MBPS if policy else 0, crowd=crowd)
         finished = time.monotonic()
         rows = placement.read_flight(result)
         last = rows[-1]
         if not last["limit_reached"]:
             return None
-        run = Run(medium, rows, scale=scale, policy=policy)
+        run = Run(medium, rows, scale=scale, policy=policy, crowd=crowd)
         if take is not None:
             run.traffic = meter.measure(take, start, finished, observe=True, after=3)
             run.before = meter.interval(idle, start)
@@ -212,7 +223,16 @@ def comparison(runs, quiet):
     if [r["pose_us"] for r in a] != [r["pose_us"] for r in b]:
         return "Camera positions or images differ. Read the flights separately."
     same_images = all(x["png8_crc32"] == y["png8_crc32"] for x, y in zip(a, b))
-    if runs[0].scale != runs[1].scale:
+    if runs[0].crowd is not None:
+        if (same_images or {run.crowd for run in runs} != {1, 0.5}
+                or any(run.medium != "png8" or run.scale != placement.PHONE_SCALE for run in runs)):
+            return "Expected two distinct skies at the same scale. Read the flights separately."
+        trial, reference = sorted(runs, key=lambda run: run.crowd)
+        if trial.traffic is None:
+            return "The two flights drew different skies at matching positions."
+        label = "crowd=0.5 vs crowd=1"
+        matched = "camera positions"
+    elif runs[0].scale != runs[1].scale:
         # The checksum includes raster dimensions. Identical sequences would
         # suggest the scale change didn't take effect.
         width, height = sizes.pop()
@@ -243,14 +263,16 @@ def traffic_target():
     return target
 
 
-def compare(reverse=False, visual=False, scales=False, adaptive=False):
+def compare(reverse=False, visual=False, scales=False, adaptive=False, density=False):
     target = None if visual else traffic_target()
     if adaptive:
-        order = [("png8", placement.PHONE_SCALE, "1"), ("png8", placement.PHONE_SCALE, "crowd")]
+        order = [("png8", placement.PHONE_SCALE, policy, None) for policy in ("1", "crowd")]
+    elif density:
+        order = [("png8", placement.PHONE_SCALE, None, crowd) for crowd in (1, 0.5)]
     elif scales:
-        order = [("png8", placement.PHONE_SCALE, None), ("png8", SCALE, None)]
+        order = [("png8", scale, None, None) for scale in (placement.PHONE_SCALE, SCALE)]
     else:
-        order = [("png8", SCALE, None), ("shm-png8", SCALE, None)]
+        order = [(medium, SCALE, None, None) for medium in ("png8", "shm-png8")]
     if reverse:
         order.reverse()
     note = ("Traffic measurement off. Three seconds between flights." if visual else
@@ -261,12 +283,15 @@ def compare(reverse=False, visual=False, scales=False, adaptive=False):
     if adaptive:
         print(f"Both use a {BUDGET_MBPS} Mb/s terminal budget. Gaps include deliberate pacing.\n"
               "Watch the background at the start and motion near the end. Note any pauses or brief stutters.", flush=True)
+    if density:
+        print("Only the number of distant galaxies changes. No adaptation or upload limit.", flush=True)
     runs, reports = [], []
     try:
-        for number, (medium, scale, policy) in enumerate(order, 1):
+        for number, (medium, scale, policy, crowd) in enumerate(order, 1):
             extra = f" adaptive={policy}" if policy else ""
+            # Leave the density labels out until both flights have finished.
             print(f"{number}. {medium} scale={scale}{extra}", flush=True)
-            run = record(target, medium, scale, policy)
+            run = record(target, medium, scale, policy, crowd)
             if run is None:
                 print("Stopped before the timer. No further flights.")
                 return
@@ -286,8 +311,8 @@ def compare(reverse=False, visual=False, scales=False, adaptive=False):
             print(f"{scope} Sender times only. Pane pixels -> image pixels.")
             print("\n".join(reports))
     if not adaptive:
-        print(placement.compare_images(*(run.rows for run in runs), scales=scales))
-        if visual:
+        print(placement.compare_images(*(run.rows for run in runs), compare_bytes=scales or density))
+        if visual and not density:
             return
     quiet = None
     if not visual:
@@ -300,6 +325,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--scales", action="store_true", help="compare inline PNG8 at 0.21875 then 0.25")
+    pair.add_argument("--density", action="store_true",
+                      help="compare fixed crowd=1 then 0.5 at 0.21875 with no cap or adaptation")
     pair.add_argument("--adaptive", action="store_true",
                       help=f"compare rate only then fade first at 0.21875 with a {BUDGET_MBPS} Mb/s PNG8 budget")
     parser.add_argument("--reverse", action="store_true", help="run the chosen pair in reverse order")
@@ -315,7 +342,7 @@ def main():
         return
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run in the Mac Rex terminal pane you are watching over Tailscale")
-    compare(args.reverse, args.visual, args.scales, args.adaptive)
+    compare(args.reverse, args.visual, args.scales, args.adaptive, args.density)
 
 
 if __name__ == "__main__":

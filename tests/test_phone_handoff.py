@@ -67,8 +67,8 @@ class Handoff(unittest.TestCase):
         self.assertIn("no gaps ended here", middle)
         self.assertIn("n=1  p95 error 19966.67 ms  short 0  late 1", late)
 
-    def compare(self, *, reverse=False, visual=False, scales=False, adaptive=False, flights=None, helpers=None, quiet=True,
-                outbound=(2001, 1501)):
+    def compare(self, *, reverse=False, visual=False, scales=False, adaptive=False, density=False,
+                flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
         outputs = [process(flight()), process(flight(True))] if flights is None else flights
         streams = [samples(n) for n in outbound]
         if reverse:
@@ -83,7 +83,7 @@ class Handoff(unittest.TestCase):
                 patch.object(subprocess, "run", side_effect=outputs) as run:
             self.run, self.report = run, report
             self.helper, self.counters, self.pause = helper, counters, pause
-            pair.compare(reverse, visual, scales, adaptive)
+            pair.compare(reverse, visual, scales, adaptive, density)
         return self.output.getvalue()
 
     def test_same_order_independent_result_and_unchanged_reference(self):
@@ -154,6 +154,57 @@ class Handoff(unittest.TestCase):
         self.report.assert_not_called()
         self.counters.assert_not_called()
         self.pause.assert_called_once_with(3)
+
+    def test_density_changes_only_the_sky_and_keeps_a_fixed_reference(self):
+        half = flight()
+        half[-1]["png8_crc32"] = 65
+        for row in half:
+            row["upload_bytes"] = 700 * row["skies"]
+        for reverse in (False, True):
+            text = self.compare(reverse=reverse, density=True, flights=[process(flight()), process(half)],
+                                outbound=(2000, 1500))
+            self.assertIn("crowd=0.5 vs crowd=1 -25.0% over 2 matched camera positions", text)
+            self.assertIn(("0.70 / 1.00" if reverse else "1.00 / 0.70") + " kB", text)
+            self.assertNotIn("crowd=", text.split("Whole Mac Rex")[0])
+            self.assertNotIn("checksums matched", text)
+            commands = [call.args[0] for call in self.run.call_args_list]
+            full, light = reversed(commands) if reverse else commands
+            self.assertTrue({"crowd=1", "scale=0.21875", "fps=30", "adaptive=0", "mbps=0",
+                             "format=png8", "place_ms=0"}.issubset(full))
+            self.assertEqual(light, ["crowd=0.5" if arg == "crowd=1" else arg for arg in full])
+
+    def test_visual_density_checks_the_pictures_without_measuring_traffic(self):
+        other = flight()
+        other[-1]["png8_crc32"] = 65
+        text = self.compare(visual=True, density=True, flights=[process(flight()), process(other)])
+        self.assertIn("different skies at matching positions", text)
+        self.assertNotIn("helper bytes", text)
+        self.helper.assert_not_called()
+        self.report.assert_not_called()
+        self.counters.assert_not_called()
+        self.pause.assert_called_once_with(3)
+
+    def test_step_report_can_explain_a_jump_with_no_long_sender_gap(self):
+        delayed = flight()
+        # Move the first completion later so two camera ticks go by
+        # between images the sender finishes just one tick apart.
+        delayed[1]["elapsed_us"] += 33333
+        delayed[2]["wake_us"] = delayed[1]["elapsed_us"]
+        text = self.compare(density=True, visual=True, flights=[process(delayed), process(flight())])
+        self.assertIn("0 gaps >50 ms", text)
+        self.assertIn("ahead 1  behind 0", text)
+        self.assertIn("camera 66.67 ms  sender 33.33 ms", text)
+
+    def test_density_guards_misleading_comparisons(self):
+        for changes, reason in [({}, "Expected two distinct skies"), ({"resizes": 1}, "Pane changed"),
+                                ({"pose_us": 100000}, "Camera positions")]:
+            other = flight()
+            other[-1].update(changes)
+            text = self.compare(density=True, flights=[process(flight()), process(other)])
+            self.assertIn(reason, text)
+            self.assertNotIn("Whole helper bytes out,", text)
+        with self.assertRaisesRegex(ValueError, "unexpected adaptation"):
+            self.compare(density=True, visual=True, flights=[process(paced(True))])
 
     def test_adaptive_pair_checks_spacing_without_assuming_identical_poses(self):
         for reverse in (False, True):
@@ -253,11 +304,12 @@ class Handoff(unittest.TestCase):
                 self.compare(visual=True, adaptive=True, flights=[process(rows)])
             self.run.assert_called_once()
 
-    def test_scale_and_adaptive_pairs_are_mutually_exclusive(self):
-        with patch.object(pair.sys, "argv", ["phone_handoff.py", "--adaptive", "--scales"]), \
-                redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
-            pair.main()
-        self.assertIn("not allowed with argument", err.getvalue())
+    def test_only_one_pair_can_run_at_a_time(self):
+        for a, b in [("--adaptive", "--scales"), ("--density", "--scales"), ("--adaptive", "--density")]:
+            with patch.object(pair.sys, "argv", ["phone_handoff.py", a, b]), \
+                    redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                pair.main()
+            self.assertIn("not allowed with argument", err.getvalue())
 
     def test_visual_keeps_timing_and_checksums_without_reading_network_or_server_state(self):
         for reverse in (False, True):

@@ -89,7 +89,9 @@ The [totals](field-density-tablet.csv) cover about 103 million pixels per settin
 
 Look at the bright core on the left at **2.47 seconds**. Removing some overlapping light leaves more of the structure visible. At other positions, an entire galaxy disappears. Fewer pure-white pixels could help explain the impression of a cleaner sky. They don't measure sharpness, the number of overexposed objects or what a viewer prefers. This is one course.
 
-**For appearance alone**, try `crowd=0.75 adaptive=0`. It captures 86% of the drop in pure-white PNG8 pixels between the two endpoints on this seed. **For a 15 Mb/s terminal budget at 30 Hz**, the midpoint offers much less relief. In the opening ten seconds, 125 of 300 uploads fit at three-quarter density and all 300 fit at half density. During seconds 23–27 none fit, even at half density. The adaptive policy still fades to half the requested population. Starting it at 0.75 would reduce that to 0.375.
+**The viewer preferred `crowd=0.5` in the still comparison.** That is a firmer preference than the earlier impression during motion. Record the density because the letters shuffle. Use `crowd=0.5` alone to keep that population throughout. Adding `adaptive=crowd` would allow a further reduction to 0.25.
+
+The midpoint `crowd=0.75` accounts for 86% of the drop in pure-white PNG8 pixels on this seed. It offers less relief at 15 Mb/s and 30 Hz. In the opening ten seconds, 125 of 300 uploads fit at three-quarter density and all 300 fit at half density. During seconds 23–27 none fit, even at half density.
 
 ### Compare three skies at the same position
 
@@ -106,6 +108,35 @@ open "$work/study/density.html"
 The [page generator](../tests/tablet_density.py) checks 24 exported PNGs against their render checksums. The letters shuffle on each reload and stay fixed across eight positions. Tap one letter at a time to compare in place, then reveal the settings. The page contains stills and stores no votes.
 
 The 22 December 2026 run used the same [seed 3 tablet setup](field-pressure.md#what-we-measured) with 291 × 394 samples. The test renders ticks 0 through 897 at the 30 Hz camera positions, completing each painting job before sampling. It measures the inline Kitty upload size without sending frames or running a controller. All 1,796 checksums and upload sizes matched the earlier runs at [full](tablet-scale.csv) and [half density](field-pressure-poses.csv). In `density.csv` the start tick is inclusive and the end is exclusive. The 690–810 window overlaps the last 298 ticks.
+
+## Can the lighter sky pay for more pixels?
+
+**Across the whole course, yes. During the busy approach, no.** Compared with the full sky at scale 0.21875, half density at 0.25 took 2.1% fewer bytes across 896 matched images. It took **12.6% more** in seconds 23–27 and cost more on every one of those 120 images. Fewer distant galaxies help most when the background is easy to see.
+
+| Scale | `crowd` | Mean kB per image | Mean kB at 23–27 s | Largest 30 consecutive uploads |
+| --- | ---: | ---: | ---: | ---: |
+| 0.21875 | 0.5 | 65.54 | 93.47 | 23.56 Mb |
+| 0.21875 | 1 | 82.62 | 104.73 | 25.99 Mb |
+| 0.25 | 0.5 | 80.87 | 117.94 | 29.55 Mb |
+| 0.25 | 1 | 102.18 | 132.24 | 32.70 Mb |
+
+At 30 Hz the last column represents one second of inline Kitty upload demand. It excludes placement commands and network framing. For the [preferred iPad look](rust-field.md#viewing-from-an-ipad), keep the smaller scale. The larger raster has about 31% more pixels to decode even if it compresses well.
+
+On 22 December 2026 the [larger half-density run](field-density-large.csv) used the same Mac test terminal and the release binary from `783b33a`. The reader decoded and verified all 896 images. The sender reached 29.93 Hz with four gaps over 50 ms. Its longest was 93.84 ms, including 62.06 ms writing, followed by only 4.21 ms. The [smaller half-density run](field-pressure.md#fewer-stars-or-fewer-galaxies) reached 30.00 Hz with a 44.65 ms maximum. These were separate runs. They don't establish which size caused a pause or how the iPad played either one.
+
+Join the larger half-density CSV to [both full skies](tablet-scale.csv) and [the smaller half-density sky](field-pressure-poses.csv) by `camera_tick` and `pose_us`. The new trace lacks camera ticks 200 and 323. Exclude both everywhere and count only complete 30-tick windows. There are 809, including the peak for each setting. Use decimal kB and Mb. The slight difference from the 898-image table above comes from using the shared positions.
+
+```fish
+set work (mktemp -d)
+python3 tests/terminal.py --rust --expect-timer --check-trace --check-motion --pane 80x54x20x40 --seconds 31 --save-trace "$work/large-half.csv" scene=field seed=3 mode=filtered fps=30 scale=0.25 format=png8 detail=2 speed=1 crowd=0.5 adaptive=0 seconds=30
+python3 tests/flight_profile.py "$work/large-half.csv" --check-poses 30 1 --gaps-above 50
+```
+
+### Compare fixed populations in Rex
+
+For a moving comparison on a Mac host, run `python3 tests/phone_handoff.py --density --visual` inside the pane being watched. It uses two 30-second flights, seed 3, scale 0.21875 and PNG8 at 30 Hz with immediate placement. It starts with `crowd=1`, then `crowd=0.5`, and shows the labels in the report. Both adaptation and the upload limit stay off. Add `--reverse` to swap the order. A key or click during the flight stops the pair.
+
+Use an unmetered connection. `--visual` needs no app count or server logs. Omit it to measure the [whole Mac Tailscale helper](rex-shared-png8.md#next-viewer-check) with a single Rex app connected. The report can compare upload sizes at shared camera positions even when a flight misses a pose. It only compares whole-helper totals for the same sequence of positions, a stable pane and a confirmed stream. This harness was checked with saved traces. We have no viewer measurements for this fixed pair yet.
 
 ## How to check the counts
 

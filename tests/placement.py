@@ -22,10 +22,11 @@ PHONE_SCALE = 0.21875
 SETTINGS = ("scene=field", "seed=3", "mode=filtered", "fps=30", "speed=1", "detail=2")
 
 
-def run_flight(scale, delay, medium, *, adaptive="0", mbps=0):
+def run_flight(scale, delay, medium, *, adaptive="0", mbps=0, crowd=None):
     # Leave the terminal attached to the child. Only the small CSV written
     # to standard error on exit goes through a pipe.
-    return subprocess.run([str(BINARY), *SETTINGS, f"adaptive={adaptive}", f"mbps={mbps}", "seconds=30",
+    population = [] if crowd is None else [f"crowd={crowd:g}"]
+    return subprocess.run([str(BINARY), *SETTINGS, *population, f"adaptive={adaptive}", f"mbps={mbps}", "seconds=30",
                            f"format={medium}", f"scale={scale}", f"place_ms={delay}", "--trace"],
                           stderr=subprocess.PIPE, text=True)
 
@@ -132,7 +133,7 @@ def unpaired_poses(number, own, other):
         yield f"  Flight {number} only at {examples} ({reason})."
 
 
-def compare_images(first, second, *, scales=False):
+def compare_images(first, second, *, compare_bytes=False):
     """Ignore alternating Kitty IDs and join by pose and viewport, never by row number."""
     def images(rows):
         return {(r["pose_us"], r["width"], r["height"]): r for r in fresh_rows(rows)}
@@ -142,7 +143,7 @@ def compare_images(first, second, *, scales=False):
     if not shared:
         return "No shared camera poses at matching pane sizes."
     result = f"{len(shared)} shared poses."
-    if not scales and all("png8_crc32" in rows[-1] for rows in (first, second)):
+    if not compare_bytes and all("png8_crc32" in rows[-1] for rows in (first, second)):
         different = [key for key in shared if a[key]["png8_crc32"] != b[key]["png8_crc32"]]
         result = f"PNG8 checksums matched at {len(shared) - len(different)}/{len(shared)} shared poses."
         if different:
@@ -150,7 +151,7 @@ def compare_images(first, second, *, scales=False):
             result += f" First mismatch at camera time {pose / 1e6:.3f}s in {width}x{height}."
 
     lines = [f"{result} Unpaired images {len(a) - len(shared)} / {len(b) - len(shared)}."]
-    if scales:
+    if compare_bytes:
         size_a = mean_upload_bytes(first, a, shared)
         size_b = mean_upload_bytes(second, b, shared)
         if size_a is not None and size_b is not None:
@@ -189,7 +190,7 @@ def compare(reverse=False, scales=False, control=False):
 
     print("Sender only. PNG8 at 30 Hz, seed 3. Pane pixels -> image pixels.")
     print("\n".join(reports))
-    print(compare_images(*traces, scales=scales))
+    print(compare_images(*traces, compare_bytes=scales))
     if changes or len(sizes) != 1:
         print(f"Pane changed ({changes} resizes, {len(sizes)} distinct sampled sizes). Treat the runs separately.")
     else:

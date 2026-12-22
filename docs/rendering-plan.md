@@ -10,7 +10,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
-**On this iPad**, start with `fps=30 scale=0.21875 format=png8` and immediate placement. The [two-scale comparison](tablet-motion.md#what-changed-on-the-ipad) favored the smaller frame for motion, with similar detail. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
+**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` for the preferred picture with immediate placement. The [moving comparison](tablet-motion.md#what-changed-on-the-ipad) favored the smaller frame for motion, with similar detail. The [still comparison](field-density.md#how-does-density-change-the-tablet-image) favored the lighter sky. The combined fixed settings need a live playback check. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
 ## 1. Establish the visual reference · complete
 
@@ -280,13 +280,23 @@ In the [first live pair](field-pressure.md#did-the-controller-overcorrect), the 
 
 The [three-density comparison](field-density.md#how-does-density-change-the-tablet-image) puts 898 camera positions on the same clock. In reverse the fading flight might have looked cleaner. At half density, the number of pure-white pixels in the PNG8 images fell by 51%. At three-quarter density most of that difference remained, but only 171 images fit the budget, compared with 444 at half density. Keep the midpoint available as a visual choice. The data give no reason to weaken the reduction for this budget.
 
+## 50. Choose a scale for the preferred sky · sender comparison complete
+
+The viewer chose `crowd=0.5` with the settings initially hidden. Keep that value fixed from the first image. At scale 0.25 this [lighter sky](field-density.md#can-the-lighter-sky-pay-for-more-pixels) cost less than the original 0.21875 full sky on average, but took more bytes at every position in seconds 23–27. Keep 0.21875 on the tablet and leave the general default alone.
+
+## 51. Check the clock under sustained slow writes · traces analyzed
+
+In two [slow-reader traces](field-pressure.md#can-the-camera-jump-when-the-sender-looks-steady), camera steps sometimes doubled while the sender was still finishing images at regular intervals. A correction using the observed wake delay helped the opening in replay but made the worst catch-up bigger after the reader recovered. Measure camera steps against completion intervals before revisiting the controller or the clock.
+
 ## Next comparison
+
+**Check the preferred sky in motion.** The [fixed comparison](field-density.md#compare-fixed-populations-in-rex) keeps scale, transfer and rate constant. Compare `crowd=1` with `crowd=0.5` without an upload budget or any density transitions. Watch the opening and busy passage separately. Record perceived motion and time to clear on exit. Use one directly connected app for helper measurements.
 
 **Check recovery before changing the thresholds.** The two live pairs held the same byte limit throughout. Neither tested the return to full density. Separate a slow reader that recovers from a standing upload budget. Look for delayed restoration or repeated changes under sustained spare capacity. Compare the timing with fixed `crowd=0.5 adaptive=0` if interruptions recur. A new viewer comparison is most useful when it can locate the interruptions or measure how long the view takes to clear.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 
-With one viewer, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
+Keep `format=shm-zlib` opt-in. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 
 ## Follow-up comparisons
 

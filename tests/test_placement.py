@@ -177,7 +177,7 @@ class Placement(unittest.TestCase):
                            pose_us=100000, png8_crc32=9, limit_reached=1))
         for scales in [False, True]:
             for n, (a, b) in enumerate(((longer, trace(0)), (trace(0), longer)), 1):
-                result = placement.compare_images(a, b, scales=scales)
+                result = placement.compare_images(a, b, compare_bytes=scales)
                 self.assertIn(f"Flight {n} only at 0.100s (past the other flight's last pose)", result)
                 self.assertEqual("checksums" in result, not scales)
                 self.assertEqual("1.00 / 1.00 kB" in result, scales)
@@ -202,12 +202,12 @@ class Placement(unittest.TestCase):
         a, b = trace(0), trace(0)
         a[2].update(skies=2, uploads=2, pose_us=33333, upload_bytes=91000)
         a[3].update(skies=3, uploads=3, upload_bytes=94000)
-        self.assertIn("2.00 / 1.00 kB", placement.compare_images(a, b, scales=True))
-        self.assertIn("1.00 / 2.00 kB", placement.compare_images(b, a, scales=True))
+        self.assertIn("2.00 / 1.00 kB", placement.compare_images(a, b, compare_bytes=True))
+        self.assertIn("1.00 / 2.00 kB", placement.compare_images(b, a, compare_bytes=True))
         for change in [dict(resizes=1), dict(uploads=4)]:
             a[3].update(resizes=0, uploads=3)
             a[3].update(change)
-            self.assertNotIn("Mean upload", placement.compare_images(a, b, scales=True))
+            self.assertNotIn("Mean upload", placement.compare_images(a, b, compare_bytes=True))
 
     def test_invalid_or_stale_checksum_cannot_create_a_match(self):
         for tick, value in [(0, 0), (1, -2), (1, 2**32), (2, 7), (3, -1)]:

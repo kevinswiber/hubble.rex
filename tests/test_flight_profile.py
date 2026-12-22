@@ -103,6 +103,33 @@ class CameraTime(unittest.TestCase):
         self.assertIsNone(window["fresh_p95_error_ms"])
         self.assertIsNone(window["fresh_hz"])
 
+    def test_camera_can_jump_even_when_the_sender_is_on_time(self):
+        # At speed 0.5 a 20 ms camera step represents 40 ms at the
+        # sender. The next equally large step is right for its gap.
+        rows = [dict(trace()[0], elapsed_us=t, ticks=i+1, batches=i+1, skies=i+1, pose_us=p)
+                for i, (t, p) in enumerate([(0, 0), (22000, 20000), (62000, 40000), (92000, 50000)])]
+        result = summarize(rows, check_poses=(50, .5))
+        self.assertEqual(result["pose_multi_tick_steps"], 2)
+        self.assertEqual((result["motion_ahead"], result["motion_behind"]), (1, 0))
+        self.assertEqual(result["motion_error_p95_ms"], 18)
+        self.assertEqual(result["motion_peak_end_ms"], 22)
+        self.assertEqual((result["motion_peak_step_ms"], result["motion_peak_gap_ms"]), (40, 22))
+        # Only count intervals with both endpoints inside the window.
+        window = summarize(rows, .022, .093, check_poses=(50, .5))
+        self.assertEqual((window["motion_ahead"], window["motion_behind"]), (0, 0))
+        self.assertEqual(window["motion_peak_end_ms"], 92)
+
+    def test_camera_error_ignores_repeated_placements_and_keeps_the_first_tie(self):
+        rows = [dict(trace()[0], elapsed_us=t, ticks=i+1, batches=i+1, skies=n, pose_us=(n-1)*20000)
+                for i, (t, n) in enumerate([(0, 1), (20000, 1), (35000, 2), (40000, 3)])]
+        result = summarize(rows, check_poses=(50, 1))
+        self.assertEqual((result["motion_ahead"], result["motion_behind"]), (1, 1))
+        self.assertEqual(result["motion_peak_end_ms"], 35)
+        self.assertEqual(result["motion_peak_gap_ms"], 35)
+        window = summarize(rows, 0, .035, check_poses=(50, 1))
+        self.assertIsNone(window["motion_error_p95_ms"])
+        self.assertIsNone(window["motion_peak_end_ms"])
+
     def test_fresh_rate_excludes_startup_and_empty_ticks_at_the_end(self):
         rows = trace()
         rows.append(dict(rows[-1], elapsed_us=100000))

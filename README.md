@@ -91,6 +91,8 @@ For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start 
 
 If playback stalls, try `scale=0.21875`. In an [iPhone comparison](docs/rendering-decisions.md#which-scale-should-we-use-on-the-phone) both scales looked smooth. The smaller image used about a fifth fewer upload bytes per matched frame. Keep 0.25 for sharper detail.
 
+For a [less crowded sky](docs/field-density.md#how-does-density-change-the-tablet-image), add `crowd=0.5`. At the iPad size this saved another 20.7% of the terminal upload bytes at the same resolution. It keeps the foreground stars and the large galaxies.
+
 The Rust field can [fade distant galaxies before lowering the frame rate](docs/field-pressure.md). Add `adaptive=crowd --stats` to try it. This responds to sustained trouble drawing or sending frames, or to an explicit upload budget. A slow viewer can still fall behind without a signal reaching Hubble. Adaptation is off by default.
 
 On the iPad, [preloaded clips](docs/tablet-motion.md) looked smooth at both 30 and 60 Hz. For live viewing, keep 30 Hz while checking [how Rex connects over Tailscale or SSH](docs/rex-traffic.md#does-ssh-change-the-path).

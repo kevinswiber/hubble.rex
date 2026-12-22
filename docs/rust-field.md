@@ -87,15 +87,23 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 **Start with `fps=30 scale=0.21875 format=png8` and leave placement immediate.** Over built-in Tailscale the [smaller image](tablet-motion.md#what-changed-on-the-ipad) looked about as detailed and had barely noticeable jitter. At 0.25 the viewer saw jitter in the opening and middle. The smaller image ran second in this one pair. In the Rust launcher use `settings = { fps = 30, scale = 0.21875, format = "png8" }`.
 
+**To keep the sky preferred in the [three-way comparison](field-density.md#how-does-density-change-the-tablet-image), use `crowd=0.5` from the start.** This changes the background population without switching mid-flight. It saved 20.7% of terminal upload bytes on the same 898 camera positions. Keep scale 0.21875 for the [busy approach](field-density.md#can-the-lighter-sky-pay-for-more-pixels).
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 crowd=0.5 --stats
+```
+
+For a new course each time, omit `seed=3`. In the Rust launcher use `settings = { fps = 30, scale = 0.21875, format = "png8", crowd = 0.5 }`. The upload limit and adaptation default to off. Add `adaptive=1` if you want the rate to respond to sustained load while keeping this population. With `adaptive=crowd` the saver can halve it again to 0.25.
+
 The experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
 
 The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motion.md#what-the-viewer-saw) at 30 or 60 Hz. In [a short Rex comparison](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) at 30 Hz, both live images and preloaded frame selections looked smooth. There may have been a stall when Rex ran the animation clock.
 
 ### Comparing remote settings
 
-If you already use a 15 Mb/s terminal upload budget, try `adaptive=crowd`. In [both orders](field-pressure.md#did-the-controller-overcorrect) the sender produced about 19% more images with slightly less terminal traffic and a little more CPU. The fade looked natural and both flights looked smooth in reverse. Leave the ordinary phone and iPad profiles uncapped unless you need a limit.
+If you prefer to start with the full sky and already use a 15 Mb/s terminal upload budget, try `adaptive=crowd`. In [both orders](field-pressure.md#did-the-controller-overcorrect) the sender produced about 19% more images with slightly less terminal traffic and a little more CPU. The fade looked natural and both flights looked smooth in reverse. Leave the ordinary phone and iPad profiles uncapped unless you need a limit.
 
-For a less crowded sky at the same resolution, try `crowd=0.75 adaptive=0`. The [three-way image comparison](field-density.md#compare-three-skies-at-the-same-position) hides the settings until you reveal them. With `adaptive=crowd` the saver can halve whatever density you choose.
+To [compare fixed densities](field-density.md#compare-fixed-populations-in-rex), run `python3 tests/phone_handoff.py --density --visual`. This holds the scale and target rate constant and leaves the byte cap off.
 
 To [compare adaptive settings](field-pressure.md#compare-the-policies-in-one-rex-pane), run `python3 tests/phone_handoff.py --adaptive --visual`. Both policies use the same 15 Mb/s terminal upload limit. It takes about a minute and skips the single-app requirement for measuring traffic. Watch for a change in the background as well as the motion.
 

@@ -123,6 +123,23 @@ def interval_stats(intervals, fps):
     )
 
 
+def motion_timing(fresh, steps, intervals, fps, speed):
+    """Compare the camera's progress with time between fresh sender completions."""
+    # A two-tick step can be right for half rate, or a jump if two
+    # placements finished close together. Normalize for camera speed.
+    errors = [step / speed - gap for step, gap in zip(steps, intervals)]
+    ranked = sorted(map(abs, errors))
+    peak = max(range(len(errors)), key=lambda i: abs(errors[i]), default=None)
+    return dict(
+        motion_error_p95_ms=ranked[math.ceil(.95 * len(ranked)) - 1] if ranked else None,
+        motion_ahead=sum(error * fps > 500 for error in errors),
+        motion_behind=sum(error * fps < -500 for error in errors),
+        motion_peak_end_ms=fresh[peak+1]["elapsed_us"] / 1000 if peak is not None else None,
+        motion_peak_step_ms=steps[peak] / speed if peak is not None else None,
+        motion_peak_gap_ms=intervals[peak] if peak is not None else None,
+    )
+
+
 def handoff_errors(rows, fresh, fps):
     """Compare the same pairs of fresh images at tick wake and at completion."""
     # write_us is cumulative. A canceled upload or resize between images
@@ -283,13 +300,10 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None, check_pacing=Non
             if check_poses is not None and "wake_us" in first:
                 result.update(handoff_errors(rows, fresh, fps))
             if check_pacing is not None:
-                # At a byte limit a longer step can be just right for the
-                # elapsed time. Express both differences in wall-clock ms.
-                drift = sorted(abs(step / speed - gap) for step, gap in zip(steps, intervals))
                 p95 = math.ceil(.95 * len(intervals)) - 1
                 result["fresh_p95_ms"] = sorted(intervals)[p95] if intervals else None
                 result["fresh_worst_ms"] = max(intervals, default=None)
-                result["motion_error_p95_ms"] = drift[p95] if drift else None
+            result.update(motion_timing(fresh, steps, intervals, fps, speed))
             # Exclude startup and any empty ticks after the final image.
             span = fresh[-1]["elapsed_us"] - fresh[0]["elapsed_us"] if intervals else 0
             if span:

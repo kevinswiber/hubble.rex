@@ -110,7 +110,7 @@ These extra diagnostics arrived after the first pair. Blank fields in the CSV in
 
 **Would restoring detail immediately trigger another cut?** Divide `half_bytes` by `full_bytes` at each of the [898 matching positions](field-pressure-poses.csv). That ratio ranged from 70.0% to 91.0%. If a higher cap let the half-density charge meet the 60% recovery threshold at any of those positions, the full charge there would use at most about 86% of the allowance (60% divided by 70%). The next part of the course, a different seed or a slow write could still change the answer.
 
-Prefer fading first when deliberately limiting terminal uploads to 15 Mb/s on this course. Keep the regular iPad profile uncapped. A fixed `crowd=0.75` is also worth trying for appearance alone.
+Prefer fading first when starting at full density and deliberately limiting terminal uploads to 15 Mb/s on this course. Keep the regular iPad profile uncapped. The viewer later preferred [fixed half density](field-density.md#how-does-density-change-the-tablet-image) in a still comparison. To keep that look, use `crowd=0.5` with adaptation off or rate control alone.
 
 ### Why a brief stutter can miss the gap count
 
@@ -123,6 +123,23 @@ In the **separate Mac test terminal run with fading**, the largest delay immedia
 | Fixed `crowd=0.5`, adaptation off, no cap | 18.115 s | 33.33 / 33.33 ms | 44.65 / 20.49 ms |
 
 The second run reached half density at 2.20 s. All six intervals in the table fell below 50 ms. This pattern can occur with both controllers off. Conversely, the byte limit alone required at least 83 of 126 gaps over 50 ms in the rate-only test and 15 of 57 with fading. Neither observation identifies the cause of the live stutters.
+
+### Can the camera jump when the sender looks steady?
+
+**Yes.** In the first 2.5 seconds with the Mac test reader limited to 14 Mb/s and `adaptive=crowd`, none of 67 sender intervals exceeded 50 ms. Five times, though, the camera advanced by more than half a period beyond the time between completions. This happened in both the 12-second slowdown and the separate four-second capture. The rate-only control also showed three such steps in the opening 2.5 seconds.
+
+| Test terminal, first 2.5 s | Gaps over 50 ms | Camera ahead by over 16⅔ ms | Largest mismatch at | Camera step | Sender interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14 Mb/s reader, fade first | 0 | 5 | 1.743 s | 66.67 ms | 36.26 ms |
+| 14 Mb/s reader, fade first, short capture | 0 | 5 | 1.741 s | 66.67 ms | 36.02 ms |
+| 14 Mb/s reader, rate only | 18 | 3 | 0.542 s | 66.67 ms | 37.44 ms |
+| 15 Mb/s upload budget, fade first | 0 | 0 | 2.398 s | 33.33 ms | 35.17 ms |
+
+The [unpaced camera](rendering-decisions.md#which-clock-should-drive-the-camera) prepares a pose one tick ahead. Several 37 ms writes at 30 Hz gradually use up the head start. When a tick expires, the next request can advance two ticks, even while the reader is accepting pictures at a steady rate. With an explicit upload limit the camera can sample between ticks. The capped test shows why we should keep these cases separate. It can't explain what a live viewer saw.
+
+We tried one correction **on saved timings only**. After two consecutive writes taking at least a period, offset the next requested pose by the current wake delay within its tick. Once writes fit again, remove up to one eighth of a period per image until the offset is zero. This eliminated all five large opening discrepancies in each 14 Mb/s fade trace. But when the 6 Mb/s reader recovered at 5 s, the worst difference grew from 60.97 to 66.66 ms. The sender finished two pictures just 5.70 ms apart. This calculation held the original writes and completions fixed. Real changes to the poses could also change the image sizes and timings. **Keep the existing clock.**
+
+The [trace report](../tests/flight_profile.py) now shows this comparison with both `--check-poses` and `--check-pacing`. For each pair of fresh images in the window, divide the change in camera time by `speed` and subtract the elapsed time between sender completions. `motion_ahead` and `motion_behind` count differences strictly above half a target period in each direction. `motion_error_p95_ms` uses absolute values. `motion_peak_*` shows the end time, speed-adjusted camera step and sender interval of the largest absolute difference. These calculations include resizes. A placement of an existing image doesn't start a new interval.
 
 ## Compare the policies in one Rex pane
 
@@ -153,7 +170,7 @@ for variation in crowd=1 crowd=0.5 stars=0
 end
 for policy in 1 crowd
     $runner --seconds 13 --read-mbps 14 --resume-after 5 --save-trace "$scratch/reader-$policy.csv" $field adaptive=$policy seconds=12
-    python3 tests/flight_profile.py "$scratch/reader-$policy.csv" --check-poses 30 1 --window 2.5 5
+    python3 tests/flight_profile.py "$scratch/reader-$policy.csv" --check-poses 30 1 --window 0 2.5 --window 2.5 5
 end
 $runner --seconds 17 --read-mbps 6 --resume-after 5 --save-trace "$scratch/stress.csv" $field adaptive=crowd seconds=16
 for policy in 1 crowd
