@@ -1,6 +1,6 @@
 # Does passing the same PNG8 through shared memory help?
 
-**Shared PNG8 saved work on the Mac. The first iPad comparison also favored it for motion.** The [iPad viewer](#what-the-ipad-viewer-saw) saw a large difference in smoothness with only a 2.7% change in outbound bytes. Shared ran second. We need the opposite order to tell whether that mattered.
+**Shared PNG8 cut time in writes by about 90% in both orders. The iPad playback improvement did not repeat.** In the [first pair](#what-the-ipad-viewer-saw), the shared flight looked much smoother. In the [reverse pair](#shared-first-on-the-ipad), both looked jittery. Keep it available as a local optimization.
 
 In a separate [private server test](#one-pane-in-both-orders) at the iPhone pane size, Rex server CPU fell from 13.21% to 10.69% of one core. Hubble and Rex together went from 52.93% to 49.66%, a **6.2%** saving. Both paths sustained 30 images/s with no gaps over 50 ms.
 
@@ -8,7 +8,9 @@ Keep [inline PNG8 on the phone](rust-field.md#viewing-from-a-phone). The standal
 
 ## What the iPad viewer saw
 
-On 22 December 2026 the viewer ran [one pair](rex-ipad-handoff.csv) from an **iPad**. The first flight looked very choppy. The second looked much smoother. Both ran for 30 seconds with Filtered, seed 3, 30 Hz, scale 0.25, immediate placement and no pacing or adaptation. The pane stayed at 1600 × 2160, giving 333 × 450 images after the field's grid limit. **All 898 camera positions and PNG8 source checksums matched** with no extra images on either side.
+On 22 December 2026 the viewer ran [two pairs](rex-ipad-handoff.csv) on an **iPad**. Each flight used 30 seconds of Filtered, seed 3, 30 Hz, scale 0.25, immediate placement and no pacing or adaptation. The pane stayed at 1600 × 2160, giving 333 × 450 images after the field’s grid limit. **Within each pair, all 898 camera positions and PNG8 source checksums matched**, with no extra images on either side. The reports contain no individual checksums to match across pairs.
+
+### Inline first on the iPad
 
 | In order | Inline PNG8 first | Shared PNG8 second |
 | --- | ---: | ---: |
@@ -27,9 +29,33 @@ On 22 December 2026 the viewer ran [one pair](rex-ipad-handoff.csv) from an **iP
 
 The Mac's Rex Tailscale helper sent 114.2 versus 111.0 kB per fresh image. The first two groups of ten network samples averaged 22.4 and 25.8 Mb/s in both flights. The third averaged 33.8 inline and 31.5 shared. There were no new successful data stream requests in the log window. The flight samples included 0.973 and 0.976 seconds past exit. Each following three-second interval had just 442 bytes out. The CSV keeps the printed precision and uses bytes for all `_in` and `_out` columns.
 
-We have no viewer timestamps or time to dismissal for this pair. More regular writes, less bursty traffic, the order of the runs and changes on the link could all affect motion. The checksums describe the source images. A previous [same-settings phone test](rendering-decisions.md#did-the-phone-control-change-color) also found a perceived difference on the second flight. [Reverse the order](#next-viewer-check) on the same iPad before changing a recommendation.
+The first pair left the order in doubt. A [same-settings phone test](rendering-decisions.md#did-the-phone-control-change-color) had also found a perceived difference on the second flight.
 
 A subsequent iPhone attempt stopped at the connected-app check before the first flight. The original message omitted the count. A later check saw two connected iOS apps and another saw one. There is no iPhone playback result from that attempt.
+
+### Shared first on the iPad
+
+**Both flights looked jittery.** The viewer thought it might be more noticeable near the beginning or middle of the flight. The report measures the sender over the whole flight. It cannot place those stutters in time.
+
+| In order | Shared PNG8 first | Inline PNG8 second |
+| --- | ---: | ---: |
+| Fresh images per second at sender | 30.00 | 30.00 |
+| Gaps below 16⅔ ms / over 50 ms | 2 / 2 | 1 / 1 |
+| p95 / p99 interval error at sender | 3.01 / 6.11 ms | 6.55 / 11.02 ms |
+| p95 wake interval error | 1.87 ms | 1.95 ms |
+| p95 change in write time | 2.44 ms | 6.23 ms |
+| p95 remaining interval error | 1.86 ms | 1.96 ms |
+| Hubble CPU, one core | 38.2% | 39.5% |
+| Total time in writes | 334.8 ms | 3,164.3 ms |
+| Whole helper bytes out | 99,710,778 | 101,182,965 |
+| Mean / peak Mb/s out | 25.73 / 35.45 | 26.11 / 36.49 |
+| Mb/s out per ten samples | 22.4, 25.8, 31.5 | 22.4, 27.0, 31.4 |
+
+Relative to inline, shared cut write time by **89.4%**, p95 interval error by **54.0%** and outbound bytes by **1.5%**. The timer woke with similar regularity. [Accounting for the change in write duration](#where-the-sender-lost-its-rhythm) brings the two p95 errors within 0.10 ms. The first pair predates this breakdown. Empty cells in the [run table](rex-ipad-handoff.csv) mean the counter was unavailable.
+
+**Compare shared with itself.** The smoother and jitterier shared flights differed by only 1,239 bytes out of about 99.7 MB. All three ten-sample averages agreed to the printed precision. Yet total time in writes more than doubled and p95 sender error almost tripled, from 1.01 to 3.01 ms. Neither run waited for a shared object. The local upload and shared byte totals repeated exactly for each medium.
+
+The highest outbound rates came in the last group of ten samples. That makes peak throughput alone a poor explanation for possible earlier jitter. Averages can hide bursts. The second pair had no new successful stream requests in the observed log window. Traffic accounting included about 0.98 seconds past each exit, followed by only 1,785 and 799 outbound bytes over three seconds. We have no iPad presentation or dismissal timestamps. The experiment cannot distinguish link variability, client buffering, display timing or the way the scene moves at 30 Hz.
 
 ## What moved
 
@@ -74,7 +100,7 @@ Each row uses the same 778 intervals from one of the four private Mac flights. V
 
 Join the [wake and write times](rex-shared-png8-writes.csv) to the [completion times](rex-shared-png8-poses.csv) by `pose_us`. Each `_write_us` here is the time for one tick. For remaining error, subtract each tick's write duration from its completion time, then take successive differences, subtract the target period and rank the absolute errors. **The percentiles cannot be subtracted from one another.** A slow write can compensate for a short wake interval. Earlier writes may already have affected later wakes.
 
-This explains where much of the variation entered those four sender traces. Which intervals reached the iPad remains unknown. The first iPad report had no wake breakdown. [Current reports](rex-profile.md#collect-another-trace) include it for both traffic and visual comparisons.
+This explains where much of the variation entered those four Mac sender traces. The [reverse iPad report](#shared-first-on-the-ipad) shows the same pattern of similar wake times and more variable inline writes. Which intervals reached the viewer remains unknown.
 
 ### Can a viewer see uneven motion with zero late frames?
 
@@ -155,7 +181,7 @@ For the server test, run `hubble-hd $field format=$medium seconds=26 --trace` wi
 
 ### Next viewer check
 
-For the iPad follow-up, keep the same orientation, pane and connected viewers if possible. Run this in the pane you are watching over the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight). **Use an unmetered link in either mode.** The first iPad pair sent about 202 MB. Allow about 75 seconds.
+To repeat the iPad measurement, keep the same orientation, pane and connected viewers if possible. Run this in the pane you are watching over the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight). **Use an unmetered link in either mode.** Each iPad pair sent about 200 MB. Allow about 75 seconds.
 
 ```fish
 python3 tests/phone_handoff.py --check
@@ -172,9 +198,9 @@ The [comparison](../tests/phone_handoff.py) normally runs inline then shared for
 python3 tests/phone_handoff.py --reverse --visual
 ```
 
-**Watch the last ten seconds and how promptly the animation stops.** In traffic mode there are three extra network samples after each flight, even when the picture disappears immediately. Time the disappearance of the image separately from the report. Use [one flight with a longer tail](rex-traffic.md#does-traffic-continue-after-exit) if the animation continues into the second flight.
+**Note when any jitter begins, when it clears and how promptly the animation stops.** In traffic mode there are three extra network samples after each flight, even when the picture disappears immediately. Time the disappearance of the image separately from the report. Use [one flight with a longer tail](rex-traffic.md#does-traffic-continue-after-exit) if the animation continues into the second flight.
 
-If the second flight looks smoother in both orders, check whether the difference persists with identical settings. On an unmetered link, run the command below twice with the same pane and viewers. Let the first flight finish and wait three seconds after it clears before repeating it. This uses the iPad comparison's scale of 0.25. The earlier `placement.py --control` uses 0.21875.
+For a control, check whether two flights with identical settings look different. On an unmetered link, run the command below twice with the same pane and viewers. Let the first flight finish and wait three seconds after it clears before repeating it. This uses the iPad comparison's scale of 0.25. The earlier `placement.py --control` uses 0.21875.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 mode=filtered fps=30 scale=0.25 format=png8 seconds=30 --stats
@@ -188,4 +214,4 @@ The percentage compares shared to inline in either order. It requires the same h
 
 We checked the report offline using the six recorded traces above and synthetic network counters. Both pairs of 779 images recovered the programmed difference. The 896 and 898 image runs produced separate results. Replaying the shared-first 779-image pair and the unequal pair with `--visual` recovered the same image counts without checking Rex or reporting traffic.
 
-We also ran `--reverse --visual` through a private test terminal at 1600 × 2160 with the release binary and no Rex connection. The reader decoded 899 shared and 898 inline images at 333 × 450. All 898 common camera positions matched and the report identified the extra shared image at 29.933 seconds. Both flights restored the terminal. A key after 21 images stopped the pair in separate short checks with each transfer first. These checks exercise the runner and image delivery to a simulated reader. The reversed iPad playback comparison remains open.
+We also ran `--reverse --visual` through a private test terminal at 1600 × 2160 with the release binary and no Rex connection. The reader decoded 899 shared and 898 inline images at 333 × 450. All 898 common camera positions matched and the report identified the extra shared image at 29.933 seconds. Both flights restored the terminal. A key after 21 images stopped the pair in separate short checks with each transfer first. These checks exercise the runner and image delivery to a simulated reader.
