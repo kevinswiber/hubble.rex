@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Compare inline and shared PNG8 in one remote Rex pane on a Mac.
+"""Compare inline and shared PNG8 in one Rex pane on a Mac.
 
-Two 30-second flights, each followed by three more network samples. Use an
-unmetered link. A key or click during a flight cancels the comparison.
-Only Hubble reads the terminal. No trace or server log is saved.
+Two 30-second flights. Use an unmetered link even with --visual. A key or
+click during a flight cancels the comparison. Only Hubble reads the terminal.
+No trace or server log is saved.
 """
 import argparse
+from contextlib import nullcontext
 import csv
 from dataclasses import dataclass
 import subprocess
 import sys
 import time
+from typing import Optional
 
 import placement
 import rex_traffic as meter
@@ -23,22 +25,28 @@ SCALE = 0.25
 class Run:
     medium: str
     rows: list
-    before: str
-    traffic: meter.Traffic
+    before: str = ""
+    traffic: Optional[meter.Traffic] = None
 
     def describe(self):
         last = self.rows[-1]
         stats = summarize(self.rows, check_poses=(30, 1))
         if stats["fresh_hz"] is None:
             raise ValueError("no elapsed time between placements")
-        return "\n".join([
+        lines = [
             f"{self.medium}  resizes={last['resizes']}",
             placement.pane_history(self.rows, SCALE),
             f"  {last['skies']} fresh  {stats['fresh_hz']:.2f} Hz  {stats['fresh_late']} gaps >50 ms  "
             f"{stats['process_cpu_pct']:.1f}% Hubble CPU  {last['shm_waits']} shared waits",
             f"  p95 timing error {stats['fresh_p95_error_ms']:.2f} ms  "
+            f"p99 {stats['fresh_p99_error_ms']:.2f} ms  "
+            f"{stats['fresh_short']} gaps below half a period  "
             f"total write time {last['write_us'] / 1000:.1f} ms",
             f"  PTY upload bytes {last['upload_bytes']}  shared bytes {last['shared_bytes']}",
+        ]
+        if self.traffic is None:
+            return "\n".join(lines)
+        return "\n".join(lines + [
             f"  helper bytes out per fresh image {self.traffic.bytes_out / last['skies']:.1f}  "
             f"last flight sample {self.traffic.past_exit:.3f} s after exit",
             f"  before {self.before}",
@@ -47,16 +55,20 @@ class Run:
 
 
 def record(target, medium):
-    with meter.samples(target.pid) as take:
-        idle, start = take(), take()
-        meter.step(idle, start)
+    with (meter.samples(target.pid) if target is not None else nullcontext()) as take:
+        if take is not None:
+            idle, start = take(), take()
+            meter.step(idle, start)
         result = placement.run_flight(SCALE, 0, medium)
         finished = time.monotonic()
         rows = placement.read_flight(result)
         last = rows[-1]
         if not last["limit_reached"]:
             return None
-        traffic = meter.measure(take, start, finished, observe=True, after=3)
+        run = Run(medium, rows)
+        if take is not None:
+            run.traffic = meter.measure(take, start, finished, observe=True, after=3)
+            run.before = meter.interval(idle, start)
 
     check_deadlines(rows, 30)
     images = fresh_rows(rows)
@@ -64,7 +76,7 @@ def record(target, medium):
         raise ValueError("need a PNG8 checksum for each fresh image in a complete flight")
     if (last["shared_bytes"] > 0) != (medium == "shm-png8"):
         raise ValueError("trace does not match the requested transfer")
-    return Run(medium, rows, meter.interval(idle, start), traffic)
+    return run
 
 
 def comparison(runs, quiet):
@@ -88,13 +100,22 @@ def comparison(runs, quiet):
             "Check idle and after traffic for other activity.")
 
 
-def compare(reverse=False):
+def traffic_target():
     target = meter.helper()
     if len(target.apps) != 1:
-        raise ValueError("use one direct Tailscale app for the pair, or use rex_traffic.py --observe separately")
+        raise ValueError(f"Traffic comparison needs one direct Tailscale app. Found {len(target.apps)} "
+                         "on this Mac's Rex server across all panes. Use --visual to compare playback "
+                         "without measuring traffic, or --check to recheck the count.")
+    return target
+
+
+def compare(reverse=False, visual=False):
+    target = None if visual else traffic_target()
     order = ("shm-png8", "png8") if reverse else ("png8", "shm-png8")
+    note = ("Traffic measurement off. Three seconds between flights." if visual else
+            "Keep the pane idle until the report appears. Three extra samples follow each flight.")
     print("Two 30-second flights at 30 Hz, scale 0.25, seed 3. Use an unmetered link.\n"
-          "Keep the pane idle until the report appears. Three extra samples follow each flight.\n"
+          f"{note}\n"
           "A key or click during a flight stops the pair. Use Ctrl-C during the pause.", flush=True)
     runs, reports = [], []
     try:
@@ -104,30 +125,45 @@ def compare(reverse=False):
             if run is None:
                 print("Stopped before the timer. No further flights.")
                 return
-            final = meter.helper()
-            if final != target:
-                raise ValueError("server, helper or connected Tailscale apps changed during the pair")
+            if not visual:
+                final = meter.helper()
+                if final != target:
+                    raise ValueError("server, helper or connected Tailscale apps changed during the pair")
             reports.append(run.describe())
             runs.append(run)
+            if visual and number == 1:
+                time.sleep(3)
     finally:
         # Do not send a long report through the connection before measuring
         # the second flight. Keep a completed first result if the second stops.
         if reports:
-            print("Whole Mac Rex Tailscale helper. Sender times only. Pane pixels -> image pixels.")
+            scope = "Traffic unmeasured." if visual else "Whole Mac Rex Tailscale helper."
+            print(f"{scope} Sender times only. Pane pixels -> image pixels.")
             print("\n".join(reports))
+    print(placement.compare_images(*(run.rows for run in runs)))
+    if visual:
+        return
     message, quiet = meter.stream_report(target, final)
     print(message)
-    print(placement.compare_images(*(run.rows for run in runs)))
     print(comparison(runs, quiet))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reverse", action="store_true", help="send shared PNG8 first")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--visual", action="store_true", help="skip traffic measurement and allow multiple apps")
+    mode.add_argument("--check", action="store_true", help="check the direct Tailscale app count without flying")
     args = parser.parse_args()
-    if sys.platform != "darwin" or not sys.stdin.isatty() or not sys.stdout.isatty():
+    if sys.platform != "darwin":
+        parser.error("run on the Mac hosting the Rex pane")
+    if args.check:
+        traffic_target()
+        print("Found 1 direct Tailscale app on this Mac's Rex server. No flights started.")
+        return
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run in the Mac Rex terminal pane you are watching over Tailscale")
-    compare(args.reverse)
+    compare(args.reverse, args.visual)
 
 
 if __name__ == "__main__":

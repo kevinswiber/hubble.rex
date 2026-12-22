@@ -35,20 +35,22 @@ def samples(total):
 
 
 class Handoff(unittest.TestCase):
-    def compare(self, *, reverse=False, flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
+    def compare(self, *, reverse=False, visual=False, flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
         outputs = [process(flight()), process(flight(True))] if flights is None else flights
         streams = [samples(n) for n in outbound]
         if reverse:
             outputs.reverse()
             streams.reverse()
         self.output = StringIO()
-        with redirect_stdout(self.output), patch.object(meter, "helper", side_effect=helpers or [TARGET] * 3), \
-                patch.object(meter, "samples", side_effect=streams), \
+        with redirect_stdout(self.output), patch.object(meter, "helper", side_effect=helpers or [TARGET] * 3) as helper, \
+                patch.object(meter, "samples", side_effect=streams) as counters, \
                 patch.object(meter, "stream_report", return_value=("stream result", quiet)) as report, \
                 patch.object(pair.time, "monotonic", return_value=1.5), \
+                patch.object(pair.time, "sleep") as pause, \
                 patch.object(subprocess, "run", side_effect=outputs) as run:
             self.run, self.report = run, report
-            pair.compare(reverse)
+            self.helper, self.counters, self.pause = helper, counters, pause
+            pair.compare(reverse, visual)
         return self.output.getvalue()
 
     def test_same_order_independent_result_and_unchanged_reference(self):
@@ -63,6 +65,7 @@ class Handoff(unittest.TestCase):
             self.assertNotIn("private", text)
             self.assertNotIn("server", text)
             self.report.assert_called_once_with(TARGET, TARGET)
+            self.pause.assert_not_called()
             commands = [item.args[0] for item in self.run.call_args_list]
             if reverse:
                 commands.reverse()
@@ -72,15 +75,54 @@ class Handoff(unittest.TestCase):
             self.assertTrue({"scene=field", "seed=3", "fps=30", "scale=0.25", "seconds=30", "place_ms=0",
                              "mbps=0", "adaptive=0", "--trace"}.issubset(inline))
 
+    def test_visual_keeps_timing_and_checksums_without_reading_network_or_server_state(self):
+        for reverse in (False, True):
+            text = self.compare(reverse=reverse, visual=True)
+            self.helper.assert_not_called()
+            self.counters.assert_not_called()
+            self.report.assert_not_called()
+            self.pause.assert_called_once_with(3)
+            self.assertIn("Traffic unmeasured", text)
+            self.assertEqual(text.count("p95 timing error"), 2)
+            self.assertIn("PNG8 checksums matched at 2/2", text)
+            self.assertNotIn("helper bytes", text)
+            self.assertNotIn("shared vs inline", text)
+            self.assertEqual(self.run.call_count, 2)
+            first = "shm-png8" if reverse else "png8"
+            self.assertIn(f"1. {first}", text)
+            self.assertIn(f"format={first}", self.run.call_args_list[0].args[0])
+
+    def test_visual_still_checks_the_transfer_and_the_images(self):
+        with self.assertRaisesRegex(ValueError, "requested transfer"):
+            self.compare(visual=True, flights=[process(flight(True))])
+        other = flight(True)
+        other[-1]["png8_crc32"] = 12345
+        text = self.compare(visual=True, flights=[process(flight()), process(other)])
+        self.assertIn("First mismatch", text)
+
+    def test_check_counts_apps_without_a_terminal_or_flight(self):
+        output = StringIO()
+        with redirect_stdout(output), patch.object(pair.sys, "argv", ["phone_handoff.py", "--check"]), \
+                patch.object(pair.sys, "platform", "darwin"), patch.object(meter, "helper", return_value=TARGET), \
+                patch.object(meter, "samples") as counters, patch.object(pair.placement, "run_flight") as run:
+            pair.main()
+            counters.assert_not_called()
+            run.assert_not_called()
+        self.assertIn("Found 1 direct Tailscale app", output.getvalue())
+        self.assertNotIn("private", output.getvalue())
+
     def test_early_dismissal_stops_the_pair_and_preserves_completed_results(self):
         for index in (0, 1):
             rows = [flight(), flight(True)]
             rows[index][-1]["limit_reached"] = 0
-            text = self.compare(flights=list(map(process, rows)))
-            self.assertIn("Stopped before", text)
-            self.assertEqual(self.run.call_count, index + 1)
-            self.assertEqual(text.count("helper bytes out per fresh"), index)
-            self.report.assert_not_called()
+            for visual in (False, True):
+                text = self.compare(visual=visual, flights=list(map(process, rows)))
+                self.assertIn("Stopped before", text)
+                self.assertEqual(self.run.call_count, index + 1)
+                self.assertEqual(text.count("p95 timing error"), index)
+                self.assertEqual(text.count("helper bytes out per fresh"), 0 if visual else index)
+                self.assertEqual(self.pause.call_count, index if visual else 0)
+                self.report.assert_not_called()
 
     def test_refusal_of_second_medium_preserves_the_first(self):
         refused = subprocess.CompletedProcess([], 1, stderr="no Kitty shared memory confirmation")
@@ -91,9 +133,10 @@ class Handoff(unittest.TestCase):
 
     def test_ambiguous_helper_or_a_replaced_app_never_yields_a_pair(self):
         for clients in ([], ["a", "b"]):
-            with self.assertRaisesRegex(ValueError, "one direct"):
+            with self.assertRaisesRegex(ValueError, f"one direct.*Found {len(clients)} .*--visual"):
                 self.compare(helpers=[replace(TARGET, apps=frozenset(clients))])
             self.run.assert_not_called()
+            self.counters.assert_not_called()
         for n in (1, 2):
             with self.assertRaisesRegex(ValueError, "changed"):
                 self.compare(helpers=[TARGET] * n + [OTHER])
