@@ -50,6 +50,10 @@ class PoseProfile(unittest.TestCase):
             summary = subprocess.check_output([*cmd[:-1], "--summary"], text=True)
             self.assertIn("span_delta_ms=-2.000 ", summary)
             self.assertIn("max_span_delta_ms=0.000 delta_poses=-", summary)
+            report = subprocess.check_output(cmd[:-1], text=True).splitlines()
+            step = dict(zip(report[1].split(), report[2].split()))
+            self.assertEqual((step["sample_ms"], step["repeat_ms"], step["result"]),
+                             ("59.000", "1.000", "unsampled"))
             with observer.open("a") as f:
                 f.write("90000,1\n")
             bad = subprocess.run(cmd, text=True, capture_output=True)
@@ -63,7 +67,18 @@ class PoseProfile(unittest.TestCase):
             (2010500, 4), (3500500, 4), (4000500, None)])
         self.assertEqual(spans(steps),
                          "sender_span_ms=48.000 sample_span_ms=2010.000 span_delta_ms=1962.000 "
-                         "sample_max_ms=1010.000 sample_gt_1s=1 unreadable=1 unseen=1")
+                         "sample_max_ms=1010.000 sample_gt_1s=1 "
+                         "repeat_max_ms=900.000 repeat_gt_1s=0 unreadable=1 unseen=1")
+
+    def test_equally_long_intervals_can_have_different_repeat_spans(self):
+        _, steps = compare(trace(0, 1, 2, 3, 4), [
+            (50, 0), (2000050, 1), (3000050, 1), (4000050, 2),
+            (4010050, None), (5000051, 2), (6000050, 3),
+            (6150050, 3), (7850050, 3), (8000050, 4), (11000050, 4)])
+        self.assertEqual([s["sample_ms"] for s in steps], [2000] * 4)
+        self.assertEqual([s["repeat_ms"] for s in steps], [0, 1000, 1000.001, 1850])
+        self.assertEqual(steps[2]["kind"], "unknown")
+        self.assertIn("sample_gt_1s=4 repeat_max_ms=1850.000 repeat_gt_1s=2 ", spans(steps))
 
     def test_max_span_delta_finds_a_pause_even_after_catching_up(self):
         # The observer gains 10 ms, loses 30, then gains 30 by the end.

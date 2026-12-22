@@ -72,7 +72,11 @@ def align(rows, samples, fps=60, speed=1):
                 kind = "unsampled"
             else:
                 kind = "consecutive"
-            steps.append(dict(before=before, after=pose, kind=kind, repeats=readings[before]["reads"] - 1,
+            # The pose could change at any point after its last reading.
+            # Measure repeated observations separately from the whole step.
+            previous_reads = readings[before]
+            steps.append(dict(before=before, after=pose, kind=kind, repeats=previous_reads["reads"] - 1,
+                              repeat_ms=(previous_reads["last_us"] - previous_reads["first_us"]) / 1000,
                               unreadable=unreadable, skipped=skipped, unseen=unseen,
                               max_tick=tick, max_send_ms=longest / 1000,
                               sample_ms=(when - start) / 1000,
@@ -110,6 +114,8 @@ def spans(steps):
     return (f"sender_span_ms={sender:.3f} sample_span_ms={sample:.3f} span_delta_ms={sample-sender:.3f} "
             f"sample_max_ms={max(step['sample_ms'] for step in steps):.3f} "
             f"sample_gt_1s={sum(step['sample_ms'] > 1000 for step in steps)} "
+            f"repeat_max_ms={max(step['repeat_ms'] for step in steps):.3f} "
+            f"repeat_gt_1s={sum(step['repeat_ms'] > 1000 for step in steps)} "
             f"unreadable={sum(step['unreadable'] for step in steps)} "
             f"unseen={sum(step['unseen'] for step in steps)}")
 
@@ -158,12 +164,12 @@ def main():
         poses = f"{start}..{end}" if start is not None else "-"
         print(f"{spans(steps)} max_span_delta_ms={growth / 1000:.3f} delta_poses={poses}")
         return
-    print("before after  sender_ms  max_send_ms  max_tick  sample_ms  next_ms  repeats  unreadable  skipped  unseen  result")
+    print("before after  sender_ms  max_send_ms  max_tick  sample_ms  repeat_ms  next_ms  repeats  unreadable  skipped  unseen  result")
     for i, step in enumerate(steps):
         if args.all or step["kind"] != "consecutive" or max(step["sender_ms"], step["sample_ms"]) > 1500/args.fps:
             following = f'{steps[i+1]["sample_ms"]:.3f}' if i+1 < len(steps) else "-"
             print(("{before:6} {after:5} {sender_ms:10.3f} {max_send_ms:12.3f} {max_tick:9} "
-                   "{sample_ms:10.3f} {next:>8} "
+                   "{sample_ms:10.3f} {repeat_ms:10.3f} {next:>8} "
                    "{repeats:8} {unreadable:11} {skipped:8} {unseen:7}  {kind}").format(next=following, **step))
 
 
