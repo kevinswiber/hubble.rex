@@ -4,6 +4,8 @@ At 60 Hz the next image is due in about 16.7 ms. Suppose the window holds pose 8
 
 `--trace --mark-poses` draws the scheduled camera number into the upper left of each new Filtered image. The [window reader](../tests/pose_watch.swift) measures the number on a Mac. The [comparison](../tests/pose_profile.py) matches the numbers to the sender's `pose_us` values. Neither needs synchronized clocks.
 
+For a readable clock and a matching trace, [record one iPad flight](#record-one-ipad-flight). For a quick visual check, add `--overlay` alone to a Filtered flight with `mbps=0`. Both marks are optional.
+
 | Sender | Window observations | Result |
 | --- | --- | --- |
 | 80, 81 | 80, 80, 81 | `consecutive` with one repeat. Measure from the first observation of 80. |
@@ -12,7 +14,7 @@ At 60 Hz the next image is due in about 16.7 ms. Suppose the window holds pose 8
 | 80, 82, 83 | 80, 83 | `both`. One camera slot was skipped and one sent pose went unobserved. |
 | 80, 81, 82 | 80, ?, 82 | `unknown`. A sample was unreadable. Keep that uncertainty even if other numbers match. |
 
-The mark is **diagnostic only**. It changes pixels and compression. Leave it off for visual comparisons, motion checks, bandwidth tests and normal flights. It does not enable feedback or change the frame rate.
+Both marks are **diagnostic only**. They change pixels and compression. Leave them off for visual comparisons, uninstrumented motion checks, bandwidth tests and normal flights. Neither enables feedback or changes the target frame rate.
 
 **Keep a log of periodic checks.** In the [stored block study](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks), 34 of 44 long intervals began within 100 ms of the CPU timestamp preceding a window and client check. The reader supplied no sample for over two periods in 33 of those 34. Compare the time between distinct poses with the largest gap between **any two samples**. Record both ends of each query on the reader's clock, keep the safeguards and vary the check schedule across trials.
 
@@ -33,6 +35,23 @@ The longest Mac interval in the [scale comparison](rex-profile.md#what-happened-
 **All twelve phone pauses over a second had repeated readings spanning more than a second.** Those spans ranged from 1.133 to 3.570 seconds. The time from the last repeat to the next readable pose was at most 16.667 ms in every case. No sample inside those twelve intervals was unreadable. This locates the repeats in the recording. A recorder can duplicate frames, so the measurement alone can't tell us what the viewer displayed.
 
 To reproduce the table from an [export](#export-the-matched-poses), work within each run, skipping rows without readings. Subtract the earlier row's `first_us` from its own `last_us` and from the next readable row's `first_us`. Divide both results by 1,000. Check `unknown_before` in the **next** row for any unreadable samples. Exclude repeats after the final matched pose because there is no following change.
+
+## Could sampling alone explain a stutter?
+
+**A perfectly steady source can look uneven in the sample times.** Suppose new images appear at 33.333, 66.667 and 100.000 ms. A reader sees them for the first time at 33.434, 83.333 and 100.100 ms. Its last check before the second change was at 66.633 ms, just 0.034 ms too early. The apparent intervals are 49.899 and 16.767 ms even though the reader never went 16.8 ms without a sample. This is a [regression test](../tests/test_pose_profile.py).
+
+Use `--summary` to check each apparent delay and catch-up against the actual sender times. At 30 Hz the first interval must be at least 41.667 ms and the next at most 25 ms. At other rates the [same test](../tests/flight_profile.py) uses 1¼ and ¾ of a period. The reader needs **four consecutive, readable poses**. The first gives the last reading before the three changes. A missed pose, skipped slot or unreadable sample between changes breaks the comparison.
+
+For each change, take the last old reading and the first new reading. The change could have happened anywhere between them. Subtract the new image's sender time from both ends. If all three ranges overlap, one constant delay could explain that pair. The clocks can have different origins because that shifts all three ranges equally. Count touching ranges as inconclusive and include them among the fits. Check each pair separately.
+
+| Matched observations | Eligible pairs | Apparent delays followed by catch-up | Fit one delay | Largest separation |
+| --- | ---: | ---: | ---: | ---: |
+| [Mac window](rex-poses.csv), 60 Hz sender | 1,452 | 75 | 70 | 1.237 ms at pose 784 |
+| [Earlier iPhone recording](iphone-poses.csv), 30 Hz sender | 328 | 25 | 0 | 2,851.658 ms at pose 813 |
+
+For the Mac, combine consecutive rows of each pose into first and last `window_us` readings. There were no unreadable samples inside that flight. The phone data already use the [export format](#export-the-matched-poses). The earlier Mac table [below](#what-reached-the-mac-window) counts long intervals above 1½ periods, a different threshold.
+
+**Limits.** A fit leaves sampling as a possible explanation. A separation shows how much the relative timing had to vary, assuming faithful sample timestamps, ordered images and clocks running at the same rate. Delivery, drawing and the recorder itself can each contribute. These older measurements tell us how to interpret a recording. Neither measures the [unrecorded iPad pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad).
 
 ## What reached the iPhone recording
 
@@ -164,6 +183,22 @@ and python3 tests/pose_profile.py "$lab/flight.csv" "$lab/samples.csv"
 
 The reader processes complete ScreenCaptureKit frames from that window at 384 × 240 and requests up to 120 samples/s. It keeps only sample timestamps and numbers. It checks the window at both ends, listens for app deactivation and stops after losing the mark. Treat a nonzero exit as an interrupted observation, even if the CSV contains useful rows. Brief switches between Rex windows or an occlusion between checks can escape detection.
 
+## Record one iPad flight
+
+In a portrait Rex pane on the iPad, start screen recording just before this command. Keep the upper corners visible and avoid capturing other work or notifications. Use an unmetered link. Stop the recording after the marked picture disappears. Preserve the original MOV or MP4 and note whether motion looked smooth in person.
+
+```fish
+python3 tests/placement.py --mark-ipad
+```
+
+The [helper](../tests/placement.py) runs the [release build](rust-field.md#run-it) once for 30 seconds at the [preferred iPad settings](rust-field.md#viewing-from-an-ipad) with seed 3, immediate placement and no adaptation. It prints the name of a new private `rust/target/ipad-*.csv` on the sender after exit. It leaves screen recording to the viewer and keeps the trace local. Match that file to its own recording. Pose numbers restart on every flight.
+
+- **Upper right.** The amber `P00812` means camera slot 812, counting from zero. The white `00:27.035` means the sender had spent 27.035 seconds since starting its first paint. The [renderer](../rust/terminal/src/bin/hubble-hd/paint.rs) samples a monotonic clock after painting the scene and before encoding it. A repaint can keep the same pose number. On a tiny raster the [readout](../rust/terminal/src/bin/hubble-hd/overlay.rs) disappears if it would cover the marker.
+- **Upper left.** The two bars and binary rows encode the same pose number for the [movie importer](#match-a-phone-recording). The trace gives the later placement flush time. Use those two sources for analysis. The overlay is part of the image and freezes with it.
+- **Recording timeline.** Its timestamps let us measure repeated images and changes in relative delay. We don't need the tablet and Mac to agree on the time of day. We still lack absolute one-way latency and the physical refresh time of the screen. A recorder can introduce repeats or change the workload.
+
+For a local check, a simulated 1600 × 2160 terminal received 39 marked 390 × 527 PNG8 images. All 39 checksums and camera numbers matched the trace. In a second short run the helper saved its trace on key dismissal. We scaled those 39 images into a synthetic portrait H.264 clip with two samples per pose. The importer recovered all 78 readings in order. This checks the tools independently of Rex and the network.
+
 ## Match a phone recording
 
 This is how we matched [the iPhone flight](#what-reached-the-iphone-recording). Allow time for playback to finish, even after the sender's timer expires. Stop recording when the last marked image disappears.
@@ -209,6 +244,7 @@ Use files from the **same run**. Numbers restart with every flight. Supply the a
 - `sent` counts newly placed composites. `observed` counts distinct readable poses. `before` and `after` in the summary count sent poses outside the observed range. Exclude those edges from any missing-pose calculation.
 - `sender_span_ms` and `sample_span_ms` cover the same endpoint poses. `span_delta_ms` subtracts the sender span from the observed span. Use `--summary` to see these spans in place of the individual rows. A positive difference means the observer fell behind over that stretch.
 - `max_span_delta_ms` in `--summary` finds a slowdown even if playback later catches up. For each readable row of the [export](#export-the-matched-poses), compute `first_us - sender_us` and subtract the lowest difference seen so far. The largest increase, divided by 1,000, is the extra time the observer took across `delta_poses`. The report gives zero and `-` if there was no increase. Run this calculation separately for each flight.
+- `bracketed_pairs` counts [eligible pairs](#could-sampling-alone-explain-a-stutter). Of these, `sample_recoveries` counts long then short steps in the first readings. `constant_delay_fits` counts how many of those allow one offset. `max_separation_us` is the largest positive difference between the latest lower bound and earliest upper bound. `separation_pose` names the middle pose of that pair, or `-` if none had a positive separation.
 - Each row names its two camera numbers. `sender_ms` spans their completed placements. `sample_ms` spans their first readable window observations. `next_ms` measures the following window step. A multi-pose interval can span several ordinary sender writes.
 - `sample_gap_ms` uses the same endpoints as `sample_ms`. It can be large even when both endpoints have the same number of readings as usual. `sample_gap_max_ms` in `--summary` gives the largest such gap in the matched span. Both exclude samples before the first match and after the first reading of the final pose.
 - [`repeat_ms`](#how-long-did-one-pose-repeat) spans the first and last observations of the earlier number. Check `unreadable` for holes between observations. In `--summary`, `repeat_max_ms` gives the longest such span and `repeat_gt_1s` counts spans strictly over a second. Compare with `sample_max_ms` and `sample_gt_1s` to see how much evidence of repetition the reader collected. The two maxima can come from different steps.

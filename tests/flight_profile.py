@@ -143,6 +143,12 @@ def fresh_rows(rows, start=0, end=math.inf):
     ]
 
 
+def delay_then_catch_up(first_us, second_us, fps):
+    """At least a quarter period late, then at least a quarter period early."""
+    # Compare integer microseconds without rounding the target period.
+    return first_us * fps * 4 >= 5_000_000 and second_us * fps * 4 <= 3_000_000
+
+
 def interval_stats(intervals, fps):
     """Fresh image intervals in milliseconds. Use the same thresholds for any grouping."""
     errors = sorted(abs(g - 1000 / fps) for g in intervals)

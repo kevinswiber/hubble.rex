@@ -4,7 +4,7 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Decision, 22 December 2026.** The picture choices are settled. Brief jitter on the iPad remains open. Use the full Rust field with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex). Keep the renderer opt-in and [check delivery timing](#next-milestone). The installed plugin and the no-argument Dense study are unchanged.
+**Decision, 22 December 2026.** Keep the full Rust field opt-in with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex) and immediate placement. The picture choices are settled. iPad jitter varied between locations even with similar sender timing. [Viewer timing](#next-milestone) remains open. The installed plugin and the no-argument Dense study are unchanged.
 
 For a repeatable desktop run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
 
@@ -328,12 +328,20 @@ On the complete field the viewer liked the picture at 0.375 but saw frequent sho
 
 At 0.2925 the longest sender gap was 44.663 ms, followed by 21.892 ms. Both fell below the 50 ms late threshold. The existing controller saw no worker or write overruns. Avoid further density or scale changes on that evidence.
 
+## 60. Hold iPad resolution fixed and vary placement · keep immediate placement
+
+In [two pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad) the 16 ms offset cut p95 sender interval error by about 69% and added 13.6–13.8 ms to the mean time from scheduled tick to placement. Every shared pose had matching PNG8 checksums within its pair. Both settings looked jittery in one location and smooth in another. A change of location also meant a change of time. These results leave the source of the jitter open.
+
+## 61. Match a recording to the sender · offline checks passed
+
+[Mark one flight](pose-tracking.md#record-one-ipad-flight) with a readable clock and a camera number in the same image. Compare the video timestamps to the trace without synchronizing clocks. [Bracket changes between readings](pose-tracking.md#could-sampling-alone-explain-a-stutter) before interpreting a short stutter. In a synthetic movie all 78 readings matched the expected sequence. The iPad pairs above had no recording.
+
 ## Next milestone
 
 **Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.
 
 1. **Ready for opt-in use on the Mac.** The [menu and rollback checks](rust-field.md#check-the-launcher-separately) passed locally. The three commands handled resize and dismissal in a private terminal. The earlier isolated Rex check covered the launcher. The [update guide](rust-field.md#update-or-switch-back) covers returning to LuaJIT or the character saver.
-2. **Test the timing hypothesis at a fixed size.** [Compare 0 and 16 ms placement](rust-field.md#compare-placement-times-in-one-pane) at the preferred iPad settings. Count brief delay and catch-up pairs, check matched images and compare with the viewer's report. Keep placement immediate unless the viewer sees a repeatable improvement. If the sender becomes steadier and the viewer still sees jitter, investigate delivery and display timing before changing the renderer.
+2. **Pause sender tuning for the brief iPad jitter.** If it recurs, keep the picture fixed and look for a change on the [affected viewer](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same time. Separate connection changes, queue growth and repeated frames. An automatic response needs a signal that tracks the symptom across both smooth and jittery flights.
 3. **Before a wider release**, check installation from a clean checkout and the upgrade path with the plugin. Verify launch, resize, dismissal and return to the original pane on each target host. Windows path tests alone cover only the launcher. Keep existing installations working without a Rust binary.
 
 Leave automatic selection, battery policy and custom blocks for later. Each pane shares a stream and Hubble lacks [per-viewer playback feedback](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). A device attaching alone is too little evidence to reduce quality for everyone.

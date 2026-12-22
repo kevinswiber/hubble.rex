@@ -3,7 +3,9 @@
 from contextlib import redirect_stdout
 import csv
 from io import StringIO
+from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -76,6 +78,38 @@ class TerminalImages(unittest.TestCase):
 
 
 class Placement(unittest.TestCase):
+    def test_marked_ipad_saves_one_private_trace_per_flight(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / "release" / "hubble-hd"
+            first = process(trace(0))
+            short = trace(0)
+            short[-1]["limit_reached"] = 0
+            second = process(short)
+            with patch.object(placement, "BINARY", binary), redirect_stdout(StringIO()) as out, \
+                    patch.object(subprocess, "run", side_effect=[first, second]) as run:
+                placement.mark_ipad()
+                placement.mark_ipad()
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertEqual(call.args[0], [str(binary), *placement.SETTINGS, "crowd=0.5",
+                                                "palette=standard", "--overlay", "--mark-poses",
+                                                "adaptive=0", "mbps=0", "seconds=30", "format=png8",
+                                                "scale=0.2925", "place_ms=0", "--trace"])
+            files = list(Path(folder).glob("ipad-*.csv"))
+            self.assertCountEqual([p.read_bytes() for p in files], [first.stderr.encode(), second.stderr.encode()])
+            for path in files:
+                self.assertIn(path.name, out.getvalue())
+                self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertEqual(out.getvalue().count("Stopped before the timer"), 1)
+
+    def test_failed_marked_flight_does_not_save_an_error_as_a_trace(self):
+        failed = subprocess.CompletedProcess([], 2, stderr="unknown option")
+        with patch.object(subprocess, "run", return_value=failed), redirect_stdout(StringIO()), \
+                patch.object(tempfile, "NamedTemporaryFile") as save:
+            with self.assertRaisesRegex(ValueError, "unknown option"):
+                placement.mark_ipad()
+            save.assert_not_called()
+
     def test_brief_recoveries_can_hide_below_the_late_threshold(self):
         def frames(first, second):
             return [dict(ticks=i+1, resizes=0, expired_ticks=0, pose_us=pose, elapsed_us=elapsed)

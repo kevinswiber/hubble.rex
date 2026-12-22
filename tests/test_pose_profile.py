@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 import pose_movie
-from pose_profile import align, compare, max_span_delta, read_samples, spans
+from pose_profile import align, compare, max_span_delta, read_samples, sampled_recoveries, spans
 
 
 def trace(*slots):
@@ -51,6 +51,8 @@ class PoseProfile(unittest.TestCase):
             self.assertIn("span_delta_ms=-2.000 ", summary)
             self.assertIn("sample_gap_max_ms=58.000 ", summary)
             self.assertIn("max_span_delta_ms=0.000 delta_poses=-", summary)
+            self.assertIn("bracketed_pairs=0 sample_recoveries=0 constant_delay_fits=0 "
+                          "max_separation_us=0 separation_pose=-", summary)
             report = subprocess.check_output(cmd[:-1], text=True).splitlines()
             step = dict(zip(report[1].split(), report[2].split()))
             self.assertEqual(step["sample_gap_ms"], "58.000")
@@ -92,6 +94,44 @@ class PoseProfile(unittest.TestCase):
         self.assertEqual([s["repeat_ms"] for s in steps], [0, 1000, 1000.001, 1850])
         self.assertEqual(steps[2]["kind"], "unknown")
         self.assertIn("sample_gt_1s=4 repeat_max_ms=1850.000 repeat_gt_1s=2 ", spans(steps))
+
+    def test_sampling_a_steady_sender_can_mimic_a_delay_and_catch_up(self):
+        rows = trace(0, 1, 2, 3)
+        for row, t in zip(rows, (0, 33333, 66667, 100000)):
+            row.update(pose_us=t, elapsed_us=500000 + t)
+        # All samples are within 16.8 ms of one another. One falls just
+        # before the second change, the next just after the third.
+        _, steps, table = align(rows, [(0, 0), (16600, 0), (33434, 1), (50000, 1),
+                                      (66633, 1), (83333, 2), (100100, 3)], 30)
+        self.assertEqual([step["sample_ms"] for step in steps[1:]], [49.899, 16.767])
+        self.assertEqual(sampled_recoveries(table, 30), dict(
+            bracketed_pairs=1, sample_recoveries=1, constant_delay_fits=1,
+            max_separation_us=0, separation_pose=None))
+
+    def test_all_three_transition_brackets_must_share_one_offset(self):
+        rows = trace(0, 1, 2, 3)
+        for row, t in zip(rows, (0, 33333, 66667, 100000)):
+            row.update(pose_us=t, elapsed_us=500000 + t)
+        _, _, table = align(rows, [(0, 0), (30000, 0), (34000, 1), (66000, 1),
+                                  (81000, 2), (105000, 2), (106000, 3)], 30)
+        # The middle range overlaps both neighbors, but the first ends
+        # at 667 us and the last starts at 5000 us.
+        self.assertEqual(sampled_recoveries(table, 30), dict(
+            bracketed_pairs=1, sample_recoveries=1, constant_delay_fits=0,
+            max_separation_us=4333, separation_pose=2))
+        table[2]["last_us"] = 100667
+        self.assertEqual(sampled_recoveries(table, 30)["constant_delay_fits"], 1)
+
+    def test_brackets_skip_holes_and_scale_thresholds_with_frame_rate(self):
+        samples = [(0, 0), (10000, 1), (30834, 2), (43334, 3)]
+        _, _, table = align(trace(0, 1, 2, 3), samples)
+        self.assertEqual(sampled_recoveries(table, 60)["sample_recoveries"], 1)
+        self.assertEqual(sampled_recoveries(table, 30)["sample_recoveries"], 0)
+        for i, change in [(0, dict(reads=0, last_us=None)), (2, dict(reads=0, first_us=None)),
+                          (1, dict(unknown_before=1)), (3, dict(unknown_before=1)), (3, dict(pose=4))]:
+            altered = list(table)
+            altered[i] = dict(table[i], **change)
+            self.assertEqual(sampled_recoveries(altered, 60)["bracketed_pairs"], 0)
 
     def test_max_span_delta_finds_a_pause_even_after_catching_up(self):
         # The observer gains 10 ms, loses 30, then gains 30 by the end.

@@ -6,6 +6,7 @@ mod config;
 mod cost;
 mod field;
 mod galaxy;
+mod overlay;
 mod paint;
 mod palette;
 mod pass;

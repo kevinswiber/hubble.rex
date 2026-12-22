@@ -7,7 +7,7 @@ import math
 import sys
 from pathlib import Path
 
-from flight_profile import read_trace, scheduled_ticks
+from flight_profile import delay_then_catch_up, read_trace, scheduled_ticks
 
 
 def read_samples(source):
@@ -142,6 +142,35 @@ def max_span_delta(table):
     return best
 
 
+def sampled_recoveries(table, fps):
+    """Could one delay from sender to observer explain a long then short step?"""
+    pairs = recoveries = fits = largest_us = 0
+    middle = None
+    for i in range(3, len(table)):
+        # We need the preceding pose to bracket the start of A as well.
+        prev, a, b, c = table[i-3:i+1]
+        edges = ((prev, a), (a, b), (b, c))
+        if not prev["reads"] or any(
+                not y["reads"] or y["unknown_before"] or y["pose"] != x["pose"] + 1
+                for x, y in edges):
+            continue
+        pairs += 1
+        if not delay_then_catch_up(b["first_us"] - a["first_us"], c["first_us"] - b["first_us"], fps):
+            continue
+        recoveries += 1
+        # Each change lies between the last old and first new reading.
+        # Subtract its send time, then intersect all three ranges. A
+        # different clock origin translates them together. Count ties as fits.
+        lower = max(x["last_us"] - y["sender_us"] for x, y in edges)
+        upper = min(y["first_us"] - y["sender_us"] for _, y in edges)
+        if lower <= upper:
+            fits += 1
+        elif lower - upper > largest_us:
+            largest_us, middle = lower - upper, b["pose"]
+    return dict(bracketed_pairs=pairs, sample_recoveries=recoveries, constant_delay_fits=fits,
+                max_separation_us=largest_us, separation_pose=middle)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
@@ -167,7 +196,9 @@ def main():
     if args.summary:
         growth, start, end = max_span_delta(table)
         poses = f"{start}..{end}" if start is not None else "-"
-        print(f"{spans(steps)} max_span_delta_ms={growth / 1000:.3f} delta_poses={poses}")
+        checks = sampled_recoveries(table, args.fps)
+        extra = " ".join(f"{k}={v if v is not None else '-'}" for k, v in checks.items())
+        print(f"{spans(steps)} max_span_delta_ms={growth / 1000:.3f} delta_poses={poses} {extra}")
         return
     print("before after  sender_ms  max_send_ms  max_tick  sample_ms  repeat_ms  sample_gap_ms  next_ms  repeats  unreadable  skipped  unseen  result")
     for i, step in enumerate(steps):

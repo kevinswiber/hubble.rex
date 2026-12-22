@@ -3,7 +3,7 @@ use crate::palette::PaletteKind;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const HELP: &str =
-    "hubble-hd [key=value ...] [--stats | --trace [--mark-poses] [--stored-blocks]]
+    "hubble-hd [key=value ...] [--overlay] [--stats | --trace [--mark-poses] [--stored-blocks]]
 
 Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   mode=dense|retained|filtered|hybrid
@@ -51,7 +51,8 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   --stats                       Print transfer, sender cadence and timing totals on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)
   --stored-blocks               Test uncompressed zlib blocks (--trace, format=shm-zlib)
-  --mark-poses                  Draw a camera slot in the corner (--trace, filtered, mbps=0)";
+  --overlay                     Show pose and elapsed sender time (filtered, mbps=0)
+  --mark-poses                  Draw a machine-readable pose (--trace, filtered, mbps=0)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -216,6 +217,7 @@ pub struct Config {
     pub trust: bool,
     pub stats: bool,
     pub trace: bool,
+    pub overlay: bool,
     pub mark_poses: bool,
     pub stored_blocks: bool,
 }
@@ -251,6 +253,7 @@ impl Config {
             trust: false,
             stats: false,
             trace: false,
+            overlay: false,
             mark_poses: false,
             stored_blocks: false,
         };
@@ -261,6 +264,10 @@ impl Config {
             }
             if arg == "--trace" {
                 c.trace = true;
+                continue;
+            }
+            if arg == "--overlay" {
+                c.overlay = true;
                 continue;
             }
             if arg == "--mark-poses" {
@@ -383,6 +390,9 @@ impl Config {
         }
         if c.stored_blocks && (!c.trace || c.format != Format::ShmZlib) {
             return Err("--stored-blocks requires --trace and format=shm-zlib".into());
+        }
+        if c.overlay && (c.mode != Mode::Filtered || c.mbps != 0.) {
+            return Err("--overlay requires mode=filtered and mbps=0".into());
         }
         if c.mark_poses && (!c.trace || c.mode != Mode::Filtered || c.mbps != 0.) {
             return Err("--mark-poses requires --trace, mode=filtered and mbps=0".into());
@@ -598,6 +608,20 @@ mod tests {
             assert!(parse(&["scene=field", "palette=gradient", arg]).is_err());
         }
         assert!(parse(&["scene=field", "format=png8", "palette=invalid"]).is_err());
+    }
+
+    #[test]
+    fn overlay_uses_the_camera_grid_with_or_without_tracing() {
+        let parse = |args: &[&str]| Config::parse(args.iter().copied());
+        assert!(!parse(&["scene=field"]).unwrap().overlay);
+        assert!(parse(&["--overlay"]).is_err());
+        assert!(parse(&["scene=field", "--overlay", "mbps=15"]).is_err());
+        let c = parse(&["--overlay", "scene=field", "--stats"]).unwrap();
+        assert!(c.overlay && c.stats && !c.trace && !c.mark_poses);
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
+            let c = parse(&["scene=field", "--overlay", "--trace", "--mark-poses"]).unwrap();
+            assert!(c.overlay && c.mark_poses);
+        }
     }
 
     #[test]

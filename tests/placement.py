@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Compare PNG8 placement times, image scales or identical settings in one pane.
+"""Compare PNG8 placement times or mark one iPad flight for a separate recording.
 
 Two 30-second flights use the same camera and frame rate. A key or click ends the
 comparison. Hubble records sender times in memory. No Rex logs or recording
-are needed. Watch the motion separately from the numbers.
+are needed for a comparison. With --mark-ipad, record on the device yourself.
 """
 
 import argparse
@@ -13,8 +13,9 @@ from itertools import groupby
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
-from flight_profile import field_raster, fresh_rows, gap_timing, read_trace, summarize
+from flight_profile import delay_then_catch_up, field_raster, fresh_rows, gap_timing, read_trace, summarize
 
 
 BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
@@ -23,12 +24,14 @@ IPAD_SCALE = 0.2925
 SETTINGS = ("scene=field", "seed=3", "mode=filtered", "fps=30", "speed=1", "detail=2")
 
 
-def run_flight(scale, delay, medium, *, adaptive="0", mbps=0, crowd=None, palette=None):
+def run_flight(scale, delay, medium, *, adaptive="0", mbps=0, crowd=None, palette=None, marked=False):
     # Leave the terminal attached to the child. Only the small CSV written
     # to standard error on exit goes through a pipe.
     settings = [] if crowd is None else [f"crowd={crowd:g}"]
     if palette is not None:
         settings.append(f"palette={palette}")
+    if marked:
+        settings.extend(["--overlay", "--mark-poses"])
     return subprocess.run([str(BINARY), *SETTINGS, *settings, f"adaptive={adaptive}", f"mbps={mbps}", "seconds=30",
                            f"format={medium}", f"scale={scale}", f"place_ms={delay}", "--trace"],
                           stderr=subprocess.PIPE, text=True)
@@ -78,9 +81,7 @@ def recovery_pairs(fresh):
         gap = b["elapsed_us"] - a["elapsed_us"]
         if previous is not None:
             eligible += 1
-            # At least a quarter period either side of 33 1/3 ms. Use the
-            # trace's integer microseconds, including exactly 25 and 50 ms.
-            if previous >= 41667 and gap <= 25000:
+            if delay_then_catch_up(previous, gap, 30):
                 pairs += 1
                 below_late += previous <= 50000
         previous = gap
@@ -237,6 +238,22 @@ def compare(reverse=False, scales=False, control=False, ipad=False):
         print(f"Stable pane {width}x{height}. Short <½ period, late >50 ms.")
 
 
+def mark_ipad():
+    """Save only the sender trace. Screen recording is up to the viewer."""
+    print("One 30-second iPad flight. P = pose. White clock = sender elapsed time.", flush=True)
+    result = run_flight(IPAD_SCALE, 0, "png8", crowd=0.5, palette="standard", marked=True)
+    rows = read_flight(result)
+    # Keep each run separate and outside version control. Do no disk I/O during playback.
+    with tempfile.NamedTemporaryFile(mode="w", dir=BINARY.parent.parent, prefix="ipad-",
+                                     suffix=".csv", delete=False) as trace:
+        trace.write(result.stderr)
+    print(f"Saved sender trace in rust/target/{Path(trace.name).name}")
+    if not rows[-1]["limit_reached"]:
+        print("Stopped before the timer.")
+    if len(fresh_rows(rows)) >= 2:
+        print(report(rows, IPAD_SCALE, 0))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -246,14 +263,21 @@ def main():
                       help="repeat 0.21875 with immediate placement and compare image checksums")
     mode.add_argument("--ipad", action="store_true",
                       help="compare immediate and 16 ms placement at 0.2925, standard PNG8 and crowd=0.5")
+    mode.add_argument("--mark-ipad", action="store_true",
+                      help="show one marked iPad flight and save its trace under rust/target (no screen capture)")
     parser.add_argument("--reverse", action="store_true", help="swap the order of the two flights")
     args = parser.parse_args()
     if args.control and args.reverse:
         parser.error("--control repeats the same settings in both flights")
+    if args.mark_ipad and args.reverse:
+        parser.error("--mark-ipad runs one flight")
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run this in the terminal pane you want to watch")
     try:
-        compare(args.reverse, args.scales, args.control, args.ipad)
+        if args.mark_ipad:
+            mark_ipad()
+        else:
+            compare(args.reverse, args.scales, args.control, args.ipad)
     except (OSError, ValueError, csv.Error, KeyError, TypeError) as error:
         parser.exit(1, f"Cannot compare placement. {error}\n")
 

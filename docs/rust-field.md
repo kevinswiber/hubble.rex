@@ -94,13 +94,15 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 ### Viewing from an iPad
 
-**For detail, start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this picture after checking all three palettes. Motion looked smooth through the first [busy approach around 25 seconds](tablet-resolution.md#what-did-the-viewer-see). On a later run the viewer saw [frequent brief jitter at both 0.375 and 0.2925](tablet-resolution.md#did-a-larger-picture-cause-the-jitter), even with 30 fresh images per second at the sender.
+**For detail, start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this picture after checking all three palettes. They saw [brief jitter at both 0.375 and 0.2925](tablet-resolution.md#did-a-larger-picture-cause-the-jitter) and [smooth playback at 0.2925 in a different location](tablet-resolution.md#did-steadier-placement-help-on-the-ipad). Delaying placement made no visible difference in either comparison.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
 ```
 
 For idle playback use `settings = { fps = 30, scale = 0.2925, format = "png8", palette = "standard", crowd = 0.5 }` in [the launcher](#in-rex). To keep desktop playback unchanged, [add a menu choice](#keep-both-choices-in-rex) instead. Leave the upload cap and adaptation off and placement immediate. Add `seed=3 --stats` to the direct command to revisit the same course.
+
+**To investigate a pause**, add `--overlay` to show a readable camera number and elapsed sender time. For a recording, [mark one iPad flight](pose-tracking.md#record-one-ipad-flight) to include a machine-readable number and save the sender trace. Omit both marks for normal viewing and image comparisons.
 
 **For a lighter stream**, lower just the scale. These costs come from a [replay of the same 898 camera positions](tablet-resolution.md#how-much-would-the-extra-detail-cost) on a 1600 × 2160 pane. A smaller image can still jitter.
 
@@ -171,7 +173,7 @@ Watch for holds and catch-ups through the bright approach at 23–27 seconds. Th
 | `python3 tests/placement.py --scales` | 0.21875, immediate | 0.25, immediate |
 | `python3 tests/placement.py --ipad` | 0.2925, immediate | 0.2925, 16 ms offset |
 
-The iPad pair holds `crowd=0.5` and `palette=standard` fixed. Use an unmetered link. Watch for brief stutters throughout each flight. The [two recent runs](tablet-resolution.md#did-a-larger-picture-cause-the-jitter) both had irregular spacing early on. The helper prints the order and timing after both flights.
+The iPad pair holds `crowd=0.5` and `palette=standard` fixed. Use an unmetered link. Watch for brief stutters throughout each flight. The helper prints the order and timing after both flights. In [two pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad) the delay cut sender timing error by about 69% at the 95th percentile. The viewer saw no benefit.
 
 Add `--reverse` to any comparison that changes a setting. For the same scale, a current build compares [PNG8 checksums](rex-profile.md#collect-another-trace) at matching camera positions and pane sizes. In the [iPhone control](rendering-decisions.md#did-the-phone-control-change-color) the second flight appeared softer and possibly warmer despite matching checksums. For color and sharpness, compare the same still at both scales side by side.
 

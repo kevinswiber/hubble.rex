@@ -43,9 +43,26 @@ The smaller image cut terminal bytes **32.6%**. At both sizes the worst interval
 
 The [offline replay](tablet-larger.csv) reproduced the aggregate upload bytes in each live report. All 898 lengths and pixel checksums at 0.2925 matched the earlier **offline** reference. The two live reports contain no per-image checksums, link traffic or client presentation times. The heaviest 30-image windows began around 25 seconds, well after the longest sender gaps. The viewer didn't give timestamps for individual jitters. The intermediate 0.333 size has only replay data.
 
-**Test timing at a fixed size.** [Compare placement offsets](rust-field.md#compare-placement-times-in-one-pane) at 0.2925. The longest write there took 14.6 ms. An offset of 16 ms from the scheduled tick can absorb variation when a transfer finishes early. It adds latency and does nothing to shorten the data stream. If spacing improves at the sender but playback stays uneven, keep placement immediate and look for viewer timing before changing the renderer.
+## Did steadier placement help on the iPad?
 
-In a [private terminal](../tests/terminal.py) we shortened both commands from `tests/placement.py --ipad` to 1.4 seconds. Each produced 40 images. The decoded PNG8 checksums matched the trace, and the trace checksums and byte counts matched the offline reference at all 40 poses. This checks the comparison setup. Only the viewer can tell us whether the delay improved playback on the iPad.
+**Keep immediate placement.** The viewer saw similar jitter in both flights of the first pair. They moved to another location and repeated the same comparison. Both flights looked smooth all the way through. The 16 ms setting made Hubble's placements more regular in both places without a visible advantage in either.
+
+On 22 December we ran [`tests/placement.py --ipad`](rust-field.md#compare-placement-times-in-one-pane) twice, immediate first each time. Each flight used 30 seconds of seed 3 at 30 Hz, Filtered, detail 2, normal speed, scale 0.2925, standard PNG8 and `crowd=0.5`. Adaptation and the upload cap were off. The 1600 × 2160 pane stayed at 390 × 527 image samples. The [four reports](rex-ipad-placement.csv) give rounded sender measurements and the viewer's assessment.
+
+| Pair | Placement | Viewer | p95 interval error | Delay then catch-up | Mean tick to flush | Fresh images | Upload |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Immediate | Jitter | 6.082 ms | 5 / 897 | 3.830 ms | 899 | 93.37 MB |
+| 1 | 16 ms | Jitter | 1.867 ms | 0 / 896 | 17.667 ms | 898 | 93.26 MB |
+| 2 | Immediate | Smooth | 5.922 ms | 2 / 897 | 3.846 ms | 899 | 93.37 MB |
+| 2 | 16 ms | Smooth | 1.862 ms | 1 / 897 | 17.419 ms | 899 | 93.37 MB |
+
+**What changed at the sender?** With the offset, Hubble waits until at least 16 ms after the scheduled tick to place a completed upload. This cut the 95th percentile of absolute interval error by about 69% in each pair and added 13.837 and 13.573 ms on average from scheduled tick to placement flush. We didn't measure end-to-end latency. PNG8 checksums matched at 898/898 and 899/899 shared camera positions **within** each pair. In the first pair the immediate flight included one extra pose at 29.933 s. No flight resized, jumped a pose, expired a tick or had a gap over 50 ms.
+
+**What can predict a stutter?** The [sender counter](../tests/placement.py) looks for an interval of at least 41.667 ms immediately followed by one of at most 25 ms, over consecutive ticks and camera steps at one size. It counted zero in a jittery flight and two in a smooth one. Even the delayed flights' p95 errors were only 0.005 ms apart. Neither measure gives the saver a reliable trigger to thin the sky or lower resolution.
+
+**What remains open?** Location and time changed together. Variation in network delivery is plausible. We have no path, traffic, client queue or presentation measurements from these pairs. We can't distinguish Wi-Fi conditions from other changes in Rex, the device or the connection. If the symptom recurs, correlate it with [viewer and connection information](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same settings. A [recording](pose-tracking.md#how-long-did-one-pose-repeat) can show repeated images, but a gap between samples alone doesn't establish a pause.
+
+**Setup check.** In a [private terminal](../tests/terminal.py) we shortened both commands to 1.4 seconds. Each produced 40 images. The decoded PNG8 checksums matched the trace, and the trace checksums and byte counts matched the offline reference at all 40 poses.
 
 ## How much would the extra detail cost?
 
