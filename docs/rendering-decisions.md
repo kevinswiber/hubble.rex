@@ -689,9 +689,13 @@ Use sender timing to detect work that runs late or writes that block. Inferring 
 
 ## Can we skip most of the codec work?
 
-**Measure bytes over a whole flight.** A [stored zlib stream](stored-blocks.md) preserved every pixel on nine reference images and reduced time in a standalone decoder by 98%. The bright scenes made the existing compression look less effective than it usually is. At 60 Hz, the nine samples suggest a 2.13× increase in bytes. The complete runs suggest 2.67×. An isolated Rex server accepted the larger payloads. Keep level 1 pending a viewer comparison.
+**Measure bytes over a whole flight.** A [stored zlib stream](stored-blocks.md) preserved every pixel on nine reference images and reduced time in a standalone decoder by 98%. The bright scenes made the existing compression look less effective than it usually is. At 60 Hz, the nine samples suggest a 2.13× increase in bytes. The complete runs suggest 2.67×. An isolated Rex server accepted the larger payloads. The [viewer test](rex-stored.md) tracked the bytes directly.
 
 **Time the rest of the program again after changing the encoder.** Replacing compression with stored blocks [saved 3.43 ms of encoding CPU per image](stored-blocks.md#how-much-did-hubble-save), yet Hubble's own CPU fell only 2.75 percentage points. The same drawing code ran more slowly after the first half second. The two longest gaps in the stored runs ended with slow writes, each followed by a short gap. Keep this test separate from a viewer trial. `--stored-blocks` requires both `--trace` and `format=shm-zlib`.
+
+**A faster codec can cost more across all three processes.** With [one Mac viewer](rex-stored.md), stored blocks saved Hubble 5.42 percentage points of one CPU core while the server and app added 13.25. Even choosing the cheaper alternative every second in hindsight would save just 1.08% over level 1 in exchange for 114 MB more per 45 seconds. Keep level 1 for compressed shared RGB and leave automatic transfer alone.
+
+**Check the observer's own schedule.** In those same runs, 35 of 44 reading gaps over two periods began within six camera steps of a [periodic foreground and client check](rex-stored.md#did-the-measurement-affect-the-gaps). Excluding the nine CPU seconds containing checks didn't reverse the CPU result. Preserve the raw intervals, distinguish gaps between samples from repeated readings and offset the checks across future trials.
 
 ## What to record next
 

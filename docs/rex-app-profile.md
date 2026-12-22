@@ -65,7 +65,7 @@ The outer routine is the boundary for `zlib`. Of the 4,012 compressed Rust sampl
 
 ## Can we avoid the busiest routine?
 
-A [standalone test with stored blocks](stored-blocks.md) cut decoding from 1.513 ms to 0.033 ms per frame with identical output. This would more than double the bytes handed to Rex. The server acknowledged both test images. A viewer trial is still needed to measure the overall cost.
+A [standalone test with stored blocks](stored-blocks.md) cut decoding from 1.513 ms to 0.033 ms per frame with identical output. In [four further flights](rex-stored.md) with one viewer, the Mac app used 49.48% of a core with stored blocks and 39.83% at level 1. Total CPU rose 7.3%. Those process counters don't show which routines handled the larger transfers.
 
 ## How to repeat the profile
 

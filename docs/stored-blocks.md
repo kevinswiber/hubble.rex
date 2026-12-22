@@ -1,6 +1,6 @@
 # Can we skip compression without changing a pixel?
 
-**Yes in the codec. The saving was much smaller in the running saver.** On nine images the reference decoder took 0.033 ms per frame with stored blocks, down from 1.513 ms. Every pixel matched. At the same 60 Hz, the [full flights](rex-complete.csv) imply **2.67 times as much data** going into Rex. We added a [trace-only comparison](#try-the-rust-comparison) and kept level 1 for ordinary `format=shm-zlib` use. The Mac viewer still needs a trial.
+**Yes in the codec. The saving was much smaller in the running saver.** On nine images the reference decoder took 0.033 ms per frame with stored blocks, down from 1.513 ms. Every pixel matched. At the same 60 Hz, the [full flights](rex-complete.csv) imply **2.67 times as much data** going into Rex. We added a [trace-only comparison](#try-the-rust-comparison) and kept level 1 for ordinary `format=shm-zlib` use. In [four flights with a Mac viewer](rex-stored.md), stored blocks raised combined CPU by 7.3%.
 
 ## Why wrap uncompressed pixels in zlib?
 
@@ -101,6 +101,6 @@ The probe reuses buffers and compressors, warms each pair once, then rotates the
 
 **Keep exact input checks separate from playback.** All nine input CRCs matched both the desktop stills and the [earlier detail 2 renders](field-poses.csv) marked `final2`. An initial check against the live sender found a two-byte size difference at 6 s. The still uses exactly 6 s. A 60 Hz clock stepping by 16,666,667 ns reaches 6 s plus 120 ns at step 360. Matching a rounded time doesn't establish identical pixels. We kept the two [unmarked full-density traces](field-density.md) as a size check only. Both agreed at each nominal slot (`nearby_live_bytes`), within 1–20 bytes of the still.
 
-## Decision for the next Mac comparison
+## Decision after the Mac comparison
 
-Keep one viewer, the same 60 Hz field and the same image dimensions. Vary only the compression level for shared RGB. Check decoded pixels first. Then compare total CPU across all three processes, peak CPU during the approach, fresh images, window gaps and time to dismiss. Keep level 1 if extra delivery work erases the saving or hurts motion. Even a local win needs a separate remote test before considering automatic selection.
+Keep `--stored-blocks` for diagnostics. The [Mac comparison](rex-stored.md) found a saving at the bright approach and a larger penalty during the rest of the flight. The extra work in Rex outweighed the saving in Hubble. Both tests used timers, so we have a [simulated click](#try-the-rust-comparison) for the stored transfer and no live key-to-dismissal time.

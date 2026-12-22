@@ -14,6 +14,8 @@ At 60 Hz the next image is due in about 16.7 ms. Suppose the window holds pose 8
 
 The mark is **diagnostic only**. It changes pixels and compression. Leave it off for visual comparisons, motion checks, bandwidth tests and normal flights. It does not enable feedback or change the frame rate.
 
+**Keep a log of periodic checks.** In the [stored block study](rex-stored.md#did-the-measurement-affect-the-gaps), 35 of 44 long gaps clustered near the harness's five-second checks. Keep the safeguards, vary the check phase across trials and look at the full results before attributing a pause to the viewer.
+
 ## How long did one pose repeat?
 
 **Check what the reader saw between two changes.** The first reading of one pose and the first reading of the next give `sample_ms`. The first and last readings of the earlier pose give `repeat_ms`. A single reading gives zero even if a long time passed before the next sample.

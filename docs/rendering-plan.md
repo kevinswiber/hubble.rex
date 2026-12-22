@@ -212,9 +212,13 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **The cost of encoding fell much more than the cost of running Hubble.** The [same-binary comparison](stored-blocks.md#how-much-did-hubble-save) cut encoding from 3.68 to 0.25 ms of CPU per image. Painting rose from 4.01 to 6.70 ms. Hubble went from 46.82% to 44.07% of one core during 180 matched positions in a simulated terminal. Both stored runs had one sender gap above 25 ms. Keep the new diagnostic out of automatic selection.
 
+## 34. Measure stored blocks with one Mac viewer · complete
+
+**Keep level 1.** In [four 45-second flights](rex-stored.md), stored blocks reduced Hubble CPU, raised Rex CPU and cost **7.3% more overall** in the two orders combined. They saved 12.6% during the bright approach. Picking the cheaper result every second in hindsight would save only 1.08% over level 1. Leave stored blocks as a diagnostic.
+
 ## Next comparison
 
-**Do the codec savings survive delivery?** With one local Mac viewer, run the [same binary](stored-blocks.md#try-the-rust-comparison) at level 1, stored, stored and level 1. Use equal warm-ups and 45-second flights. Keep `scene=field seed=3 format=shm-zlib --trace` and vary only `--stored-blocks`. Compare the three CPU counters together, peak load, fresh positions, changes in the window and dismissal. The bright approach matters. Keep level 1 if the larger payload costs more overall or hurts motion.
+**Separate timing artifacts from playback.** [Most gaps over two periods](rex-stored.md#did-the-measurement-affect-the-gaps) in the last series began near a periodic window and client check. Record the actual check times and offset their schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 
 With one viewer, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 

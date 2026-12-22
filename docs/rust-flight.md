@@ -98,7 +98,7 @@ Both shared formats require macOS or Linux, `mode=filtered`, `trust=0` and `mbps
 - **`format=shm`** stores raw RGB. Rex can compress it for viewers.
 - **`format=shm-zlib`** compresses the same RGB in Hubble. The shared object holds a zlib stream. Kitty's `o=z` describes the compression and `S` gives the stored length in bytes. The reader still gets the full color and resolution. With `format=zlib` those compressed bytes travel inline through the terminal as Base64.
 
-For a [local diagnostic](stored-blocks.md#try-the-rust-comparison) only, add `--trace --stored-blocks` to explicit `format=shm-zlib` and redirect stderr to a CSV. This keeps the zlib wrapper but sends all the RGB bytes. The full field would put about 2.67 times as much data in shared memory at the test size. We haven't measured the effect on a viewer. Leave this flag off when comparing normal transfers.
+For a [local diagnostic](stored-blocks.md#try-the-rust-comparison) only, add `--trace --stored-blocks` to explicit `format=shm-zlib` and redirect stderr to a CSV. This keeps the zlib wrapper but sends all the RGB bytes. With [one local Mac viewer](rex-stored.md) it used 2.74 times the shared bytes and 7.3% more CPU overall. Leave this flag off when comparing normal transfers.
 
 Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
