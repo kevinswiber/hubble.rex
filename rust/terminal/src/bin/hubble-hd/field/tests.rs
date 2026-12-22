@@ -1,5 +1,6 @@
 use super::*;
 use crate::pass::EXIT;
+use std::{env, path::PathBuf};
 
 /// Keep these projections independent of the time a worker needs for a
 /// portrait. They exercise the same path a slow worker takes at startup.
@@ -18,18 +19,37 @@ fn change(a: &Raster<3>, b: &Raster<3>) -> u64 {
         .sum()
 }
 
+const PHONE_POSES: [u32; 9] = [0, 24, 43, 50, 94, 136, 168, 220, 239];
+
+fn prepare_phone(field: &mut Field, at: f64) {
+    advance(field, at);
+    while let Some(job) = field.request(at) {
+        let (seed, portrait) = job.paint();
+        field.install(at, seed, portrait);
+    }
+}
+
+fn save_upload(path: PathBuf, bytes: &[u8]) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::{fs::File, io::Write};
+    let mut file = File::create_new(path).unwrap();
+    for chunk in std::str::from_utf8(bytes)
+        .unwrap()
+        .split_terminator("\x1b\\")
+    {
+        let encoded = chunk.split_once(';').unwrap().1;
+        file.write_all(&STANDARD.decode(encoded).unwrap()).unwrap();
+    }
+}
+
 fn phone_samples() -> impl Iterator<Item = (u32, Raster<3>, Raster<3>)> {
     use crate::camera::{grid, samples};
     let size = samples(grid([1219, 2205], 1.), 0.25);
     let mut field = Field::new(3, FieldOptions::default());
     (0..240).filter_map(move |quarter| {
         let at = f64::from(quarter) / 4.;
-        advance(&mut field, at);
-        while let Some(job) = field.request(at) {
-            let (seed, portrait) = job.paint();
-            field.install(at, seed, portrait);
-        }
-        if !matches!(quarter, 0 | 24 | 43 | 50 | 94 | 136 | 168 | 220 | 239) {
+        prepare_phone(&mut field, at);
+        if !PHONE_POSES.contains(&quarter) {
             return None;
         }
         let original = field.render(size, at);
@@ -44,7 +64,7 @@ fn phone_samples() -> impl Iterator<Item = (u32, Raster<3>, Raster<3>)> {
 #[test]
 #[ignore = "offline palette calibration from the phone field"]
 fn fit_phone_palette() {
-    use std::{env, fs::File, io::Write};
+    use std::{fs::File, io::Write};
     let samples = phone_samples()
         .filter(|(q, _, _)| matches!(q, 0 | 50 | 94 | 168))
         .flat_map(|(_, view, _)| view.pixels);
@@ -65,9 +85,7 @@ fn fit_phone_palette() {
 #[ignore = "manual fixed-pose comparison of inline colors and bytes"]
 fn compare_phone_palette() {
     use crate::palette::Palette;
-    use base64::{Engine, engine::general_purpose::STANDARD};
     use kitty_graphics::Encoder;
-    use std::{env, fs::File, io::Write, path::PathBuf};
     let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
     let mut palette = Palette::new();
     let mut encoder = Encoder::default();
@@ -116,16 +134,48 @@ fn compare_phone_palette() {
         );
         if let Some(dir) = &frames {
             for (name, bytes) in [("png", &full), ("png8", &indexed)] {
-                let mut file = File::create_new(dir.join(format!("{name}-{at:.2}.png"))).unwrap();
-                for chunk in std::str::from_utf8(bytes)
-                    .unwrap()
-                    .split_terminator("\x1b\\")
-                {
-                    let encoded = chunk.split_once(';').unwrap().1;
-                    file.write_all(&STANDARD.decode(encoded).unwrap()).unwrap();
-                }
+                save_upload(dir.join(format!("{name}-{at:.2}.png")), bytes);
             }
         }
+    }
+}
+
+/// The live runs skipped different ticks. Price both PNG8 uploads at the
+/// same camera time with the same portraits and no terminal or network.
+#[test]
+#[ignore = "manual fixed-pose comparison of phone scales"]
+fn compare_phone_scales() {
+    use crate::{
+        camera::{grid, samples},
+        palette::Palette,
+    };
+    use kitty_graphics::Encoder;
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let sizes = [0.25, 0.21875].map(|scale| samples(grid([1219, 2070], 1.), scale));
+    assert_eq!(sizes, [[297, 505], [260, 441]]);
+    let mut field = Field::new(3, FieldOptions::default());
+    let mut palette = Palette::new();
+    let mut encoder = Encoder::default();
+    let mut upload = Vec::new();
+    println!("\ncamera_s,bytes_0.25,bytes_0.21875");
+    for quarter in 0..240 {
+        let at = f64::from(quarter) / 4.;
+        prepare_phone(&mut field, at);
+        let [reference, smaller] = sizes.map(|[w, h]| {
+            let mut pixels = field.render([w, h], at).pixels.into_flattened();
+            let ids = palette.indices(&mut pixels);
+            upload.clear();
+            encoder
+                .upload_indexed_png(&mut upload, 2, w, h, ids, Palette::COLORS)
+                .unwrap();
+            if let Some(dir) = &frames
+                && PHONE_POSES.contains(&quarter)
+            {
+                save_upload(dir.join(format!("{w}-{at:.2}.png")), &upload);
+            }
+            upload.len()
+        });
+        println!("{at:.2},{reference},{smaller}");
     }
 }
 

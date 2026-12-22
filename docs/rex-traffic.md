@@ -231,13 +231,39 @@ Each upload averaged **14.4% fewer bytes**. Hubble sent 28 more images, so its t
 
 The large drop in write time could reflect a change in how quickly Rex accepted images. The pane also stopped resizing, and we didn't control other load or link conditions. We have no display timestamps or judgment of detail at the smaller size. Keep 0.21875 as a motion option and 0.25 as the reference.
 
-**Next comparison.** Reverse the order in one pane, keeping recording off, orientation and keyboard unchanged. Let the pane settle first. Compare fine stars, bright galaxy shading and visible pauses. Compare sender timing and traffic only if both runs finish without resizes or stream changes. If both look smooth, favor the extra detail at 0.25.
+### Where the phone images get larger
+
+**Test at least 30 seconds of seed 3.** The opening ten seconds were the lightest of six ten-second windows. At 0.21875, the next close approach in seconds 20–30 cost **31.6% more bytes per image** than the opening. Even the smaller images in that stretch averaged 7.2% more bytes than the opening at 0.25.
+
+![PNG8 upload size at two scales. Both curves peak at 26 seconds. The smaller image saves bytes throughout the minute.](phone-scale.svg)
+
+| Mean bytes per PNG8 upload | 0.25 | 0.21875 | Reduction |
+| --- | ---: | ---: | ---: |
+| 0–10 s | 94,768 | 77,196 | 18.5% |
+| 10–20 s | 107,459 | 86,644 | 19.4% |
+| 20–30 s | 127,343 | 101,615 | 20.2% |
+| 30–40 s | 118,901 | 95,603 | 19.6% |
+| 40–50 s | 125,290 | 100,699 | 19.6% |
+| 50–60 s | 121,327 | 97,864 | 19.3% |
+| All 240 positions | 115,848 | 93,270 | 19.5% |
+
+We rendered [each camera position](phone-scale.csv) at both scales every 0.25 seconds from 0 through 59.75. Each pair shared the same prepared galaxies, 1219 × 2070 pane and current PNG8 palette. The [offline test](../rust/terminal/src/bin/hubble-hd/field/tests.rs) finishes pending portraits before painting both sizes. It counts the actual upload commands, including Kitty headers and Base64. At 26 seconds they measured 140,069 and 111,446 bytes. The smaller version took fewer bytes at every sampled position.
+
+These samples isolate the size of a single upload. The live flights differed in pane resizes, missed ticks and which poses reached the terminal. A real flight also prepares portraits in the background. That explains why a direct comparison needs separate figures for matched uploads, actual sender volume and whole-helper traffic. The chart cannot predict which images a viewer will see or how fast the network must be.
+
+To reproduce the table, average the 40 rows in each ten-second window and divide the reduction by the 0.25 mean. The optional output directory receives nine pairs of PNGs decoded from the same uploads. Use a new directory each time. The exporter refuses to overwrite files.
 
 ```fish
-for scale in 0.21875 0.25
-    python3 tests/rex_traffic.py --observe --after 30 scene=field seed=3 fps=30 scale=$scale format=png8 seconds=10
-    or break
-end
+set frames (mktemp -d)
+env HUBBLE_PROFILE_FRAMES="$frames" cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::compare_phone_scales -- --exact --ignored --nocapture
+echo "$frames"
+```
+
+**Next phone comparison.** Run the smaller size first and watch seconds 20–30. Keep recording off and leave orientation and keyboard unchanged. If the flight is smooth, try 0.25 in the same settled pane. Compare fine stars, bright galaxy shading and visible pauses. Compare throughput only if both finish without resizes or new stream requests. Use the longer [30-sample tail](#does-traffic-continue-after-exit) if the animation continues well past the timer. Three extra samples here only check for immediate activity.
+
+```fish
+python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.21875 format=png8 seconds=30
+python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=30
 ```
 
 ### Why follow one counter continuously?

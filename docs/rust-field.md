@@ -75,7 +75,7 @@ Use `format=png`, `format=png8`, `format=zlib` or `format=shm` to force a transf
 
 Try `fps=30 scale=0.25 format=png8` on a phone that struggles with the default. The [first iPhone comparison](rex-traffic.md#one-minute-on-an-iphone) showed smoother motion and lower traffic at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain. The viewer reported a few small stutters in the [106.7-second follow-up](rex-profile.md#iphone-follow-up-with-png8).
 
-If you still see pauses, try **`scale=0.21875`** at the same 30 Hz. The viewer noticed no stalls or jitter during [one ten-second iPhone flight](rex-traffic.md#a-smaller-image-on-the-iphone). The smaller image can lose fine stars. The 0.25 reference also had two pane resizes, so the effect of scale alone is still open.
+If you still see pauses, try **`scale=0.21875`** at the same 30 Hz. The viewer noticed no stalls or jitter during [one ten-second iPhone flight](rex-traffic.md#a-smaller-image-on-the-iphone). The smaller image can lose fine stars. The 0.25 reference also had two pane resizes, so the effect of scale on motion is still open. Watch at least 30 seconds of seed 3 to include [the largest uploads in the first minute](rex-traffic.md#where-the-phone-images-get-larger).
 
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
