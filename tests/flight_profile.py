@@ -105,6 +105,17 @@ def fresh_rows(rows, start=0, end=math.inf):
     ]
 
 
+def interval_stats(intervals, fps):
+    """Fresh image intervals in milliseconds. Use the same thresholds for any grouping."""
+    errors = sorted(abs(g - 1000 / fps) for g in intervals)
+    return dict(
+        fresh_p95_error_ms=errors[math.ceil(.95 * len(errors)) - 1] if errors else None,
+        fresh_p99_error_ms=errors[math.ceil(.99 * len(errors)) - 1] if errors else None,
+        fresh_short=sum(g * fps < 500 for g in intervals),
+        fresh_late=sum(g * fps > 1500 for g in intervals),
+    )
+
+
 def handoff_errors(rows, fresh, fps):
     """Compare the same pairs of fresh images at tick wake and at completion."""
     # write_us is cumulative. A canceled upload or resize between images
@@ -258,11 +269,7 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None, check_pacing=Non
             result["sender_gt_two_periods"] = sum(g * fps > 2000 for g in gaps)
             # Include the short recovery after a stall and any missed ticks.
             intervals = [(b["elapsed_us"] - a["elapsed_us"]) / 1000 for a, b in zip(fresh, fresh[1:])]
-            errors = sorted(abs(g - 1000 / fps) for g in intervals)
-            result["fresh_p95_error_ms"] = errors[math.ceil(.95 * len(errors)) - 1] if errors else None
-            result["fresh_p99_error_ms"] = errors[math.ceil(.99 * len(errors)) - 1] if errors else None
-            result["fresh_short"] = sum(g * fps < 500 for g in intervals)
-            result["fresh_late"] = sum(g * fps > 1500 for g in intervals)
+            result.update(interval_stats(intervals, fps))
             if check_poses is not None and "wake_us" in first:
                 result.update(handoff_errors(rows, fresh, fps))
             if check_pacing is not None:

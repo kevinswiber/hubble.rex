@@ -16,9 +16,27 @@ from typing import Optional
 
 import placement
 import rex_traffic as meter
-from flight_profile import check_deadlines, fresh_rows, summarize
+from flight_profile import check_deadlines, fresh_rows, interval_stats, summarize
 
 SCALE = 0.25
+
+
+def sender_windows(rows):
+    """Bucket by completion so a stall across a boundary is counted exactly once."""
+    times = [r["elapsed_us"] for r in fresh_rows(rows)]
+    yield f"  First image {times[0] / 1000:.1f} ms. Sender gaps by end time"
+    windows = [[], [], []]
+    for a, b in zip(times, times[1:]):
+        windows[min(b // 10_000_000, 2)].append(((b - a) / 1000, b))
+    for label, gaps in zip(("0-10s", "10-20s", "20-end"), windows):
+        if not gaps:
+            yield f"  {label}  no gaps ended here"
+            continue
+        stats = interval_stats([g for g, _ in gaps], 30)
+        longest, end = max(gaps, key=lambda pair: pair[0])
+        yield (f"  {label:>6}  n={len(gaps)}  p95 error {stats['fresh_p95_error_ms']:.2f} ms  "
+               f"short {stats['fresh_short']}  late {stats['fresh_late']}  "
+               f"max {longest:.1f} ms at {end / 1e6:.3f}s")
 
 
 @dataclass
@@ -48,6 +66,7 @@ class Run:
             lines.append(f"  p95 wake interval error {stats['fresh_wake_p95_error_ms']:.2f} ms  "
                          f"write change {stats['fresh_write_change_p95_ms']:.2f} ms  "
                          f"remaining error {stats['fresh_residual_p95_error_ms']:.2f} ms")
+        lines.extend(sender_windows(self.rows))
         if self.traffic is None:
             return "\n".join(lines)
         return "\n".join(lines + [

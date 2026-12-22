@@ -102,6 +102,21 @@ Join the [wake and write times](rex-shared-png8-writes.csv) to the [completion t
 
 This explains where much of the variation entered those four Mac sender traces. The [reverse iPad report](#shared-first-on-the-ipad) shows the same pattern of similar wake times and more variable inline writes. Which intervals reached the viewer remains unknown.
 
+### Was the beginning less regular?
+
+**In all four saved Mac server runs, p95 sender error was highest in the opening ten seconds.** We chose these windows after hearing about the iPad jitter. The Mac runs had no viewers, used a different pane and ended at 26 seconds. The two iPad reports cannot tell us when their long or short sender intervals occurred.
+
+| Mac sender p95 error | 0–10 s | 10–20 s | 20–26 s |
+| --- | ---: | ---: | ---: |
+| Inline A1 | 6.82 ms | 5.35 ms | 6.69 ms |
+| Shared B1 | 4.47 ms | 2.93 ms | 2.60 ms |
+| Shared B2 | 3.23 ms | 2.14 ms | 2.86 ms |
+| Inline A2 | 6.43 ms | 5.28 ms | 4.21 ms |
+
+Take differences between consecutive [completion times](rex-shared-png8-poses.csv) in each `rex_*_us` column first, then group by the later time. That gives 298, 300 and 180 gaps. Use the same nearest-rank p95 error as above. Wake error stayed between 1.64 and 1.85 ms across the twelve windows. In both shared runs the average PNG grew from 71 to 97 kB while sender timing improved from the opening to the last window. Neither the viewer nor the network participated in these runs.
+
+The [comparison script](../tests/phone_handoff.py) now prints the first image time and three windows for each flight, in both modes. Each line gives the number of fresh intervals, p95 error, counts below half a period and above 50 ms, the longest gap and when it ended. A gap ending exactly at ten seconds belongs to the middle window. The final window includes any overrun. These times start with Hubble’s clock. The network samples start before launch and follow their own clock.
+
 ### Can a viewer see uneven motion with zero late frames?
 
 **Yes, even in a simple model.** Take those three images from Mac run A2. Relative to the first completion, they finished at 0, 46.351 and 66.565 ms. Imagine a display that refreshes exactly 60 times a second and shows the newest available image. Give every image the same travel time. At 30 images a second each image should last two refreshes.

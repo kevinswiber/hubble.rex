@@ -36,6 +36,27 @@ def samples(total):
 
 
 class Handoff(unittest.TestCase):
+    def test_windows_keep_crossing_gaps_skip_replacements_and_include_final_overrun(self):
+        rows = [dict(elapsed_us=t, skies=n) for t, n in [
+            (0, 0), (30_000, 1), (80_000, 2), (9_940_000, 3), (9_990_000, 3),
+            (10_000_000, 4), (10_015_000, 5), (19_980_000, 6), (20_000_000, 7),
+            (30_001_000, 8),
+        ]]
+        header, early, middle, late = pair.sender_windows(rows)
+        self.assertIn("First image 30.0 ms", header)
+        self.assertIn("0-10s  n=2  p95 error 9826.67 ms  short 0  late 1", early)
+        self.assertIn("10-20s  n=3  p95 error 9931.67 ms  short 1  late 2", middle)
+        self.assertIn("max 9965.0 ms at 19.980s", middle)
+        self.assertIn("20-end  n=2  p95 error 9967.67 ms  short 0  late 1", late)
+        self.assertIn("max 10001.0 ms at 30.001s", late)
+
+    def test_windows_distinguish_missing_samples_from_a_regular_cadence(self):
+        rows = [dict(elapsed_us=t, skies=n) for n, t in enumerate((0, 50_000, 20_050_000))]
+        _, early, middle, late = pair.sender_windows(rows)
+        self.assertIn("no gaps ended here", early)
+        self.assertIn("no gaps ended here", middle)
+        self.assertIn("n=1  p95 error 19966.67 ms  short 0  late 1", late)
+
     def compare(self, *, reverse=False, visual=False, flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
         outputs = [process(flight()), process(flight(True))] if flights is None else flights
         streams = [samples(n) for n in outbound]
@@ -58,6 +79,7 @@ class Handoff(unittest.TestCase):
         for reverse in (False, True):
             text = self.compare(reverse=reverse)
             self.assertIn("shared vs inline -25.0% over 2 matched images", text)
+            self.assertEqual(text.count("Sender gaps by end time"), 2)
             self.assertIn("PNG8 checksums matched at 2/2", text)
             self.assertIn("helper bytes out per fresh image 1000.5", text)
             self.assertIn("helper bytes out per fresh image 750.5", text)
@@ -85,6 +107,7 @@ class Handoff(unittest.TestCase):
             self.report.assert_not_called()
             self.pause.assert_called_once_with(3)
             self.assertIn("Traffic unmeasured", text)
+            self.assertEqual(text.count("Sender gaps by end time"), 2)
             self.assertEqual(text.count("p95 timing error"), 2)
             self.assertEqual(text.count("write change 0.00 ms  remaining error 33.33 ms"), 2)
             self.assertIn("PNG8 checksums matched at 2/2", text)
