@@ -673,7 +673,7 @@ The check requires the first pose at zero and each new one on a later scheduled 
 
 With `--check-poses`, the reader also measures gaps between **fresh composites**, excluding placements of an old image after a resize. `fresh_hz` divides the number of complete gaps by the time between the first and last fresh images. It is blank without a measurable interval. `fresh_p95_error_ms` and `fresh_p99_error_ms` are nearest-rank percentiles of absolute deviation from the requested period. `fresh_short` counts gaps below half a period and `fresh_late` counts gaps above one and a half periods. These include the effect of any intentional skips. The [placement comparison](rendering-decisions.md#repeat-the-placement-comparison) shows how to save traces from the test terminal.
 
-Match the renderer's clock resolution when checking a long run. At 60 Hz it schedules a period of 16,666,667 ns and rounds each scaled pose to microseconds. Multiplying the tick number by exactly 1/60 second can flag correct timestamps as early as tick 500. Older traces, other modes and a positive `mbps` budget can still be summarized without this check.
+Match the renderer's clock resolution when checking a long run. At 60 Hz it schedules a period of 16,666,667 ns and rounds each scaled pose to microseconds. Multiplying the tick number by exactly 1/60 second can flag correct timestamps as early as tick 500. Older traces and other modes can still be summarized without this check. For a positive `mbps` budget use the [pacing check](#checking-a-capped-flight).
 
 For reproducibility, the CSV's `build` values identify the renderer sources. Use `1ad116d` for `profile`, `2a35e0c` for `shared`, `8fde446` for `wait`, `c87e2f9` for `pass` and `95d5d2d` for `ordered`. Every row has fixed cadence. The `ordered` build accepts [adaptive mode](rendering-decisions.md#when-should-the-rate-change), with cumulative `rate_changes` and `skipped_ticks` in the trace. The reader accepts earlier traces lacking these columns.
 
@@ -690,6 +690,24 @@ python3 tests/terminal.py --rust --check-trace --check-motion --seconds 2 --pane
 python3 tests/terminal.py --rust --check-trace --seconds 2 --pane 320x80x8x18 --read-mbps 16 mode=filtered scale=0.375 format=png
 python3 tests/terminal.py --rust --check-trace --check-motion --pane 53x46x23x45 --expect-timer --seconds 2.45 scene=field seed=3 mode=filtered fps=30 scale=0.21875 format=png8 place_ms=0 seconds=1.5
 ```
+
+### Checking a capped flight
+
+For a Filtered trace with a positive upload limit, supply the actual `fps`, `speed` and `mbps` in that order. A [paced camera](rendering-decisions.md#pacing-between-ticks) can sample between ticks, so the fixed-tick check would reject valid positions.
+
+```fish
+set trace (mktemp)
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 speed=1 scale=0.21875 format=png8 mbps=20 seconds=30 --trace 2>$trace
+python3 tests/flight_profile.py $trace --check-pacing 30 1 20 --window 20 30
+```
+
+The reader checks the nominal tick schedule, advancing camera times and every gap between upload starts. It counts bytes even when a resize cancels the image. `min_budget_slack_us` gives the smallest margin after charging those bytes at the requested rate. A negative margin beyond 1.001 µs fails the check. That allowance covers rounding. The trace has no setting for the original speed or budget. Using too generous a budget can hide a violation.
+
+- `fresh_hz`, `fresh_short` and `fresh_late` use the same definitions as the fixed-tick check. A long interval can be intentional under a cap.
+- `fresh_p95_ms` and `fresh_worst_ms` report actual time between completed new images. `fresh_p95_error_ms` still compares against the requested period.
+- `motion_error_p95_ms` compares the camera step divided by speed with the elapsed time between those same completions. A 40 ms step over a 40 ms interval at speed 1 has zero motion error, even at 30 Hz.
+
+Window summaries include pairs only when both ticks finished inside the window. A missing interval gives a blank rate, margin or percentile. The checks cover the whole trace. Use [the gap report](#split-a-sender-gap) to inspect individual delays.
 
 ### Split a sender gap
 

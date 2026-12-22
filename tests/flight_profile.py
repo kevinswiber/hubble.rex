@@ -110,10 +110,14 @@ def poses(rows, start=0, end=math.inf):
     return [r["pose_us"] for r in fresh_rows(rows, start, end)]
 
 
-def scheduled_ticks(samples, fps, speed, *, from_start=True):
-    """Check the unpaced Filtered clock. Missing whole ticks are allowed."""
+def check_clock(fps, speed):
     if not (1 <= fps <= 60 and int(fps) == fps and 0.05 <= speed <= 4):
         raise ValueError("expected integer fps in 1..60 and speed in 0.05..4")
+
+
+def scheduled_ticks(samples, fps, speed, *, from_start=True):
+    """Check the unpaced Filtered clock. Missing whole ticks are allowed."""
+    check_clock(fps, speed)
     if from_start and (not samples or samples[0] != 0):
         raise ValueError("expected the first camera pose at zero")
     # Clock rounds the period to nanoseconds once, then the trace rounds
@@ -130,7 +134,46 @@ def scheduled_ticks(samples, fps, speed, *, from_start=True):
     return slots
 
 
-def summarize(rows, start=0, end=math.inf, *, check_poses=None):
+def check_deadlines(rows, fps):
+    """The input clock retains its original schedule during a budget wait."""
+    period_ns = round(1e9 / fps)
+    for row in rows:
+        slot = row["ticks"] - 1 + row["expired_ticks"]
+        if row["scheduled_us"] != slot * period_ns // 1000:
+            raise ValueError(f"incorrect deadline at tick {row['ticks']} for {fps:g} fps")
+
+
+def check_upload_spacing(rows, mbps, start=0, end=math.inf):
+    """Check every upload. Return the least spare time within the selected window."""
+    if not 0 < mbps <= 1e6:
+        raise ValueError("expected a positive upload budget up to 1e6 Mb/s")
+    if "wake_us" not in rows[0] or rows[-1].get("shared_bytes") or rows[-1].get("edits"):
+        raise ValueError("need an inline Filtered trace with wake_us")
+    # Count the bytes even if a resize interrupted an upload before placement.
+    # The sender floors a positive rate at 1 Mb/s.
+    total = 0
+    previous_end = earliest = None
+    margins = []
+    for row in rows:
+        size = row["upload_bytes"] - total
+        if not size:
+            continue
+        if previous_end is not None:
+            margin = row["wake_us"] - earliest
+            # Timestamps truncate to microseconds. Charges round to nanoseconds.
+            if margin < -1.001:
+                raise ValueError(f"upload before budget at tick {row['ticks']}")
+            if start * 1e6 <= previous_end and row["elapsed_us"] < end * 1e6:
+                margins.append(margin)
+        previous_end = row["elapsed_us"]
+        earliest = row["wake_us"] + 8 * size / max(1, mbps)
+        total = row["upload_bytes"]
+    return min(margins, default=None)
+
+
+def summarize(rows, start=0, end=math.inf, *, check_poses=None, check_pacing=None):
+    if check_poses is not None and check_pacing is not None:
+        raise ValueError("choose one Filtered clock check")
     ticks = [r for r in rows if start * 1e6 <= r["elapsed_us"] < end * 1e6]
     if len(ticks) < 2:
         raise ValueError("need at least two ticks in the interval")
@@ -173,11 +216,19 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
         result["pose_first_ms"] = steps[0] if steps else None
         result["pose_min_ms"] = min(steps, default=None)
         result["pose_max_ms"] = max(steps, default=None)
-        if check_poses is not None:
-            fps, speed = check_poses
-            slots = scheduled_ticks(samples, fps, speed, from_start=start == 0 and end == math.inf)
+        if check_poses is not None or check_pacing is not None:
             result["pose_steps"] = len(steps)
-            result["pose_multi_tick_steps"] = sum(b - a > 1 for a, b in zip(slots, slots[1:]))
+            if check_pacing is not None:
+                fps, speed, mbps = check_pacing
+                check_clock(fps, speed)
+                result["min_budget_slack_us"] = check_upload_spacing(rows, mbps, start, end)
+                check_deadlines(rows, fps)
+                if any(step <= 0 for step in steps):
+                    raise ValueError("paced camera pose did not advance")
+            else:
+                fps, speed = check_poses
+                slots = scheduled_ticks(samples, fps, speed, from_start=start == 0 and end == math.inf)
+                result["pose_multi_tick_steps"] = sum(b - a > 1 for a, b in zip(slots, slots[1:]))
             result["sender_gt25"] = sum(g > 25 for g in gaps)
             result["sender_gt_two_periods"] = sum(g * fps > 2000 for g in gaps)
             # Include the short recovery after a stall and any missed ticks.
@@ -187,19 +238,29 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
             result["fresh_p99_error_ms"] = errors[math.ceil(.99 * len(errors)) - 1] if errors else None
             result["fresh_short"] = sum(g * fps < 500 for g in intervals)
             result["fresh_late"] = sum(g * fps > 1500 for g in intervals)
+            if check_pacing is not None:
+                # At a byte limit a longer step can be just right for the
+                # elapsed time. Express both differences in wall-clock ms.
+                drift = sorted(abs(step / speed - gap) for step, gap in zip(steps, intervals))
+                p95 = math.ceil(.95 * len(intervals)) - 1
+                result["fresh_p95_ms"] = sorted(intervals)[p95] if intervals else None
+                result["fresh_worst_ms"] = max(intervals, default=None)
+                result["motion_error_p95_ms"] = drift[p95] if drift else None
             # Exclude startup and any empty ticks after the final image.
             span = fresh[-1]["elapsed_us"] - fresh[0]["elapsed_us"] if intervals else 0
             if span:
                 fresh_hz = len(intervals) * 1e6 / span
     elif check_poses is not None:
         raise ValueError("need an unpaced Filtered trace with advancing pose_us")
+    elif check_pacing is not None:
+        raise ValueError("need a paced Filtered trace with advancing pose_us")
     for stage in ("process", "paint", "encode", "write"):
         result[stage + "_cpu_pct"] = 100 * delta(stage + "_cpu_us") / elapsed
     for stage in ("paint", "encode", "write"):
         result[stage + "_ms"] = delta(stage + "_us") / 1000
     if "place_wait_us" in first:
         result["place_wait_ms"] = delta("place_wait_us") / 1000
-    if check_poses is not None:
+    if check_poses is not None or check_pacing is not None:
         result["fresh_hz"] = fresh_hz
     return result
 
@@ -209,8 +270,11 @@ def main():
     parser.add_argument("trace", type=Path)
     parser.add_argument("--window", action="append", nargs=2, type=float, metavar=("START", "END"),
                         help="also summarize ticks between these seconds (repeatable)")
-    parser.add_argument("--check-poses", nargs=2, type=float, metavar=("FPS", "SPEED"),
-                        help="check unpaced Filtered camera times and count multi-tick steps and sender gaps")
+    clock = parser.add_mutually_exclusive_group()
+    clock.add_argument("--check-poses", nargs=2, type=float, metavar=("FPS", "SPEED"),
+                       help="check unpaced Filtered camera times and count multi-tick steps and sender gaps")
+    clock.add_argument("--check-pacing", nargs=3, type=float, metavar=("FPS", "SPEED", "MBPS"),
+                       help="check capped Filtered upload spacing and measure camera steps against actual gaps")
     parser.add_argument("--gaps-above", type=float, metavar="MS",
                         help="list sender gaps strictly over MS instead of the summary")
     args = parser.parse_args()
@@ -218,10 +282,10 @@ def main():
     def cell(name, value):
         if value is None:
             return ""
-        if args.check_poses or args.gaps_above is not None:
+        if args.check_poses or args.check_pacing or args.gaps_above is not None:
             if isinstance(value, int):
                 return str(value)
-            if name.endswith("_ms") or name == "fresh_hz":
+            if name.endswith(("_ms", "_us")) or name == "fresh_hz":
                 return f"{value:.3f}"
         return f"{value:.2f}"
 
@@ -230,7 +294,8 @@ def main():
             rows = read_trace(f)
         if any(not 0 <= start < end for start, end in args.window or []):
             parser.error("expected 0 <= START < END")
-        all_ticks = summarize(rows, check_poses=args.check_poses)
+        checks = dict(check_poses=args.check_poses, check_pacing=args.check_pacing)
+        all_ticks = summarize(rows, **checks)
         if args.gaps_above is not None:
             gaps = list(batch_gaps(rows, args.gaps_above, args.window))
             writer = csv.DictWriter(sys.stdout, GAP_COLUMNS, lineterminator="\n")
@@ -241,7 +306,7 @@ def main():
         print("interval," + ",".join(all_ticks))
         for start, end in [(0, math.inf)] + (args.window or []):
             label = "recorded" if math.isinf(end) and not start else f"{start:g}-{end:g}s"
-            values = all_ticks if label == "recorded" else summarize(rows, start, end, check_poses=args.check_poses)
+            values = all_ticks if label == "recorded" else summarize(rows, start, end, **checks)
             print(label + "," + ",".join(cell(k, v) for k, v in values.items()))
     except (OSError, csv.Error, KeyError, ValueError, TypeError) as error:
         parser.error(f"{args.trace}: {error}")

@@ -773,9 +773,10 @@ python3 tests/terminal.py --rust --check-trace --save-trace "$dir/flight.csv" \
     --pane 53x46x23x45 --check-motion --expect-timer --seconds 31.5 -- \
     scene=field format=png8 seed=3 mode=filtered speed=1 detail=2 \
     fps=30 scale=0.21875 mbps=20 adaptive=0 seconds=30
+python3 tests/flight_profile.py "$dir/flight.csv" --check-pacing 30 1 20 --window 20 30
 ```
 
-The [four runs](field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
+Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the result. The [four runs](field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
 
 ## What to record next
 

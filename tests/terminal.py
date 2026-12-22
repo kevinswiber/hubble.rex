@@ -585,7 +585,8 @@ elif not options.timing_only:
         expected_counts.update(uploads=uploads - partial_bases, upload_bytes=transmitted, edits=edits,
                                skies=skies, spirals=spirals, shared_bytes=reader.bytes if shared else 0)
         if trace:
-            from flight_profile import batch_gaps, poses, read_trace, scheduled_ticks, summarize
+            from flight_profile import (batch_gaps, check_deadlines, check_upload_spacing, poses,
+                                        read_trace, scheduled_ticks, summarize)
 
             with trace:
                 trace.seek(0)
@@ -611,30 +612,16 @@ elif not options.timing_only:
             if any(result[s + "_cpu_pct"] <= 0 for s in ("process", "paint", "encode", "write")):
                 problems.append("missing CPU samples")
             if "wake_us" in counts:
-                period_ns = round(1e9 / fps)
+                try:
+                    check_deadlines(rows, fps)
+                    if composite and mbps > 0:
+                        check_upload_spacing(rows, mbps)
+                except ValueError as error:
+                    problems.append(str(error))
                 for i, row in enumerate(rows):
-                    slot = row["ticks"] - 1 + row["expired_ticks"]
-                    if row["scheduled_us"] != slot * period_ns // 1000:
-                        problems.append(f"incorrect deadline at tick {row['ticks']}")
-                        break
                     if place_ms and row["skies"] > (rows[i-1]["skies"] if i else 0):
                         if row["elapsed_us"] < row["scheduled_us"] + 1000 * place_ms:
                             problems.append(f"early placement at tick {row['ticks']}")
-                if composite and mbps > 0:
-                    # A timer-limited flight could pass the aggregate check
-                    # despite a burst. Charge even a cancelled partial upload.
-                    total = earliest = 0
-                    for row in rows:
-                        size = row["upload_bytes"] - total
-                        if not size:
-                            continue
-                        # Trace times truncate to microseconds and the byte
-                        # charge rounds to the nearest nanosecond.
-                        if row["wake_us"] + 1.001 < earliest:
-                            problems.append(f"upload before budget at tick {row['ticks']}")
-                            break
-                        earliest = row["wake_us"] + 8 * size / max(1, mbps)
-                        total = row["upload_bytes"]
                 if not place_ms and counts.get("place_wait_us", 0):
                     problems.append("waited for placement without a delay")
                 if options.resize_before_place:

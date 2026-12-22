@@ -1,9 +1,11 @@
 """Regression checks for camera time and completion time in Hubble traces."""
 
 from io import StringIO
+import math
 import unittest
 
-from flight_profile import GAP_COLUMNS, batch_gaps, read_trace, scheduled_ticks, summarize
+from flight_profile import (GAP_COLUMNS, batch_gaps, check_upload_spacing, read_trace,
+                            scheduled_ticks, summarize)
 from frame_areas import AreaSamples, changed_area
 
 
@@ -101,6 +103,63 @@ class CameraTime(unittest.TestCase):
         self.assertAlmostEqual(result["fresh_hz"], 2e6 / (66667 - 10000))
         self.assertIsNone(summarize(rows, .011, .051, check_poses=(60, 1))["fresh_hz"])
         self.assertNotIn("fresh_hz", summarize(rows))
+
+
+class CappedFlight(unittest.TestCase):
+    def rows(self):
+        # One placement after resize (tick 3) has no new image or byte cost.
+        # At speed 1.5 the camera steps represent 36, 64 and 40 ms.
+        values = [(1000, 1800, 90000, 1, 0), (37000, 38000, 180000, 2, 54000),
+                  (68000, 68900, 180000, 2, 54000), (100000, 101800, 280000, 3, 150000),
+                  (140000, 141100, 370000, 4, 210000)]
+        return [dict(trace()[0], wake_us=w, elapsed_us=t, upload_bytes=b, skies=n, pose_us=p,
+                     ticks=i+1, batches=i+1, scheduled_us=i*33333333//1000, expired_ticks=0)
+                for i, (w, t, b, n, p) in enumerate(values)]
+
+    def test_off_grid_steps_use_speed_and_actual_completion_times(self):
+        rows = self.rows()
+        with self.assertRaisesRegex(ValueError, "between scheduled ticks"):
+            summarize(rows, check_poses=(30, 1.5))
+        result = summarize(rows, check_pacing=(30, 1.5, 20))
+        self.assertNotIn("pose_multi_tick_steps", result)
+        self.assertEqual(result["min_budget_slack_us"], 0)
+        self.assertEqual((result["fresh_short"], result["fresh_late"]), (0, 1))
+        self.assertEqual((result["fresh_p95_ms"], result["fresh_worst_ms"]), (63.8, 63.8))
+        self.assertAlmostEqual(result["motion_error_p95_ms"], .7)
+        self.assertAlmostEqual(result["fresh_hz"], 3e6 / (141100 - 1800))
+
+    def test_windows_need_both_endpoints(self):
+        rows = self.rows()
+        result = summarize(rows, .038, .1411, check_pacing=(30, 1.5, 20))
+        self.assertEqual(result["min_budget_slack_us"], 27000)
+        self.assertEqual(result["pose_steps"], 1)
+        result = summarize(rows, .038, .1, check_pacing=(30, 1.5, 20))
+        for key in ("min_budget_slack_us", "motion_error_p95_ms", "fresh_p95_ms", "fresh_worst_ms", "fresh_hz"):
+            self.assertIsNone(result[key])
+
+    def test_cancelled_bytes_count_even_if_the_camera_never_advanced(self):
+        rows = self.rows()
+        # First charge is 28,781 bytes. At 8 Mb/s this costs 28,781 us.
+        rows[0].update(wake_us=8220, elapsed_us=9000, upload_bytes=28781, skies=0, batches=0)
+        self.assertEqual(check_upload_spacing(rows[:2], 8), -1)
+        rows[0]["wake_us"] += 1
+        with self.assertRaisesRegex(ValueError, "before budget at tick 2"):
+            check_upload_spacing(rows[:2], 8)
+        rows[0]["upload_bytes"] = 3000
+        self.assertEqual(check_upload_spacing(rows[:2], .5), 37000 - 8221 - 24000)
+
+    def test_reject_invalid_inputs_and_wrong_deadlines(self):
+        for args in [(30, 1, 0), (30, 1, math.nan), (30, 1, 1e7), (30, 0, 20), (30.5, 1, 20),
+                     (60, 1, 20), (30, 1, 19)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                summarize(self.rows(), check_pacing=args)
+        rows = self.rows()
+        rows[-1]["pose_us"] = rows[-2]["pose_us"]
+        with self.assertRaisesRegex(ValueError, "did not advance"):
+            summarize(rows, check_pacing=(30, 1.5, 20))
+        for field in ("shared_bytes", "edits"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "inline Filtered"):
+                check_upload_spacing([dict(r, **{field: 1}) for r in self.rows()], 20)
 
 
 class BatchGaps(unittest.TestCase):
