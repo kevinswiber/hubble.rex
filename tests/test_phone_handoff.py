@@ -1,5 +1,5 @@
 """Exercise the one-pane comparison without an app, a server, or a network."""
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from dataclasses import replace
 from io import StringIO
 import subprocess
@@ -23,6 +23,16 @@ def flight(shared=False, width=1219):
         row["batches"] = row["skies"]
         row["scheduled_us"] = (row["ticks"] - 1) * 33_333_333 // 1000
         row["wake_us"] = row["scheduled_us"]
+    return rows
+
+
+def paced(fade=False):
+    rows = flight()
+    for row in rows:
+        row.update(rate_changes=0, skipped_ticks=0, crowd_changes=int(fade and row["ticks"] >= 3), crowd_fade=0)
+    # A byte deadline can fall between nominal ticks. The two policies
+    # need not visit the same camera positions.
+    rows[-1].update(pose_us=66_297 if fade else 66_367, crowd_fade=100 if fade else 0)
     return rows
 
 
@@ -57,7 +67,7 @@ class Handoff(unittest.TestCase):
         self.assertIn("no gaps ended here", middle)
         self.assertIn("n=1  p95 error 19966.67 ms  short 0  late 1", late)
 
-    def compare(self, *, reverse=False, visual=False, scales=False, flights=None, helpers=None, quiet=True,
+    def compare(self, *, reverse=False, visual=False, scales=False, adaptive=False, flights=None, helpers=None, quiet=True,
                 outbound=(2001, 1501)):
         outputs = [process(flight()), process(flight(True))] if flights is None else flights
         streams = [samples(n) for n in outbound]
@@ -73,7 +83,7 @@ class Handoff(unittest.TestCase):
                 patch.object(subprocess, "run", side_effect=outputs) as run:
             self.run, self.report = run, report
             self.helper, self.counters, self.pause = helper, counters, pause
-            pair.compare(reverse, visual, scales)
+            pair.compare(reverse, visual, scales, adaptive)
         return self.output.getvalue()
 
     def test_same_order_independent_result_and_unchanged_reference(self):
@@ -144,6 +154,77 @@ class Handoff(unittest.TestCase):
         self.report.assert_not_called()
         self.counters.assert_not_called()
         self.pause.assert_called_once_with(3)
+
+    def test_adaptive_pair_checks_spacing_without_assuming_identical_poses(self):
+        for reverse in (False, True):
+            text = self.compare(reverse=reverse, adaptive=True, flights=[process(paced()), process(paced(True))])
+            self.assertIn("15 Mb/s terminal budget", text)
+            self.assertIn("Gaps include deliberate pacing", text)
+            self.assertIn("1. png8 scale=0.21875 adaptive=" + ("crowd" if reverse else "1"), text)
+            self.assertIn("peak fade of optional galaxies 10.0%", text)
+            self.assertIn("density changes 0.07s", text)
+            self.assertIn("rate changes none", text)
+            self.assertIn("interval error 0.37 ms", text)
+            self.assertIn("23-27s  0 fresh  no interval", text)
+            self.assertIn("Pacing can change camera positions", text)
+            self.assertEqual(text.count("helper bytes out per fresh image"), 2)
+            for wrong in ("matched", "p95 timing error", "Whole helper bytes out,", "late "):
+                self.assertNotIn(wrong, text)
+            commands = [item.args[0] for item in self.run.call_args_list]
+            if reverse:
+                commands.reverse()
+            control, fade = commands
+            self.assertTrue({"format=png8", "scale=0.21875", "place_ms=0", "fps=30", "seed=3", "mbps=15",
+                             "adaptive=1", "seconds=30", "--trace"}.issubset(control))
+            self.assertEqual(fade, ["adaptive=crowd" if a == "adaptive=1" else a for a in control])
+            keys = [v.split("=")[0] for v in control if "=" in v]
+            self.assertEqual(len(keys), len(set(keys)))
+
+    def test_visual_adaptive_pair_reports_absent_fade_and_early_exit_without_traffic(self):
+        text = self.compare(visual=True, adaptive=True, flights=[process(paced()), process(paced())])
+        self.assertIn("did not exercise the density change", text)
+        self.helper.assert_not_called()
+        self.counters.assert_not_called()
+        self.report.assert_not_called()
+        self.pause.assert_called_once_with(3)
+        dismissed = paced()
+        dismissed[-1]["limit_reached"] = 0
+        text = self.compare(visual=True, adaptive=True, flights=[process(dismissed)])
+        self.assertIn("Stopped before", text)
+        self.run.assert_called_once()
+        self.pause.assert_not_called()
+
+    def test_budget_pressure_is_distinct_from_a_slow_write(self):
+        rows = paced()
+        # Exact allowance, then a big interrupted upload, then one byte over.
+        for row, size in zip(rows, (0, 62_500, 130_000, 192_501)):
+            row["upload_bytes"] = size
+        rows[2]["resizes"] = 1
+        rows[-1].update(resizes=1, wake_us=105_000, elapsed_us=113_000, write_us=8_300)
+        text = self.compare(visual=True, adaptive=True, flights=[process(rows), process(paced(True))])
+        self.assertIn("1/2 uploads above 62,500 B per frame  longest write 6.30 ms", text)
+        self.assertIn("0/2 uploads above 62,500 B per frame  longest write 1.00 ms", text)
+
+    def test_adaptive_pair_retains_pane_stream_and_budget_guards(self):
+        different = paced(True)
+        different[-1]["resizes"] = 1
+        text = self.compare(adaptive=True, flights=[process(paced()), process(different)])
+        self.assertIn("Pane changed", text)
+        text = self.compare(adaptive=True, quiet=False, flights=[process(paced()), process(paced(True))])
+        self.assertIn("unconfirmed", text)
+        early = paced()
+        for row in early:
+            row["upload_bytes"] = row["skies"] * 200_000
+        for rows, reason in [(early, "before budget"), (flight(), "rebuild"), (paced(True), "rate-only")]:
+            with self.assertRaisesRegex(ValueError, reason):
+                self.compare(visual=True, adaptive=True, flights=[process(rows)])
+            self.run.assert_called_once()
+
+    def test_scale_and_adaptive_pairs_are_mutually_exclusive(self):
+        with patch.object(pair.sys, "argv", ["phone_handoff.py", "--adaptive", "--scales"]), \
+                redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+            pair.main()
+        self.assertIn("not allowed with argument", err.getvalue())
 
     def test_visual_keeps_timing_and_checksums_without_reading_network_or_server_state(self):
         for reverse in (False, True):

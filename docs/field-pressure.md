@@ -74,9 +74,25 @@ With the reader unrestricted and `mbps=15` set on Hubble, the new policy started
 
 That is 130 more updates for 2.50 MB fewer terminal bytes. The busiest stretch still missed the target. The two runs sampled different camera positions, so compare the whole flights here. In a separate 2.25-second exit check the new mode registered 44 over-budget uploads and zero over-period writes. In a resize and click test with a slow reader, it registered 29 over-period writes and zero over-budget uploads. The terminal closed 16 ms after dismissal.
 
+At 15 Mb/s and 30 Hz, each image has an allowance of 62,500 bytes. **All 674 rate-only uploads exceeded it**, yet the longest write took only 6.30 ms. With fading, 410 of 804 exceeded it and the longest write took 8.55 ms. This explains how the budget can make a useful decision even when the terminal accepts every upload quickly. These trace counts include the first upload, which `--stats` excludes from the controller's pressure counters.
+
 ### What changes during the fade?
 
 We captured two four-second runs with `adaptive=crowd`. One reader ran freely. The other read at 14 Mb/s for the first three seconds. Of 118 and 113 placed images, 113 had matching camera times. The transition included 29 intermediate images. At the first step, 0.1% of the optional brightness was gone and the PNG8 bytes were still identical. Rounding can hide a small change. To compare images, align `pose_us` and inspect the same location in the frame. Comparing by arrival order would move the camera when a position was skipped.
+
+## Compare the policies in one Rex pane
+
+For a viewer check, run this inside the pane on a Mac with the [release binary](rust-field.md#run-it). Use an unmetered link. This deliberately sets a 15 Mb/s **terminal** budget so you can see how both policies handle the same limit. This is a stress test. The everyday iPad profile has no explicit limit.
+
+```fish
+python3 tests/phone_handoff.py --adaptive --visual
+```
+
+The first 30 seconds use `adaptive=1`. The next 30 use `adaptive=crowd`. Both use seed 3, 30 Hz, PNG8, scale 0.21875 and immediate placement. A key or click during a flight stops the pair. Add `--reverse` to swap the order. Watch the background during the opening and the motion around seconds 23–27. Check whether the viewer keeps playing after Hubble exits.
+
+`--visual` skips all server and network queries. Omit it with [one Rex app on built-in Tailscale](rex-shared-png8.md#next-viewer-check) to sample the whole Mac helper. Other traffic can contribute. The report separates slow writes from large uploads. A 100% fade means the optional half disappeared. If no placed image recorded a fade, the pair didn't test the visual change.
+
+The camera can move between ticks when the budget sets the next deadline. The report compares the camera step with the actual sender interval and shows rates in elapsed-time windows. Longer intervals can be intentional. The two policies can visit different camera positions, so the report skips the matched-image comparison. We verified the report against saved traces from the Mac test terminal in both orders. Viewer feedback is still open.
 
 ## Reproduce the measurements
 

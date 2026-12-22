@@ -274,7 +274,7 @@ The [PNG8 tests](field-pressure.md) saved 20.7% per matched sequence by halving 
 
 ## Next comparison
 
-**Check what the viewer sees during a fade.** Compare `adaptive=1` and `adaptive=crowd` at the same explicit `mbps=15` on one remote pane. Use the [iPad settings](rust-field.md#viewing-from-an-ipad), seed 3 and 30 seconds. Reverse the order if the first pair suggests a preference. Check motion, how noticeable the disappearing galaxies are, seconds 23–27 and time to dismiss. Record sender counters and whole-helper traffic separately. A faster sender alone is insufficient to change the default.
+**Check what the viewer sees during a fade.** [Run the paired comparison](field-pressure.md#compare-the-policies-in-one-rex-pane) to compare `adaptive=1` and `adaptive=crowd` with the same `mbps=15` on one remote pane. Reverse the order if the first pair suggests a preference. Check motion, how noticeable the disappearing galaxies are, seconds 23–27 and time to dismiss. Record sender counters and whole-helper traffic separately. A faster sender alone is insufficient to change the default.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 

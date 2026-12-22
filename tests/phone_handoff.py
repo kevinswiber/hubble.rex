@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare PNG8 transfers or image scales in one Rex pane on a Mac.
+"""Compare PNG8 transfers, image scales or adaptive policies in one Rex pane on a Mac.
 
 Two 30-second flights. Use an unmetered link even with --visual. A key or
 click during a flight cancels the comparison. Only Hubble reads the terminal.
@@ -19,6 +19,7 @@ import rex_traffic as meter
 from flight_profile import check_deadlines, field_raster, fresh_rows, interval_stats, summarize
 
 SCALE = 0.25
+BUDGET_MBPS = 15
 
 
 def sender_windows(rows):
@@ -39,6 +40,36 @@ def sender_windows(rows):
                f"max {longest:.1f} ms at {end / 1e6:.3f}s")
 
 
+def paced_report(rows, stats):
+    # A byte budget can place a frame between ticks. Measure how well camera
+    # time tracks actual placements instead of scoring every long gap as late.
+    yield (f"  p95 camera step vs sender interval error {stats['motion_error_p95_ms']:.2f} ms  "
+           f"longest interval {stats['fresh_worst_ms']:.1f} ms")
+    # One inline image at most per tick. A resize can interrupt an upload.
+    # Count only completed uploads, but include all time spent writing.
+    allowance = BUDGET_MBPS * 1_000_000 // (8 * 30)
+    sent = written = uploads = large = longest = 0
+    for row in rows:
+        if row["uploads"] > uploads and row["upload_bytes"] - sent > allowance:
+            large += 1
+        longest = max(longest, row["write_us"] - written)
+        sent, written, uploads = row["upload_bytes"], row["write_us"], row["uploads"]
+    yield (f"  {large}/{uploads} uploads above {allowance:,} B per frame  "
+           f"longest write {longest / 1000:.2f} ms")
+    for name, key in (("density", "crowd_changes"), ("rate", "rate_changes")):
+        at = [f"{b['elapsed_us']/1e6:.2f}s" for a, b in zip(rows, rows[1:]) if b[key] != a[key]]
+        yield f"  {name} changes {', '.join(at) if at else 'none'}"
+    yield (f"  peak fade of optional galaxies {stats['max_crowd_fade'] / 10:.1f}%  "
+           f"final {rows[-1]['crowd_fade'] / 10:.1f}%  "
+           f"expired ticks {rows[-1]['expired_ticks']}  skipped ticks {rows[-1]['skipped_ticks']}")
+    images = fresh_rows(rows)
+    for start, end in ((0, 10), (10, 20), (20, 30), (23, 27)):
+        times = [r["elapsed_us"] for r in images if start * 1e6 <= r["elapsed_us"] < end * 1e6]
+        span = times[-1] - times[0] if times else 0
+        hz = f"{(len(times) - 1) * 1e6 / span:.2f} Hz" if span else "no interval"
+        yield f"  {start:>2}-{end}s  {len(times)} fresh  {hz}"
+
+
 @dataclass
 class Run:
     medium: str
@@ -46,28 +77,43 @@ class Run:
     before: str = ""
     traffic: Optional[meter.Traffic] = None
     scale: float = SCALE
+    policy: Optional[str] = None
 
     def describe(self):
         last = self.rows[-1]
-        stats = summarize(self.rows, check_poses=(30, 1))
+        label = f"{self.medium}  scale={self.scale}"
+        if self.policy:
+            if not {"crowd_changes", "crowd_fade"} <= last.keys():
+                raise ValueError("rebuild hubble-hd to record adaptive transitions")
+            stats = summarize(self.rows, check_pacing=(30, 1, BUDGET_MBPS))
+            if self.policy == "1" and (last["crowd_changes"] or stats["max_crowd_fade"]):
+                raise ValueError("unexpected density change in the rate-only control")
+            label += f"  adaptive={self.policy}  mbps={BUDGET_MBPS}"
+        else:
+            stats = summarize(self.rows, check_poses=(30, 1))
         if stats["fresh_hz"] is None:
             raise ValueError("no elapsed time between placements")
         lines = [
-            f"{self.medium}  scale={self.scale}  resizes={last['resizes']}",
+            f"{label}  resizes={last['resizes']}",
             placement.pane_history(self.rows, self.scale),
             f"  {last['skies']} fresh  {stats['fresh_hz']:.2f} Hz  {stats['fresh_late']} gaps >50 ms  "
             f"{stats['process_cpu_pct']:.1f}% Hubble CPU  {last['shm_waits']} shared waits",
-            f"  p95 timing error {stats['fresh_p95_error_ms']:.2f} ms  "
-            f"p99 {stats['fresh_p99_error_ms']:.2f} ms  "
-            f"{stats['fresh_short']} gaps below half a period  "
-            f"total write time {last['write_us'] / 1000:.1f} ms",
-            f"  PTY upload bytes {last['upload_bytes']}  shared bytes {last['shared_bytes']}",
         ]
-        if "fresh_wake_p95_error_ms" in stats:
-            lines.append(f"  p95 wake interval error {stats['fresh_wake_p95_error_ms']:.2f} ms  "
-                         f"write change {stats['fresh_write_change_p95_ms']:.2f} ms  "
-                         f"remaining error {stats['fresh_residual_p95_error_ms']:.2f} ms")
-        lines.extend(sender_windows(self.rows))
+        write = f"total write time {last['write_us'] / 1000:.1f} ms"
+        upload = f"  PTY upload bytes {last['upload_bytes']}  shared bytes {last['shared_bytes']}"
+        if self.policy:
+            lines.append(f"{upload}  {write}")
+            lines.extend(paced_report(self.rows, stats))
+        else:
+            lines.append(f"  p95 timing error {stats['fresh_p95_error_ms']:.2f} ms  "
+                         f"p99 {stats['fresh_p99_error_ms']:.2f} ms  "
+                         f"{stats['fresh_short']} gaps below half a period  {write}")
+            lines.append(upload)
+            if "fresh_wake_p95_error_ms" in stats:
+                lines.append(f"  p95 wake interval error {stats['fresh_wake_p95_error_ms']:.2f} ms  "
+                             f"write change {stats['fresh_write_change_p95_ms']:.2f} ms  "
+                             f"remaining error {stats['fresh_residual_p95_error_ms']:.2f} ms")
+            lines.extend(sender_windows(self.rows))
         if self.traffic is None:
             return "\n".join(lines)
         return "\n".join(lines + [
@@ -78,18 +124,18 @@ class Run:
         ])
 
 
-def record(target, medium, scale=SCALE):
+def record(target, medium, scale=SCALE, policy=None):
     with (meter.samples(target.pid) if target is not None else nullcontext()) as take:
         if take is not None:
             idle, start = take(), take()
             meter.step(idle, start)
-        result = placement.run_flight(scale, 0, medium)
+        result = placement.run_flight(scale, 0, medium, adaptive=policy or "0", mbps=BUDGET_MBPS if policy else 0)
         finished = time.monotonic()
         rows = placement.read_flight(result)
         last = rows[-1]
         if not last["limit_reached"]:
             return None
-        run = Run(medium, rows, scale=scale)
+        run = Run(medium, rows, scale=scale, policy=policy)
         if take is not None:
             run.traffic = meter.measure(take, start, finished, observe=True, after=3)
             run.before = meter.interval(idle, start)
@@ -106,13 +152,19 @@ def record(target, medium, scale=SCALE):
 def comparison(runs, quiet):
     # A missing image changes both totals. Never compare totals by lining up
     # row numbers or assume that two flights of the same duration are equal.
-    if not quiet:
+    if not quiet and runs[0].traffic is not None:
         return "Stream changed or unconfirmed. Read the flights separately."
     sizes = {(r["width"], r["height"]) for run in runs for r in run.rows}
     if any(run.rows[-1]["resizes"] for run in runs) or len(sizes) != 1:
         return "Pane changed. Read the flights separately."
     if any(r["uploads"] != r["skies"] for run in runs for r in run.rows):
         return "Upload and fresh image counts differ. Read the flights separately."
+    if any(run.traffic is not None and not run.traffic.bytes_out for run in runs):
+        return "No outbound traffic in a flight. Check which helper serves this pane."
+    if runs[0].policy:
+        if not any(row["crowd_fade"] for run in runs for row in run.rows):
+            return "No placed image recorded a fade. This pair did not exercise the density change."
+        return "Pacing can change camera positions. Compare whole flights and the 23-27s window separately."
     a, b = (fresh_rows(run.rows) for run in runs)
     if [r["pose_us"] for r in a] != [r["pose_us"] for r in b]:
         return "Camera positions or images differ. Read the flights separately."
@@ -134,8 +186,6 @@ def comparison(runs, quiet):
         reference, trial = by_medium["png8"], by_medium["shm-png8"]
         label = "shared vs inline"
         matched = "images"
-    if not all(run.traffic.bytes_out for run in runs):
-        return "No outbound traffic in a flight. Check which helper serves this pane."
     change = 100 * (trial.traffic.bytes_out / reference.traffic.bytes_out - 1)
     return (f"Whole helper bytes out, {label} {change:+.1f}% over {len(a)} matched {matched}. "
             "Check idle and after traffic for other activity.")
@@ -150,24 +200,29 @@ def traffic_target():
     return target
 
 
-def compare(reverse=False, visual=False, scales=False):
+def compare(reverse=False, visual=False, scales=False, adaptive=False):
     target = None if visual else traffic_target()
-    if scales:
-        order = [("png8", placement.PHONE_SCALE), ("png8", SCALE)]
+    if adaptive:
+        order = [("png8", placement.PHONE_SCALE, "1"), ("png8", placement.PHONE_SCALE, "crowd")]
+    elif scales:
+        order = [("png8", placement.PHONE_SCALE, None), ("png8", SCALE, None)]
     else:
-        order = [("png8", SCALE), ("shm-png8", SCALE)]
+        order = [("png8", SCALE, None), ("shm-png8", SCALE, None)]
     if reverse:
         order.reverse()
     note = ("Traffic measurement off. Three seconds between flights." if visual else
             "Keep the pane idle until the report appears. Three extra samples follow each flight.")
-    print("Two 30-second flights at 30 Hz, seed 3. Use an unmetered link.\n"
+    print("Two 30-second flights targeting 30 Hz, seed 3. Use an unmetered link.\n"
           f"{note}\n"
           "A key or click during a flight stops the pair. Use Ctrl-C during the pause.", flush=True)
+    if adaptive:
+        print(f"Both use a {BUDGET_MBPS} Mb/s terminal budget. Gaps include deliberate pacing.", flush=True)
     runs, reports = [], []
     try:
-        for number, (medium, scale) in enumerate(order, 1):
-            print(f"{number}. {medium} scale={scale}", flush=True)
-            run = record(target, medium, scale)
+        for number, (medium, scale, policy) in enumerate(order, 1):
+            extra = f" adaptive={policy}" if policy else ""
+            print(f"{number}. {medium} scale={scale}{extra}", flush=True)
+            run = record(target, medium, scale, policy)
             if run is None:
                 print("Stopped before the timer. No further flights.")
                 return
@@ -186,18 +241,24 @@ def compare(reverse=False, visual=False, scales=False):
             scope = "Traffic unmeasured." if visual else "Whole Mac Rex Tailscale helper."
             print(f"{scope} Sender times only. Pane pixels -> image pixels.")
             print("\n".join(reports))
-    print(placement.compare_images(*(run.rows for run in runs), scales=scales))
-    if visual:
-        return
-    message, quiet = meter.stream_report(target, final)
-    print(message)
+    if not adaptive:
+        print(placement.compare_images(*(run.rows for run in runs), scales=scales))
+        if visual:
+            return
+    quiet = None
+    if not visual:
+        message, quiet = meter.stream_report(target, final)
+        print(message)
     print(comparison(runs, quiet))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scales", action="store_true", help="compare inline PNG8 at 0.21875 then 0.25")
-    parser.add_argument("--reverse", action="store_true", help="send shared PNG8 first, or 0.25 first with --scales")
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--scales", action="store_true", help="compare inline PNG8 at 0.21875 then 0.25")
+    pair.add_argument("--adaptive", action="store_true",
+                      help=f"compare rate only then fade first at 0.21875 with a {BUDGET_MBPS} Mb/s PNG8 budget")
+    parser.add_argument("--reverse", action="store_true", help="run the chosen pair in reverse order")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--visual", action="store_true", help="skip traffic measurement and allow multiple apps")
     mode.add_argument("--check", action="store_true", help="count apps on built-in Tailscale without flying")
@@ -210,7 +271,7 @@ def main():
         return
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run in the Mac Rex terminal pane you are watching over Tailscale")
-    compare(args.reverse, args.visual, args.scales)
+    compare(args.reverse, args.visual, args.scales, args.adaptive)
 
 
 if __name__ == "__main__":

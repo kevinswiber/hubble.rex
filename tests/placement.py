@@ -19,15 +19,15 @@ from flight_profile import field_raster, fresh_rows, gap_timing, read_trace, sum
 
 BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
 PHONE_SCALE = 0.21875
-SETTINGS = ("scene=field", "seed=3", "mode=filtered",
-            "fps=30", "speed=1", "detail=2", "adaptive=0", "mbps=0", "seconds=30")
+SETTINGS = ("scene=field", "seed=3", "mode=filtered", "fps=30", "speed=1", "detail=2")
 
 
-def run_flight(scale, delay, medium):
+def run_flight(scale, delay, medium, *, adaptive="0", mbps=0):
     # Leave the terminal attached to the child. Only the small CSV written
     # to standard error on exit goes through a pipe.
-    return subprocess.run([str(BINARY), *SETTINGS, f"format={medium}", f"scale={scale}", f"place_ms={delay}",
-                           "--trace"], stderr=subprocess.PIPE, text=True)
+    return subprocess.run([str(BINARY), *SETTINGS, f"adaptive={adaptive}", f"mbps={mbps}", "seconds=30",
+                           f"format={medium}", f"scale={scale}", f"place_ms={delay}", "--trace"],
+                          stderr=subprocess.PIPE, text=True)
 
 
 def read_flight(result):

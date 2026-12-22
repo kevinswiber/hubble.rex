@@ -93,6 +93,8 @@ The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motio
 
 ### Comparing remote settings
 
+To [compare adaptive settings](field-pressure.md#compare-the-policies-in-one-rex-pane), run `python3 tests/phone_handoff.py --adaptive --visual`. This compares lowering the rate with fading galaxies first under a deliberate 15 Mb/s terminal upload limit. It takes about a minute and skips the single-app requirement for measuring traffic. Watch for a change in the background as well as the motion.
+
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
 Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.
