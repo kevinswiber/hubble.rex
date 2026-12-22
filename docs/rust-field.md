@@ -75,13 +75,16 @@ Use `format=png`, `format=png8`, `format=zlib` or `format=shm` to force a transf
 
 Try `fps=30 scale=0.25 format=png8` on a phone that struggles with the default. The [first iPhone comparison](rex-traffic.md#one-minute-on-an-iphone) showed smoother motion and lower traffic at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain. The viewer reported a few small stutters in the [106.7-second follow-up](rex-profile.md#iphone-follow-up-with-png8).
 
+If you still see pauses, try **`scale=0.21875`** at the same 30 Hz. The viewer noticed no stalls or jitter during [one ten-second iPhone flight](rex-traffic.md#a-smaller-image-on-the-iphone). The smaller image can lose fine stars. The 0.25 reference also had two pane resizes, so the effect of scale alone is still open.
+
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
-Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. All three choices keep Filtered sampling and normal camera speed.
+Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 --stats
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 --stats
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 --stats
 ```
 
 For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.

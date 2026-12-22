@@ -6,7 +6,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
-**On a phone that stalls**, keep the field and try `fps=30 scale=0.25 format=png8`. The [first phone comparison](rex-traffic.md#one-minute-on-an-iphone) favored this option for motion and traffic. The [new palette](rex-traffic.md#keeping-color-in-bright-galaxies) improved bright areas offline. Keep automatic transfer for full color and lower saver CPU on this Mac.
+**On a phone that stalls**, keep the field and try `fps=30 scale=0.25 format=png8`. The [first phone comparison](rex-traffic.md#one-minute-on-an-iphone) favored this option for motion and traffic. Try [0.21875](rex-traffic.md#a-smaller-image-on-the-iphone) if pauses persist. The [new palette](rex-traffic.md#keeping-color-in-bright-galaxies) improved bright areas offline. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
 ## 1. Establish the visual reference · complete
 
@@ -118,9 +118,15 @@ In the [ten-second iPhone control](rex-traffic.md#ten-seconds-on-the-iphone), th
 
 **Decision.** Keep the phone reference and the optional controller. In a [simulated 20 Mbit/s terminal](rex-traffic.md#can-we-keep-30-hz-under-write-pressure), 0.21875 scale at 30 Hz preserved nearly every update. At 0.25 the controller deliberately slowed to 15 Hz and saved more CPU. Use these results to pick a trial. They can't predict how the phone will display it.
 
+## 14. Try a smaller image at 30 Hz
+
+The viewer noticed no stalls or jitter during the [ten-second iPhone run at 0.21875](rex-traffic.md#a-smaller-image-on-the-iphone). Hubble sent 299 new images with a maximum interval of 36.447 ms. It spent 173 ms writing, down from 7,293 ms at 0.25. The second run had no resizes. Neither showed a sustained transfer after exit. We also reproduced and fixed a [log lookup failure](rex-traffic.md#measure-a-remote-flight) caused by different state directories in the shell and the running Mac server.
+
+**Decision.** Offer 0.21875 as an explicit option for motion. Keep 0.25 in the phone example and leave the Mac settings alone. A short smooth run doesn't tell us whether the link changed, what detail the viewer lost, or how a longer flight behaves.
+
 ## Next comparison
 
-**Change only the phone's scale.** Repeat the [ten-second control at 0.21875](rex-traffic.md#can-we-keep-30-hz-under-write-pressure). Keep 30 Hz, seed 3 and PNG8. Compare motion and lost detail with 0.25 as well as fresh updates, missed deadlines, time spent writing and traffic after exit. If the result favors 0.21875, compare in reverse order before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
+**Reverse the phone order.** Run [0.21875 then 0.25](rex-traffic.md#a-smaller-image-on-the-iphone) in the same settled pane at 30 Hz, seed 3 and PNG8. Check fine stars and bright shading alongside motion, fresh updates, missed deadlines, write time and traffic after exit. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 
 **Separate a late wake from late painting.** The longest new gap skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. The [gap report](rex-profile.md#split-a-sender-gap) now separates these phases for each interval. In the next comparison, collect traces in both orders on the same power source. Keep the same timing instrumentation in both builds. Check whole deadlines missed, deliberate skips, shared-image waits, painter CPU and write time around each gap. A single run in each build can't tell whether the new code changed the frequency of long holds.
 

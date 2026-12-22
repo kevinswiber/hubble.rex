@@ -8,7 +8,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
@@ -22,8 +22,8 @@ import time
 REX = ("rex", "--autostart=false", "--timeout=3s")
 
 
-def read(*args):
-    return subprocess.check_output(args, text=True, timeout=5, stderr=subprocess.DEVNULL)
+def read(*args, env=None):
+    return subprocess.check_output(args, text=True, timeout=5, stderr=subprocess.DEVNULL, env=env)
 
 
 @dataclass(frozen=True)
@@ -77,6 +77,8 @@ def server_log(target, limit):
     # The detached log command can fail inside a Rex pane even when the
     # local server identifies its own log. Never persist records or print
     # identifiers. Only use the known local server for the fallback.
+    if not isinstance(target.log_path, str):
+        raise ValueError("invalid server log path")
     log = Path(target.log_path)
     try:
         if log.is_absolute() and log.suffix == ".log" and not log.is_symlink() and log.is_file():
@@ -149,9 +151,16 @@ def stream_report(initial, final):
             delay = final.listed[1] + 1 - time.time()
             if 0 < delay <= 1:
                 time.sleep(delay)
-            status = json.loads(read(*REX, "-S", final.endpoint, "server", "status", "--json"))
+            # A login shell can set XDG_STATE_HOME after the app launched
+            # the server. Only this pinned lookup needs the Mac default.
+            env = os.environ.copy()
+            if not final.log_path:
+                env.pop("XDG_STATE_HOME", None)
+            status = json.loads(read(*REX, "-S", final.endpoint, "server", "status", "--json", env=env))
             if not isinstance(status, dict) or status.get("instance_id") != final.server:
                 raise ValueError("server changed before the log read")
+            if not final.log_path:
+                final = replace(final, log_path=status.get("log_path") or "")
         lines = server_log(final, 4096)
     except (OSError, subprocess.SubprocessError, ValueError):
         reason = "server log unavailable"

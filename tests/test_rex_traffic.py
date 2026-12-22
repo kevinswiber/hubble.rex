@@ -126,12 +126,41 @@ class Traffic(unittest.TestCase):
         final = replace(target, listed=listing(44))
         with patch.object(meter.time, "time", return_value=final.listed[1]+0.25), \
                 patch.object(meter.time, "sleep") as wait, patch.object(meter, "server_log") as logs, \
-                patch.object(meter, "read", return_value='{"instance_id":"other"}') as read:
+                patch.object(meter, "read", return_value='{"instance_id":"other","log_path":"/wrong.log"}') as read:
             self.assertEqual(meter.stream_report(target, final),
                              ("Tailscale data_connects=unknown (server log unavailable)", False))
             wait.assert_called_once_with(0.75)
-            read.assert_called_once_with(*meter.REX, "-S", target.endpoint, "server", "status", "--json")
+            read.assert_called_once()
+            self.assertEqual(read.call_args.args, (*meter.REX, "-S", target.endpoint, "server", "status", "--json"))
             logs.assert_not_called()
+
+    def test_pane_state_directory_can_hide_the_mac_server_log(self):
+        target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", listed=listing(2))
+        line = ("2026/12/21 15:10:{} INFO  control request complete listener=unix "
+                "request_id={} rpc_status=200 netapi_method=client.list")
+        shell = {"XDG_STATE_HOME": "/private/shell", "HOME": "/private/home"}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(meter.os.environ, shell, clear=True):
+            path = meter.Path(directory) / "server.log"
+            path.write_text("\n".join((BEFORE, line.format("02", 1), line.format("44", 2), AFTER)))
+            status = json.dumps(dict(instance_id="server", log_path=str(path)))
+            with patch.object(meter.subprocess, "check_output", return_value=status) as run:
+                self.assertEqual(meter.stream_report(target, replace(target, listed=listing(44))),
+                                 ("Tailscale data_connects=0 max_per_node_block=0", True))
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0], (*meter.REX, "-S", target.endpoint, "server", "status", "--json"))
+                self.assertEqual(run.call_args.kwargs["env"], {"HOME": "/private/home"})
+            # A server with a working custom state directory keeps it.
+            custom = replace(target, log_path=str(path))
+            with patch.object(meter.subprocess, "check_output", return_value='{"instance_id":"server"}') as run:
+                self.assertTrue(meter.stream_report(custom, replace(custom, listed=listing(44)))[1])
+                self.assertEqual(run.call_args.kwargs["env"], shell)
+            self.assertEqual(dict(meter.os.environ), shell)
+
+    def test_malformed_recovered_path_does_not_abort_traffic_reporting(self):
+        target = meter.Helper("server", 42, "now", frozenset(), "unix:///private/socket", listed=listing(2))
+        with patch.object(meter, "read", return_value='{"instance_id":"server","log_path":["private"]}'):
+            self.assertEqual(meter.stream_report(target, replace(target, listed=listing(44))),
+                             ("Tailscale data_connects=unknown (server log unavailable)", False))
 
     def test_unreadable_log_falls_back_only_to_the_local_server(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(meter, "read", return_value="local\n") as read:
