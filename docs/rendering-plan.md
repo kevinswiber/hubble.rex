@@ -6,7 +6,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
-**On a Mac**, keep 0.375 for fine stars. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
+**On a Mac**, keep 0.375 for fine stars. Try [`format=shm-zlib`](rex-transfers.md) to lower server CPU at the same quality if Hubble has room to do the compression. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
 
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
@@ -184,9 +184,13 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **Compression dominates the server when the Mac watches.** The [profile](rex-server-profile.md) found 12,001 of 14,320 running samples in the compressor during the full Rust flight. We saw none there with LuaJIT. An unattached server also had a much smaller CPU difference. The app itself still needs a separate profile. Rex [acknowledged the inline PNG samples](rex-traffic.md#does-rex-refuse-these-pngs) at both phone scales and the Mac reference size.
 
+## 27. Move compression into Hubble · complete
+
+**Keep `format=shm-zlib` opt-in.** [Five Mac trials](rex-transfers.md) held Filtered at 0.375 and 60 Hz. Compressing the shared object cut CPU across all three processes by 7.0% overall and 13.9% during seconds 25–28. The window reader saw all 1,740 camera positions in each shared trial. The saver itself used more CPU, and an inline zlib control cost more overall. The default stays on raw shared RGB when the probe succeeds.
+
 ## Next comparison
 
-**Can Hubble compress the same image more cheaply?** Compare raw shared RGB, inline zlib and a compressed shared object. Check exact decoded pixels, ownership and cleanup before timing. Hold the 0.375 field at 60 Hz. Measure all three processes and fresh poses, especially during seconds 25–28. Keep the current automatic selection until a candidate improves combined CPU and preserves motion. A 30 Hz control remains useful for estimating what a lower rate saves at unchanged spatial quality.
+**What is the remaining difference from LuaJIT?** Compare the original saver at `135144e` with the compressed Rust field in the same unmarked 45-second test. Include the raw transfer as a control. Inspect startup, the new peak at second 18, the approach at seconds 25–28 and longer window intervals. The shorter marked comparison can't answer that question. Before changing automatic selection, check a slower host and the stream to a real remote viewer. A 30 Hz control remains useful for estimating what a lower rate saves at unchanged spatial quality.
 
 ## Follow-up comparisons
 

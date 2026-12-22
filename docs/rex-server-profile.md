@@ -4,6 +4,8 @@
 
 The [original saver](https://github.com/kevinswiber/hubble.rex/blob/135144e/hubble-hd.lua#L3295-L3336) usually moves a crop over layers already in the terminal. It sends replacement layers inline, normally compressed. The [Rust field](rust-field.md) samples the sky at fractional coordinates for smoother motion and hands Rex a new 759 × 444 RGB image almost 60 times a second. Shared memory keeps those 60.7 MB/s off the PTY. [Rex still compresses shared images for clients](https://www.superlogical.com/rex/changelog#server-1.0.0), even with the viewer on the same Mac.
 
+**We tested a change based on this profile.** In [five matched Mac flights](rex-transfers.md), sending compressed RGB through shared memory brought server CPU down from 49.0% to 17.2% of a core. Hubble took on much of that work. The net saving across Hubble and Rex was 7.0% at the same scale and frame rate.
+
 ## What the profiler saw
 
 One server-only Xcode Time Profiler recording covered both programs in the same foreground pane. Each running sample had a weight of 1 ms. Server and app CPU below come from separate process counters. The last column divides the compressor's sample weight by the length of the interval. All percentages of CPU use one core as 100%.

@@ -657,7 +657,9 @@ python3 tests/terminal.py --rust --check-trace --check-motion --expect-timer --s
 
 **Compare the same pixels with compression on either side of the PTY.** The [server profile](rex-server-profile.md) found a 41-point cost in the compressor alone while the Mac app watched the full field. Without an app the server gap between the two savers was only 2.92 points. [PNG refusals](rex-traffic.md#does-rex-refuse-these-pngs) don't explain these results. The original LuaJIT saver already compresses its replacement layers before handing them to Rex.
 
-An inline zlib transfer adds Base64 and many writes. A compressed shared object could avoid that cost if the server forwards the existing stream. Check that Rex accepts and releases the object, that a viewer sees the right pixels, and how much work remains across all three processes. A lower server number alone would be a poor reason to switch.
+**Keep compressed shared memory available as an option.** [Two pairs in opposite orders](rex-transfers.md) saved 7.0% of combined CPU with the same colors, resolution and camera positions. Hubble's own CPU rose by 23.94 points while the Rex server saved 31.77 points. The Mac app barely changed. An inline zlib control also lowered server CPU, but the extra encoding and writes through the PTY made it the most expensive overall. A private server with no viewer favored raw RGB.
+
+**Check the new peak.** The server was busiest in second 26 with both shared formats. After moving compression into Hubble, combined CPU peaked in second 18, when Hubble was already preparing two galaxies. The saving over the bright approach was 13.9%. The reduction in peak CPU was 8.2%. Neither result tells us how much energy the machine saved.
 
 ## What to record next
 
