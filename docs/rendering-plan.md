@@ -162,9 +162,15 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 **Keep the rate fixed unless there is sustained pressure.** Over [90 seconds in a simulated terminal](rex-profile.md#ninety-seconds-at-the-phone-settings), 13 of 2,692 intervals exceeded 50 ms, with both slow writes and ticks without a new image. The [recorded timings](rex-profile.md#would-this-trace-trigger-a-slowdown) would keep the optional controller at 30 Hz. If visible stalls return, use the [gap report](rex-profile.md#split-a-sender-gap) to separate pacing, worker time and transfer cost. If the sender stays on time, check [network traffic and stream continuity](rex-traffic.md#measure-a-remote-flight) separately.
 
+## 22. Measure the field in a visible Mac pane · complete
+
+**Keep detail 2 as the local reference.** In [four 45-second flights](rex-profile.md#does-lower-detail-help-in-the-mac-app) with equal warm-ups and order 2, 0, 0, 2, detail 0 cut Hubble's mean peak memory by 43%. Combined CPU fell 1.7%. Hubble sent all 10,800 images and the Mac window reader matched 10,799. Neither detail level consistently improved the spacing of window readings. The [decision log](rendering-decisions.md#does-texture-detail-reduce-desktop-cpu) explains where the CPU savings showed up.
+
 ## Next comparison
 
-**Measure the field in a visible Mac pane.** Compare detail 2, 0, 0, 2 in one pane with equal warm-ups and 45 seconds of the same seed, size, speed, transfer and rate. Confirm an unobstructed foreground viewer without a second viewer or idle saver. Record saver, Rex server and app CPU separately, saver peak memory, fresh updates and long/short window intervals. Discard an interrupted run as a timing comparison and record why. Keep remote traffic and app timing separate. The [offline detail sweep](rust-field.md#how-much-memory-can-detail-save) predicts less memory and preparation work. Check whether those savings survive in Rex and whether the change to small stars is acceptable.
+**Does a smaller frame reduce Rex CPU in the full field?** In the measured 2916 × 1705 pane, scale 0.333 would send 674 × 394 pixels instead of 759 × 444 at 0.375. That cuts raw shared RGB by 21.2% per frame, from 1,010,988 to 796,668 bytes. The [7.4% CPU saving in the fixed pass](rex-profile.md#fewer-pixels-at-60-hz) may differ in the field.
+
+For the next foreground session, use [the same procedure](rex-profile.md#reproduce-the-mac-detail-comparison) at detail 2 and 60 Hz with scales 0.375, 0.333, 0.333, 0.375. Check each process, the server peak around second 26, long and short window intervals and missed positions. Compare unmarked images at the bright approach. Keep 0.375 unless the smaller frame saves combined CPU in both orders and preserves acceptable motion and detail. Measure remote traffic separately.
 
 ## Follow-up comparisons
 

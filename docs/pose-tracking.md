@@ -22,6 +22,8 @@ The mark is **diagnostic only**. It changes pixels and compression. Leave it off
 
 **What a pause looked like.** The recording showed pose 819 in 215 consecutive frames spanning 3.570 seconds. The next readable pose, 821, arrived 3.587 seconds after the first 819. The largest gap between successive video timestamps was 18.33 ms. Hubble had sent 820 and 821 in a total of 66.656 ms. In the next 66.7 ms the recording raced through 824, 827, 831 and 833. Those steps covered another 399.8 ms of sender time.
 
+**How far did the recording fall behind over the worst stretch?** From pose 4 to 890, Hubble took 29.534 seconds and the recording took 114.283. The difference of 84.749 seconds was the largest across any pair of matched positions. In [four Mac flights](rex-profile.md#did-detail-change-motion), the largest such difference stayed under 27 ms. The flights used different settings, clients and recording methods. This check distinguishes the timing patterns without assigning a cause.
+
 The effect also occurred between consecutive poses. The recording took 2.902 seconds to move from 812 to 813. Hubble took 33.342 ms. Five of the twelve intervals over a second ended on the very next number. Nine were immediately followed by a step under 25 ms. Short bursts recovered some ground but the delay kept growing overall.
 
 | Between poses 1 and 897 | Hubble, new image placed | iPhone, new number recorded |
@@ -166,12 +168,27 @@ and python3 tests/pose_profile.py "$trace" "$lab/samples.csv" --fps 30 --summary
 
 The importer fits the width to 384 samples and keeps the top 240 rows. Keep the mark and its dark margin visible near the upper left. The Swift reader decodes small batches of grayscale pixels in memory. FFmpeg passes through each frame. The importer checks the decoded timestamps against the displayable packets in presentation order and rejects a mismatch. The CSV contains only `sample_us,pose`, including repeats and `?` for unreadable samples. The movie import needs no live screen capture permission. Hubble itself has no FFmpeg dependency.
 
+## Export the matched poses
+
+To audit timing or compare repeated flights, save one row per sent image from the first readable camera position through the last, inclusive. This example uses the 60 Hz Mac trace. For the phone example, substitute `"$trace"` for `"$lab/flight.csv"` and add `--fps 30`.
+
+```fish
+python3 tests/pose_profile.py "$lab/flight.csv" "$lab/samples.csv" --csv > "$lab/poses.csv"
+```
+
+- `pose` is the camera position. A position skipped by the sender has no row. A sent position the reader missed has a row with zero `reads` and blank observation times.
+- `sender_us` measures time since the first matched placement. `first_us` and `last_us` measure time since the first matched reading on the observer's own clock. Difference successive times **within** each clock. Subtracting one clock from the other can't give end-to-end latency.
+- `reads` includes repeats. `unknown_before` counts unreadable samples since the first reading of the previous distinct position, including those between repeats. It excludes samples outside the matched range.
+
+The [Mac detail comparison](rex-profile.md#did-detail-change-motion) adds a run number and restricts all four [exports](rex-detail-poses.csv) to the same camera range. Check both gaps in time and gaps in coverage. The one missing observation occurred during a short interval.
+
 ## Read the comparison
 
 Use files from the **same run**. Numbers restart with every flight. Supply the actual `--fps` and `--speed` if you changed either. The default report shows every jump, unreadable interval and gap longer than 1½ periods on either clock. `--all` includes ordinary steps. A backwards number, a readable number absent from the trace or a non-increasing sample clock invalidates the comparison.
 
 - `sent` counts newly placed composites. `observed` counts distinct readable poses. `before` and `after` in the summary count sent poses outside the observed range. Exclude those edges from any missing-pose calculation.
 - `sender_span_ms` and `sample_span_ms` cover the same endpoint poses. `span_delta_ms` subtracts the sender span from the observed span. Use `--summary` to see these spans in place of the individual rows. A positive difference means the observer fell behind over that stretch.
+- `max_span_delta_ms` in `--summary` finds a slowdown even if playback later catches up. For each readable row of the [export](#export-the-matched-poses), compute `first_us - sender_us` and subtract the lowest difference seen so far. The largest increase, divided by 1,000, is the extra time the observer took across `delta_poses`. The report gives zero and `-` if there was no increase. Run this calculation separately for each flight.
 - Each row names its two camera numbers. `sender_ms` spans their completed placements. `sample_ms` spans their first readable window observations. `next_ms` measures the following window step. A multi-pose interval can span several ordinary sender writes.
 - `max_send_ms` is the longest interval between **new composites** inside that span. `max_tick` identifies its closing tick in the trace, taking the earliest in a tie. For instance, three regular 16 ms sends can span 48 ms at the window. Check `max_send_ms` before concluding that Hubble paused. A resize can place an old image again, so a gap between new images can span several batches in the [sender report](rex-profile.md#split-a-sender-gap).
 - `repeats` counts extra reads of the earlier number. `unreadable` counts intervening unknown samples. `skipped` counts camera slots absent from the sender and `unseen` counts sent poses without a readable sample between the endpoints.

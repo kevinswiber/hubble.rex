@@ -4,6 +4,7 @@
 import argparse
 import csv
 import math
+import sys
 from pathlib import Path
 
 from flight_profile import read_trace, scheduled_ticks
@@ -14,8 +15,8 @@ def read_samples(source):
         yield int(row["sample_us"]), None if row["pose"] == "?" else int(row["pose"])
 
 
-def compare(rows, samples, fps=60, speed=1):
-    """Compare intervals, never absolute timestamps from different clocks."""
+def align(rows, samples, fps=60, speed=1):
+    """Match sent poses to readings. Each clock starts at its own first match."""
     updates = []
     for i, row in enumerate(rows):
         if "scheduled_us" in row and 1 <= fps <= 60:
@@ -30,8 +31,9 @@ def compare(rows, samples, fps=60, speed=1):
     slots = scheduled_ticks([r["pose_us"] for r in updates], fps, speed)
     index = {slot: i for i, slot in enumerate(slots)}
     steps = []
+    readings = {}
     first = previous = last_sample = None
-    repeats = unreadable = outside = 0
+    unreadable = outside = 0
     for when, pose in samples:
         if when < 0 or (last_sample is not None and when <= last_sample):
             raise ValueError("sample times must increase")
@@ -42,13 +44,15 @@ def compare(rows, samples, fps=60, speed=1):
         if pose not in index or not 0 <= pose <= 65535:
             raise ValueError(f"sampled pose {pose} absent from the marked sender trace")
         if previous is None:
-            first, outside = pose, unreadable
+            first, outside, origin = pose, unreadable, when
+            unreadable = 0
         else:
             before, start = previous
             if pose < before:
                 raise ValueError("sampled pose went backwards")
             if pose == before:
-                repeats += 1
+                readings[pose]["last_us"] = when - origin
+                readings[pose]["reads"] += 1
                 continue
             a, b = index[before], index[pose]
             skipped = pose - before - (b - a)
@@ -68,18 +72,33 @@ def compare(rows, samples, fps=60, speed=1):
                 kind = "unsampled"
             else:
                 kind = "consecutive"
-            steps.append(dict(before=before, after=pose, kind=kind, repeats=repeats,
+            steps.append(dict(before=before, after=pose, kind=kind, repeats=readings[before]["reads"] - 1,
                               unreadable=unreadable, skipped=skipped, unseen=unseen,
                               max_tick=tick, max_send_ms=longest / 1000,
                               sample_ms=(when - start) / 1000,
                               sender_ms=(updates[b]["elapsed_us"] - updates[a]["elapsed_us"]) / 1000))
+        readings[pose] = dict(first_us=when - origin, last_us=when - origin, reads=1,
+                              unknown_before=unreadable)
         previous = pose, when
-        repeats = unreadable = 0
+        unreadable = 0
     if not steps:
         raise ValueError("need at least two distinct readable poses")
     totals = dict(sent=len(slots), observed=len(steps)+1, first=first, last=previous[0],
                   before=index[first], after=len(slots)-index[previous[0]]-1,
-                  outside_unknown=outside+unreadable, trailing_repeats=repeats)
+                  outside_unknown=outside+unreadable, trailing_repeats=readings[previous[0]]["reads"] - 1)
+    # Keep every send between the endpoints, including poses the observer
+    # never read. A skipped camera slot has no send and therefore no row.
+    start = updates[index[first]]["elapsed_us"]
+    missing = dict(first_us=None, last_us=None, reads=0, unknown_before=0)
+    table = [dict(pose=slots[i], sender_us=updates[i]["elapsed_us"] - start,
+                  **readings.get(slots[i], missing))
+             for i in range(index[first], index[previous[0]] + 1)]
+    return totals, steps, table
+
+
+def compare(rows, samples, fps=60, speed=1):
+    """Compare intervals, never absolute timestamps from different clocks."""
+    totals, steps, _ = align(rows, samples, fps, speed)
     return totals, steps
 
 
@@ -95,6 +114,23 @@ def spans(steps):
             f"unseen={sum(step['unseen'] for step in steps)}")
 
 
+def max_span_delta(table):
+    """Find the largest increase in observed time relative to sender time, in µs."""
+    # A stall can be followed by a catch-up before the end of the trace.
+    # Subtract the lowest earlier difference to test every possible start.
+    low, start = 0, table[0]["pose"]
+    best = (0, None, None)
+    for row in table:
+        if row["first_us"] is None:
+            continue
+        delta = row["first_us"] - row["sender_us"]
+        if delta - low > best[0]:
+            best = (delta - low, start, row["pose"])
+        if delta < low:
+            low, start = delta, row["pose"]
+    return best
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
@@ -104,15 +140,23 @@ def main():
     detail = parser.add_mutually_exclusive_group()
     detail.add_argument("--all", action="store_true", help="also show routine consecutive steps")
     detail.add_argument("--summary", action="store_true", help="compare matched time spans without listing gaps")
+    detail.add_argument("--csv", action="store_true", help="export one row per sent image between matched endpoints")
     args = parser.parse_args()
     try:
         with args.trace.open() as source, args.samples.open() as samples:
-            totals, steps = compare(read_trace(source), read_samples(samples), args.fps, args.speed)
+            totals, steps, table = align(read_trace(source), read_samples(samples), args.fps, args.speed)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.error(str(error))
+    if args.csv:
+        writer = csv.DictWriter(sys.stdout, table[0].keys(), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(table)
+        return
     print(" ".join(f"{k}={v}" for k, v in totals.items()))
     if args.summary:
-        print(spans(steps))
+        growth, start, end = max_span_delta(table)
+        poses = f"{start}..{end}" if start is not None else "-"
+        print(f"{spans(steps)} max_span_delta_ms={growth / 1000:.3f} delta_poses={poses}")
         return
     print("before after  sender_ms  max_send_ms  max_tick  sample_ms  next_ms  repeats  unreadable  skipped  unseen  result")
     for i, step in enumerate(steps):

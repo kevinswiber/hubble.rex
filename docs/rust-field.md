@@ -220,6 +220,8 @@ We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ra
 
 Detail 0 cut the test process peak by **50%** and preparation CPU by **57%** relative to 2. The 1.17 CPU seconds saved over 45 seconds of travel would amount to about 2.6 percentage points of a core for preparation alone at normal speed. Per-frame CPU changed little. These offline values exclude terminal work and measure CPU time on one thread. The timed flight above reports elapsed paint time with concurrent work and whole-process CPU.
 
+The [foreground Mac comparison](rex-profile.md#does-lower-detail-help-in-the-mac-app) found a similar saving with Rex displaying the flight. Detail 0 brought Hubble's mean peak down from 87.27 to 49.68 MiB and saved 2.82 percentage points of a core in the saver. The combined CPU cost of Hubble, the Rex server and the Mac app fell by 1.7%. Both settings sent the same number and size of frames.
+
 Detail changes where small stars and bright regions form. At six seconds, just 0.36% of color channels differed by more than eight levels between detail 0 and 2. At 23.5 seconds that rose to 7.13%. Detail 1 does not always look closer to 2. Keep the choice fixed for a flight. Try 0 first when memory matters. Keep 2 as the visual reference. See [the decision log](rendering-decisions.md#why-port-the-field-first) for the cache, camera and transition checks.
 
 ## Reproduce the checks

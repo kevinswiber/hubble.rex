@@ -1,10 +1,66 @@
 # Where does the time go in Rex?
 
+**For the full field, keep detail 2 for image quality.** In the [Mac detail comparison](#does-lower-detail-help-in-the-mac-app), detail 0 saved 43% of Hubble's peak memory. CPU across Hubble and Rex fell 1.7%. The window timings favored a different setting in each pair.
+
+## Earlier fly-through measurements
+
 Switching the Rust fly-through from PNG to shared RGB [saved 17% across Hubble and Rex](#same-pane-both-orders). Even with that saving, the Rust flight used **9.7% more total CPU** than the [original LuaJIT saver](#original-luajit-and-rust-in-the-mac-app). Most of the extra work showed up in the Rex server. In a separate foreground comparison [scale 0.333 saved 7.4%](#fewer-pixels-at-60-hz) over 0.375.
 
 Those Mac app comparisons used the earlier Filtered renderer. The [updated flight](#checking-the-new-camera-clock) eliminated two sources of uneven motion in Hubble. In a [new Mac app comparison](rex-traffic.md), shared RGB used 17.8% less combined CPU while inline PNG saved 5.1% of the bytes Rex delivered to the app. Repeated window checks [coincided with most of the longest gaps](rex-traffic.md#a-measurement-that-can-introduce-jitter).
 
 The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex server 1.1.0-snapshot.3518 and Mac app 1.0.2-snapshot.2468. Each trial ran once in the order shown within each group. We used release builds, normal speed, seed 3, a 24.3-second run and no upload limit unless otherwise noted. CPU includes user and kernel work, with 100% equal to one core. The figures exclude the window compositor and GPU. We did not measure power or network traffic.
+
+## Does lower detail help in the Mac app?
+
+**Yes for memory.** Lowering `detail` changes the textures Hubble prepares for approaching galaxies. Both settings still handed Rex a 759 × 444 RGB image every frame. In the same foreground pane, the mean of the two saver peaks fell from 87.27 to 49.68 MiB. That saved 37.59 MiB. Compare the small stars and dust in the [offline images](rust-field.md#how-much-memory-can-detail-save) before choosing a setting.
+
+| Run | Detail | Hubble CPU | Server CPU | App CPU | Combined | Hubble peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 26.60% | 48.43% | 38.76% | 113.79% | 87.83 MiB |
+| 2 | 0 | 23.75% | 49.23% | 40.31% | 113.29% | 49.05 MiB |
+| 3 | 0 | 24.22% | 49.94% | 39.29% | 113.45% | 50.31 MiB |
+| 4 | 2 | 27.02% | 49.69% | 40.13% | 116.84% | 86.70 MiB |
+
+**Less CPU in Hubble, a small change overall.** Hubble used 26.81% of one core at detail 2 and 23.99% at detail 0, a 10.5% reduction. The two Rex processes together accounted for 77% of the total at detail 2. The three-process sum went from 115.31% to 113.37%. Detail 0 saved 0.50 percentage points in the first pair and 3.39 in the second. Two pairs give a direction here, with considerable variation in the size of that saving.
+
+![Per-second CPU curves for both detail levels. In second 18 Hubble uses 75.9% of a core at detail 2 and 42.3% at detail 0. In second 26 the Rex server uses about 76% at either setting.](rex-detail.svg)
+
+**Where did the saving come from?** The [offline flights](field-poses.csv) labeled `final2` and `final0` each prepared eight large textures in six one-second intervals starting at 0, 8, 18, 29, 37 and 44 seconds. In the live comparison, those six intervals accounted for 1.117 of the 1.269 CPU seconds Hubble saved on average. To reproduce that 88% estimate, sum `saver_pct × span_us / 100000000` over the [one-second samples](rex-detail-cpu.csv) in each run, then take the difference between the two means. Repeat for just the six intervals. The offline times come from a separate quarter-second camera grid. This grouping can locate bursts but can't time individual background jobs.
+
+The **Rex server peaked in second 26 in all four runs**, eight seconds after Hubble's own peak. Each image occupied 1,010,988 bytes in shared memory, including through that peak. Server CPU ranged from 75.4% to 78.0% of one core during that second. The [earlier fixed pass](rex-traffic.md#from-the-saver-to-the-mac-app) shows why server-to-app traffic is worth measuring separately. This comparison didn't measure that stream or establish the cause of the peak.
+
+### Did detail change motion?
+
+**No consistent improvement.** Hubble placed all 2,700 camera positions at both settings in both orders. The Mac window reader identified 10,799 of the 10,800 sent images within the common endpoints. The sender's longest gap was 22.122 ms. The observer saw 342 intervals above 25 ms. Every one ended on the next camera position.
+
+| Run | Detail | Sender p95 | Window p95 | Window max | Over 25 ms | Under 12.5 ms | Long then short |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 17.462 ms | 24.726 ms | 27.777 ms | 85 | 261 | 14 |
+| 2 | 0 | 18.481 ms | 22.992 ms | 28.937 ms | 57 | 160 | 11 |
+| 3 | 0 | 18.141 ms | 25.012 ms | 34.792 ms | 141 | 409 | 41 |
+| 4 | 2 | 18.593 ms | 19.447 ms | 27.803 ms | 59 | 157 | 8 |
+
+**The threshold matters.** Of the 342 long intervals, 278 lasted at most 26 ms. Only two exceeded 30 ms and one exceeded two 60 Hz periods. In run 3, the window went 34.792 ms between first readings of 157 and 158. Hubble sent them 17.138 ms apart. The only unobserved image, pose 1,523 in that same flight, fell between first readings just 20.047 ms apart. Counting only long gaps would have missed it.
+
+**Did the window fall further behind over time?** The [largest increase over any stretch](pose-tracking.md#read-the-comparison) was 21.874, 25.139, 23.869 and 26.616 ms in run order. In the last flight, Hubble took 26.984 seconds from pose 10 to 1,629 and the observer took 27.011 seconds. That rules out a buildup like the one in the [slow phone recording](pose-tracking.md#what-reached-the-iphone-recording) between the measured endpoints. A constant delay would be invisible to this test.
+
+Of 327 distinct poses ending a long interval, 312 did so once, 15 twice and none in all four runs. Even the two adjacent flights at detail 0 had 57 and 141 long intervals, with only three ending at the same position. This gives little reason to optimize a particular galaxy for jitter. Capture timing can contribute to this variation. The reader can't say which changes appeared on the physical display.
+
+### Reproduce the Mac detail comparison
+
+On 21 December 2026 a Mac with an M4 Max, macOS 27.2.1, AC power and a 120 Hz display ran Rex server `1.1.0-snapshot.3642` and Mac app `1.0.2-snapshot.2489`. We used the release renderer from `9011bd2` and the [window reader](pose-tracking.md#observe-a-dedicated-mac-window) at `80e3f78`. The pane stayed at 108 × 31 cells or 2916 × 1705 pixels.
+
+1. Use one dedicated foreground pane. Check that the Mac owns it, is its only size requester and has no other window covering it before and after each flight. The reader watches for loss of focus during the run. Keep [window queries outside the timing interval](rex-traffic.md#a-measurement-that-can-introduce-jitter).
+2. In order 2, 0, 0, 2, start a fresh warm-up at the same detail before every measurement. Launch Hubble after the observer signals readiness. Use 3.3 seconds of observation with a 3.9-second timer for each warm-up. Then observe a fresh process for 45.3 seconds with a 45.9-second timer. The extra time keeps the final observed images inside the flight. The marks change pixels, so use separate unmarked stills for judging quality.
+3. Sample cumulative user plus kernel CPU with `proc_pid_rusage` for each process every 100 ms over 45 seconds, checking process start times. The first samples were 6–22 ms after launch. Divide the difference by actual elapsed time. One core is 100%. The [run totals](rex-detail.csv) cover whole processes, including unrelated work. The combined column excludes the observer (4.1–4.3%), WindowServer and GPU. We didn't subtract idle CPU. Saver peak RSS comes from `wait4` across the full timed child.
+4. Match each [sender trace to its observations](pose-tracking.md#export-the-matched-poses). Use the same first 45 seconds of camera motion, poses 0 through 2,699, in each flight. Take successive differences of `sender_us` and separately of nonblank `first_us` in the [matched readings](rex-detail-poses.csv). Each clock starts at its own first match. Use nearest-rank p95. Count a long-then-short pair when a gap over 25 ms is followed immediately by one under 12.5 ms. No unreadable samples occurred between these endpoints.
+
+Run each timed flight in the dedicated pane with a fresh output file. This example uses detail 2.
+
+```fish
+set trace (mktemp)
+./rust/target/release/hubble-hd --trace scene=field mode=filtered format=shm fps=60 seed=3 scale=0.375 speed=1 mbps=0 adaptive=0 --mark-poses detail=2 seconds=45.9 2>$trace
+```
 
 ## An iPhone viewing the full field
 

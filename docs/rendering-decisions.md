@@ -610,8 +610,14 @@ The longest second-flight gap ended at 17.660 seconds. The closing tick spent 25
 
 The [90-second local check](rex-profile.md#ninety-seconds-at-the-phone-settings) sustained 29.94 fresh images per second at 0.25. Its longest gap included a slow write. Another spanned a tick with no new image. Neither example tells us what happened in the phone pair. The [pressure check](rex-profile.md#would-this-trace-trigger-a-slowdown) found too few late samples across two adjacent windows to justify dropping to 15 Hz. Leave adaptation opt-in.
 
+## Does texture detail reduce desktop CPU?
+
+**Keep detail 2 for quality. Choose 0 when memory matters.** In [four foreground flights](rex-profile.md#does-lower-detail-help-in-the-mac-app), detail 0 cut Hubble's peak memory by 43% and its own CPU by 10.5%. About 88% of that CPU saving came in the six seconds when the [offline renderer](field-poses.csv) prepared large textures. Both settings sent all 2,700 images per flight at the same dimensions. Neither consistently improved the [spacing of window observations](rex-profile.md#did-detail-change-motion).
+
+The Rex server and app used about three quarters of the measured CPU. The server peaked eight seconds after Hubble in every flight. Lowering detail left that peak nearly unchanged and saved just 1.7% across the three processes. Changing the number of pixels per frame is a better next test for reducing the work Rex does. Keep detail fixed during a flight so small stars stay in place.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
 
-In the [original LuaJIT comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app), the fixed Rust pass used 34.5 percentage points less of a core, while Rex used 43.9 points more. Most of that increase was in the server. That comparison predates the full field. Measure the field, server and viewer together before claiming a saving over LuaJIT. A remote connection still needs its own link measurements.
+In the [original LuaJIT comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app), the fixed Rust pass used 34.5 percentage points less of a core, while Rex used 43.9 points more. Most of that increase was in the server. That comparison predates the full field. A claim about savings over LuaJIT still needs a fresh LuaJIT baseline alongside the full field on the same Rex version. A remote connection needs its own link measurements.

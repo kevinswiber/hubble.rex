@@ -6,11 +6,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 import pose_movie
-from pose_profile import compare, read_samples, spans
+from pose_profile import align, compare, max_span_delta, read_samples, spans
 
 
 def trace(*slots):
@@ -19,6 +20,43 @@ def trace(*slots):
 
 
 class PoseProfile(unittest.TestCase):
+    def test_export_preserves_unsampled_sends_but_omits_skips_and_unmatched_ends(self):
+        rows = trace(0, 1, 2, 4, 5, 6)
+        samples = [(10, None), (50, 1), (60, 1), (75, None), (100, 4),
+                   (120, None), (135, 4), (160, 5), (165, 5), (180, None)]
+        totals, steps, table = align(rows, iter(samples))
+        self.assertEqual(totals["outside_unknown"], 2)
+        self.assertEqual(totals["trailing_repeats"], 1)
+        self.assertEqual([(s["skipped"], s["unseen"]) for s in steps], [(1, 1), (0, 0)])
+        self.assertEqual(table, [
+            dict(pose=1, sender_us=0, first_us=0, last_us=10, reads=2, unknown_before=0),
+            dict(pose=2, sender_us=16000, first_us=None, last_us=None, reads=0, unknown_before=0),
+            dict(pose=4, sender_us=32000, first_us=50, last_us=85, reads=2, unknown_before=1),
+            dict(pose=5, sender_us=48000, first_us=110, last_us=115, reads=2, unknown_before=1),
+        ])
+
+    def test_csv_only_writes_validated_relative_times(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sender = Path(folder) / "sender.csv"
+            observer = Path(folder) / "observer.csv"
+            sender.write_text("ticks,batches,skies,elapsed_us,pose_us\n"
+                              "1,1,1,90000,0\n2,2,2,120000,33333\n3,3,3,151000,66667\n")
+            observer.write_text("sample_us,pose\n1000,0\n2000,0\n60000,2\n")
+            cmd = [sys.executable, "-B", str(Path(__file__).with_name("pose_profile.py")),
+                   str(sender), str(observer), "--fps", "30", "--csv"]
+            self.assertEqual(subprocess.check_output(cmd, text=True),
+                             "pose,sender_us,first_us,last_us,reads,unknown_before\n"
+                             "0,0,0,1000,2,0\n1,30000,,,0,0\n2,61000,59000,59000,1,0\n")
+            summary = subprocess.check_output([*cmd[:-1], "--summary"], text=True)
+            self.assertIn("span_delta_ms=-2.000 ", summary)
+            self.assertIn("max_span_delta_ms=0.000 delta_poses=-", summary)
+            with observer.open("a") as f:
+                f.write("90000,1\n")
+            bad = subprocess.run(cmd, text=True, capture_output=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("backwards", bad.stderr)
+            self.assertEqual(bad.stdout, "")
+
     def test_spans_use_matching_endpoints_and_include_repeats_and_jumps(self):
         _, steps = compare(trace(0, 1, 2, 3, 4, 5), [
             (50, None), (500, 1), (900500, 1), (1000500, 2), (1001500, None),
@@ -26,6 +64,17 @@ class PoseProfile(unittest.TestCase):
         self.assertEqual(spans(steps),
                          "sender_span_ms=48.000 sample_span_ms=2010.000 span_delta_ms=1962.000 "
                          "sample_max_ms=1010.000 sample_gt_1s=1 unreadable=1 unseen=1")
+
+    def test_max_span_delta_finds_a_pause_even_after_catching_up(self):
+        # The observer gains 10 ms, loses 30, then gains 30 by the end.
+        _, _, table = align(trace(0, 1, 2, 3, 4, 5), [
+            (0, 0), (6000, 1), (28000, 2), (68000, 3), (69000, 3), (70000, 5)])
+        self.assertEqual(max_span_delta(table), (30000, 1, 3))
+        self.assertEqual(max_span_delta(table[:2]), (0, None, None))
+
+    def test_max_span_delta_can_cross_an_unobserved_send(self):
+        _, _, table = align(trace(0, 1, 2, 3), [(0, 0), (56000, 2), (72000, 3)])
+        self.assertEqual(max_span_delta(table), (24000, 0, 2))
 
     def test_repeat_skip_and_unreadable_are_different(self):
         samples = read_samples(StringIO(
