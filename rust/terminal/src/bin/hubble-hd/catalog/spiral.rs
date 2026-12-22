@@ -3,8 +3,8 @@
 use super::{
     Kind,
     light::{
-        COOL, DUST, Density, GLOW, Lamp, Light, Noise, Rgb, SCATTER, Sample, WARM, fade, mix, pick,
-        picture,
+        COOL, Cloud, DUST, Density, GLOW, Lamp, Light, Noise, Rgb, SCATTER, Sample, WARM, fade,
+        mix, pick, picture_with_clouds,
     },
 };
 use crate::{
@@ -114,12 +114,34 @@ impl Spiral {
         }
     }
 
+    fn layers<'a>(&self, noise: &'a Noise) -> [Cloud<'a>; 4] {
+        let [ox, oy] = self.origin;
+        [
+            noise.layer(2.3, [ox, oy], 3),
+            noise.layer(13., [oy, ox], self.octaves),
+            noise.layer(31., [ox, oy], 3).shift(20., 60.),
+            noise.layer(2.6, [ox, oy], 2).shift(50., 0.),
+        ]
+    }
+
     pub(super) fn sample(&self, noise: &Noise, u: f32, v: f32, r: f32) -> Sample {
+        // Tidal distortions break the regular sampling grid.
+        self.shade(noise, u, v, r, self.layers(noise).map(|c| c.at(u, v)))
+    }
+
+    fn shade(
+        &self,
+        noise: &Noise,
+        u: f32,
+        v: f32,
+        r: f32,
+        [wave, patches, tufts, hue]: [f32; 4],
+    ) -> Sample {
         let [ox, oy] = self.origin;
         let angle = v.atan2(u);
         let rr = r + self.lopsided[0] * u + self.lopsided[1] * v;
         let winding = self.tight * ((rr + 0.07).ln() - self.reference);
-        let wave = noise.clouds(2.3 * u + ox, 2.3 * v + oy, 3) - 0.5;
+        let wave = wave - 0.5;
         let phase = -(self.arms * (angle - winding)
             + self.rough * 6. * wave * (rr * 2.5).min(1.)
             + self.offset)
@@ -142,8 +164,6 @@ impl Spiral {
         let fu = su + 0.07 * (noise.clouds(su * 6. + oy, sv * 6. + ox, 2) - 0.5);
         let fv = sv + 0.07 * (noise.clouds(su * 6. + ox + 40., sv * 6. + oy + 40., 2) - 0.5);
         let beads = noise.clouds(su * 6.5 + ox, sv * 6.5 + oy, 3).powi(2);
-        let patches = noise.clouds(u * 13. + oy, v * 13. + ox, self.octaves);
-        let tufts = noise.clouds(u * 31. + ox + 20., v * 31. + oy + 60., 3);
         let flake = noise.clouds(fu * 11. + ox + 90., fv * 11. + oy, 4);
         let scrap = smooth(0.4, 0.78, flake);
         let rim = gaussian((flake - 0.45) / 0.03);
@@ -238,7 +258,7 @@ impl Spiral {
         // A fraction of the young stars are in front of the dust. The old
         // population shines through it and loses blue light fastest.
         let aged = mix(self.warm, [0.84, 0.8, 0.9], (rr * 1.7).min(1.));
-        let hue = smooth(0.35, 0.7, noise.clouds(u * 2.6 + ox + 50., v * 2.6 + oy, 2));
+        let hue = smooth(0.35, 0.7, hue);
         let fresh = mix(self.cool[0], self.cool[1], hue);
         let rgb = std::array::from_fn(|k| {
             let through = (-dust * self.veil[k]).exp();
@@ -282,9 +302,10 @@ pub(super) fn paint(kind: Kind, seed: u64, size: u32, relief: f32) -> Raster<3> 
         bright: disk.core,
         strength: relief,
     };
-    picture(
+    picture_with_clouds(
         size,
-        |u, v, r| disk.sample(&noise, u, v, r),
+        disk.layers(&noise),
+        |u, v, r, clouds| disk.shade(&noise, u, v, r, clouds),
         |light, stars, births| disk.scatter(&mut rng, light, stars, births),
         SCATTER,
         Some(lamp),

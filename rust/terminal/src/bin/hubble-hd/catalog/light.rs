@@ -1,9 +1,13 @@
 //! A galaxy is painted once in linear light. Dust catches the light from
 //! the nucleus, stars and nebulae are added, then a pyramid spreads the glow.
+mod grid;
+
 use crate::{
     galaxy::{Random, smooth},
     raster::Raster,
 };
+pub(super) use grid::Cloud;
+use grid::Grid;
 use std::{f32::consts::TAU, sync::LazyLock};
 
 pub(super) type Rgb = [f32; 3];
@@ -45,6 +49,24 @@ pub(super) fn fade(r: f32, from: f32) -> f32 {
 
 type NoiseRow = [[f32; 2]; 256];
 
+#[derive(Clone, Copy)]
+struct Axis {
+    cell: u8,
+    weight: f32,
+}
+
+impl Axis {
+    #[inline]
+    fn new(x: f32) -> Self {
+        let base = x.floor();
+        let t = x - base;
+        Self {
+            cell: base as i32 as u8,
+            weight: t * t * (3. - 2. * t),
+        }
+    }
+}
+
 /// Periodic value noise. The offsets between octaves prevent the small
 /// details lining up at the center of the lattice.
 pub(super) struct Noise(Box<[NoiseRow; 256]>);
@@ -65,14 +87,11 @@ impl Noise {
 
     #[inline]
     pub(super) fn at(&self, x: f32, y: f32) -> f32 {
-        let (ix, iy) = (x.floor(), y.floor());
-        let curve = |v: f32| v * v * (3. - 2. * v);
-        let (u, v) = (curve(x - ix), curve(y - iy));
-        let (x, y) = ((ix as i32 & 255) as usize, (iy as i32 & 255) as usize);
-        let [a, da] = self.0[y][x];
-        let [b, db] = self.0[(y + 1) & 255][x];
-        let top = a + da * u;
-        top + (b + db * u - top) * v
+        let (x, y) = (Axis::new(x), Axis::new(y));
+        let [a, da] = self.0[y.cell as usize][x.cell as usize];
+        let [b, db] = self.0[y.cell.wrapping_add(1) as usize][x.cell as usize];
+        let top = a + da * x.weight;
+        top + (b + db * x.weight - top) * y.weight
     }
 
     #[inline]
@@ -489,30 +508,52 @@ pub(super) fn picture(
     glow: f32,
     lamp: Option<Lamp>,
 ) -> Raster<3> {
+    picture_with_clouds(size, [], |u, v, r, _| paint(u, v, r), scatter, glow, lamp)
+}
+
+fn center(i: usize, size: u32) -> f32 {
+    (i as f32 + 0.5) * (2. / size as f32) - 1.
+}
+
+/// Compute the regular clouds a row at a time. The scatter pass can
+/// revisit arbitrary pixels on a density tie, so evaluate those few
+/// points directly from the same cloud parameters.
+pub(super) fn picture_with_clouds<const N: usize>(
+    size: u32,
+    clouds: [Cloud<'_>; N],
+    paint: impl Fn(f32, f32, f32, [f32; N]) -> Sample,
+    scatter: impl FnOnce(&mut Light, &Density, &Density),
+    glow: f32,
+    lamp: Option<Lamp>,
+) -> Raster<3> {
     let mut light = Light::new(size);
     let mut dust = lamp
         .filter(|lamp| lamp.strength > 0.)
         .map(|lamp| Dust::new(size, lamp));
-    let step = 2. / size as f32;
     // The paint function is deterministic and does not advance the RNG.
-    let sample_at = |i: usize, j: usize| {
-        let u = (i as f32 + 0.5) * step - 1.;
-        let v = (j as f32 + 0.5) * step - 1.;
+    let position = |i: usize, j: usize| {
+        let u = center(i, size);
+        let v = center(j, size);
         let r = (u * u + v * v).sqrt();
-        (r < 1.).then(|| paint(u, v, r))
+        (r < 1.).then_some((u, v, r))
     };
+    let sample_at =
+        |i, j| position(i, j).map(|(u, v, r)| paint(u, v, r, clouds.map(|c| c.at(u, v))));
     let stars_at = |x, y| sample_at(x, y).unwrap_or_default().stars;
     let births_at = |x, y| sample_at(x, y).unwrap_or_default().births;
     let mut first = Density::new(size, &stars_at);
     let mut second = Density::new(size, &births_at);
+    let mut grids = clouds.map(|c| Grid::new(size, c));
     let (mut stars, mut births) = (0_f64, 0_f64);
     for j in 0..size as usize {
+        let values = grids.each_mut().map(|g| g.row(center(j, size)));
         let mut thick = dust.as_mut().map(Dust::next_row);
         let row = &mut light.pixels[j * size as usize..][..size as usize];
         for (i, pixel) in row.iter_mut().enumerate() {
-            let Some(sample) = sample_at(i, j) else {
+            let Some((u, v, r)) = position(i, j) else {
                 continue;
             };
+            let sample = paint(u, v, r, values.map(|row| row[i]));
             let index = j * size as usize + i;
             *pixel = sample.rgb;
             first.map[index] = Density::prefix(sample.stars);
@@ -527,6 +568,7 @@ pub(super) fn picture(
             dust.shade(&mut light, j);
         }
     }
+    drop(grids);
     let count = light.pixels.len() as f64;
     first.mean = (stars / count) as f32;
     second.mean = (births / count) as f32;

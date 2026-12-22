@@ -697,6 +697,33 @@ Use sender timing to detect work that runs late or writes that block. Inferring 
 
 **Check the observer's own schedule.** In those same runs, 35 of 44 reading gaps over two periods began within six camera steps of a [periodic foreground and client check](rex-stored.md#did-the-measurement-affect-the-gaps). Excluding the nine CPU seconds containing checks didn't reverse the CPU result. Preserve the raw intervals, distinguish gaps between samples from repeated readings and offset the checks across future trials.
 
+## Can we prepare galaxies more cheaply?
+
+**Reuse work along each row of a galaxy.** The [Mac runs](rex-stored.md) had a CPU peak in second 18. Two large galaxies need textures around then. In the [fixed camera test](rust-field.md#reproduce-the-checks), preparing that pair took 615 ms of one thread. The new code took 546 ms. Across eight textures it saved **295 ms of CPU, or 14.9%**. Spread over 45 seconds at normal speed, that's about **0.66 percentage points of one core**.
+
+The [cloud generator](../rust/terminal/src/bin/hubble-hd/catalog/light/grid.rs) blends four corners for each level of detail. Nearby image rows often lie between the same two rows of corners. Save the horizontal blends for both rows and interpolate vertically until the next boundary. Then reuse the previous bottom row as the new top. This works for regular grids. Distorted coordinates and individual density checks still use the point sampler. Keep the order of floating-point operations, including any offsets. Tiny changes can affect which stars get drawn.
+
+| Fixed camera test | Direct | Reused rows |
+| --- | ---: | ---: |
+| CPU for eight portraits | 1.989 s | 1.693 s |
+| Irregular galaxy at 8.75 s | 237 ms | 119 ms |
+| Pair at 18.25 s | 615 ms | 546 ms |
+| Dwarf at 44.25 s | 68 ms | 53 ms |
+| Drawing per sampled frame | 3.136 ms | 3.123 ms |
+| Peak resident memory | 79.56 MiB | 80.41 MiB |
+
+**Test the whole set.** Caching just the coordinates gave essentially the same result as the first control (1.837 vs 1.836 s). An intermediate build saved time on spirals and irregulars but the dwarf took 80–82 ms instead of 64–68. Applying row reuse to the dwarf too brought every measured group below its control in both orders.
+
+**How we checked.** On 22 December 2026, M4 Max on AC, macOS 27.2.1, Rust 1.100.0, we ran [the control](https://github.com/kevinswiber/hubble.rex/commit/99d97e86ab36c0dfa32318ee7364d207b2a7f344), rows, rows, control. Use [the four runs](field-clouds.csv) in that order. Each `s…_ns` column gives thread CPU at the quarter-second sample where the test prepared one or two textures. Sum only those six columns for preparation. Divide the four drawing layers' combined time by 180 for frame cost. Each run matched all 180 [reference RGB checksums](field-poses.csv) from `final2` and the same job counts. Five full RGB stills from runs 3 and 4 matched byte for byte. These samples finish preparation synchronously. A real flight runs that work in the background.
+
+**One timed check, without Rex.** In the [test terminal](../tests/terminal.py), run the release binaries in the same size pane, control first.
+
+```fish
+python3 tests/terminal.py --rust --check-trace --check-motion --expect-timer --seconds 29.5 --pane 108x31x27x55 -- scene=field seed=3 mode=filtered scale=0.375 fps=60 detail=2 speed=1 mbps=0 adaptive=0 format=shm-zlib seconds=28
+```
+
+We saved each trace and the [reader's](../tests/shm_reader.py) existing decoded RGB checksums in upload order after exit. All uploads were placed once. Both image checksums and compressed lengths matched at all 1,676 shared camera positions. The control skipped one position near 9.5 s. Its longest sender interval was 33.410 ms against 22.355 ms with reuse. The p95 absolute interval error went from 1.903 to 1.981 ms. Hubble used 53.88% then 52.89% of one core between first and last trace rows. A single pair gives little evidence about rare stalls. Neither the Rex server nor a viewer ran in that test.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

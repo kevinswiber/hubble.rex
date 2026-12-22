@@ -5,7 +5,10 @@ mod tides;
 
 use super::{
     Kind,
-    light::{COOL, DUST, GLOW, Light, Noise, Rgb, SCATTER, Sample, WARM, fade, mix, pick, picture},
+    light::{
+        COOL, DUST, GLOW, Light, Noise, Rgb, SCATTER, Sample, WARM, fade, mix, pick, picture,
+        picture_with_clouds,
+    },
 };
 use crate::{
     galaxy::{Random, smooth},
@@ -155,14 +158,17 @@ fn dwarf(f: &Field, rng: &mut Random) -> Raster<3> {
     } else {
         [1., 0.9, 0.7]
     };
-    picture(
+    picture_with_clouds(
         f.size,
-        |u, v, r| {
+        [
+            f.noise.layer(3., [f.ox, f.oy], 3),
+            f.noise.layer(6., [f.oy, f.ox], 3),
+        ],
+        |u, v, r, [lumps, tufts]| {
             let m = norm(u * cos + v * sin, (v * cos - u * sin) / flat);
-            let lumps = f.noise.clouds(u * 3. + f.ox, v * 3. + f.oy, 3);
             let thick = (-(m / 0.42).powf(1.8)).exp() * fade(r, 0.3) * (0.5 + lumps);
             let births = if young {
-                thick * smooth(0.55, 0.8, f.tufts(u * 6., v * 6., 3))
+                thick * smooth(0.55, 0.8, tufts)
             } else {
                 0.
             };
@@ -230,26 +236,32 @@ fn irregular(f: &Field, rng: &mut Random) -> Raster<3> {
     } else {
         0.
     };
-    picture(
+    let origin = [f.ox, f.oy];
+    let reverse = [f.oy, f.ox];
+    picture_with_clouds(
         f.size,
-        |u, v, r| {
-            let wu = u + 0.3 * (f.noise.clouds(u * 1.6 + f.ox, v * 1.6 + f.oy, 3) - 0.5);
-            let wv = v + 0.3 * (f.tufts(u * 1.6 + 30., v * 1.6 + 9., 3) - 0.5);
+        [
+            f.noise.layer(1.6, origin, 3),
+            f.noise.layer(1.6, [30., 9.], 3).shift(f.oy, f.ox),
+            f.noise.layer(5.5, origin, f.octaves),
+            f.noise.layer(17., reverse, 4),
+            f.noise.layer(11., origin, 4).shift(5., 8.),
+            f.noise.layer(3., reverse, 2),
+            f.noise.layer(2.6, origin, 2).shift(50., 0.),
+        ],
+        |u, v, r, [warp_x, warp_y, patches, tufts, vein, cloud, hue]| {
+            let wu = u + 0.3 * (warp_x - 0.5);
+            let wv = v + 0.3 * (warp_y - 0.5);
             let a = (wu * cos + wv * sin).powi(2) / span;
             let b = (wv * cos - wu * sin).powi(2) / span;
             let edge = fade(r, 0.45);
             let body = (-(a / 0.8 + b / 0.36).powf(0.75)).exp() * edge;
             let bar = barred * (-a / 0.22 - b / 0.022).exp() * edge;
             let old = 0.42 * body + 0.7 * bar;
-            let patches = f.patches(u * 5.5, v * 5.5);
-            let tufts = f.tufts(u * 17., v * 17., 4);
             let young = body.powf(0.6) * smooth(0.4, 0.72, patches) * (0.15 + 3.2 * tufts * tufts);
-            let thread = f
-                .noise
-                .vein(u * 11. + f.ox + 5., v * 11. + f.oy + 8., 4)
-                .powi(6);
-            let dust = 1.5 * thread * smooth(0.5, 0.7, f.tufts(u * 3., v * 3., 2)) * body;
-            let blue = mix(cool[0], cool[1], f.hue(u, v));
+            let thread = (1. - (2. * vein - 1.).abs()).powi(6);
+            let dust = 1.5 * thread * smooth(0.5, 0.7, cloud) * body;
+            let blue = mix(cool[0], cool[1], smooth(0.35, 0.7, hue));
             let rgb = std::array::from_fn(|k| {
                 (old * warm[k] + 0.3 * young * blue[k]) * (-dust * DUST[0][k]).exp()
             });

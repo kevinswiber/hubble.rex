@@ -229,6 +229,8 @@ The [foreground Mac comparison](rex-profile.md#does-lower-detail-help-in-the-mac
 
 Detail changes where small stars and bright regions form. At six seconds, just 0.36% of color channels differed by more than eight levels between detail 0 and 2. At 23.5 seconds that rose to 7.13%. Detail 1 does not always look closer to 2. Keep the choice fixed for a flight. Try 0 first when memory matters. Keep 2 as the visual reference. See [the decision log](rendering-decisions.md#why-port-the-field-first) for the cache, camera and transition checks.
 
+At detail 2, [reusing cloud calculations](rendering-decisions.md#can-we-prepare-galaxies-more-cheaply) later cut preparation time for those eight textures from 1.989 to 1.693 CPU seconds, with about 0.84 MiB more peak memory. The change preserved every measured frame at that detail. It needs no setting.
+
 ## Reproduce the checks
 
 On macOS or Linux, build the release executable above. The pseudo-terminal test answers Kitty probes, reads shared images and checks motion, timing and cleanup without opening a graphical window.
