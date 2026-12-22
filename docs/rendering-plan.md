@@ -340,6 +340,10 @@ In [two pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad) the
 
 We [checked the suggested fixes](remote-checklist.md) against the live field and the projects that inspired them. An isolated Rex server answered `CSI 5 n` after placement without an app attached. A reply cannot tell us when an iPad displayed the image. Over 897 transitions in the unmarked iPad replay, zero full-width rows matched anywhere in the previous image. Unchanged 32 × 32 tiles covered 0.052% of the area. Keep whole images and measure what the viewer receives before changing pacing.
 
+## 63. Establish a smooth iPad reference · recording matched
+
+The viewer described the [marked flight](pose-tracking.md#what-reached-the-ipad-recording) as smooth throughout. From pose 12 through 898 the movie took 2.23 ms longer than Hubble over 29.53 s. Three of 873 recorded changes showed a repeat span more than a frame longer than the corresponding sender interval. The largest occurred during ordinary writes and the recording caught up by pose 687. Keep the existing profile. Use this run as a control if a visibly jittery one becomes available.
+
 ## Next milestone
 
 **Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.

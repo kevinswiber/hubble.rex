@@ -62,6 +62,8 @@ On 22 December we ran [`tests/placement.py --ipad`](rust-field.md#compare-placem
 
 **What remains open?** Location and time changed together. Variation in network delivery is plausible. We have no path, traffic, client queue or presentation measurements from these pairs. We can't distinguish Wi-Fi conditions from other changes in Rex, the device or the connection. If the symptom recurs, correlate it with [viewer and connection information](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same settings. A [recording](pose-tracking.md#how-long-did-one-pose-repeat) can show repeated images, but a gap between samples alone doesn't establish a pause.
 
+**A separate marked run looked smooth throughout.** The [iPad recording](pose-tracking.md#what-reached-the-ipad-recording) matched the preferred settings at immediate placement. The sender had eight delay and catch-up pairs. The biggest recorded hold came at another time, and the recording caught up within seven camera steps.
+
 **Setup check.** In a [private terminal](../tests/terminal.py) we shortened both commands to 1.4 seconds. Each produced 40 images. The decoded PNG8 checksums matched the trace, and the trace checksums and byte counts matched the offline reference at all 40 poses.
 
 ## How much would the extra detail cost?

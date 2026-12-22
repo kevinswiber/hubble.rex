@@ -6,6 +6,8 @@ At 60 Hz the next image is due in about 16.7 ms. Suppose the window holds pose 8
 
 For a readable clock and a matching trace, [record one iPad flight](#record-one-ipad-flight). For a quick visual check, add `--overlay` alone to a Filtered flight with `mbps=0`. Both marks are optional.
 
+The [smooth iPad run](#what-reached-the-ipad-recording) and the [iPhone run that fell behind](#what-reached-the-iphone-recording) give two examples. Both senders averaged about 30 Hz. The recordings show very different motion.
+
 | Sender | Window observations | Result |
 | --- | --- | --- |
 | 80, 81 | 80, 80, 81 | `consecutive` with one repeat. Measure from the first observation of 80. |
@@ -26,6 +28,7 @@ Both marks are **diagnostic only**. They change pixels and compression. Leave th
 | --- | --- | ---: | ---: | ---: |
 | [Mac scale test, run 4](rex-scale-poses.csv) | 2454 → 2455 | 16.700 ms | 39.405 ms | 0 ms |
 | [Mac scale test, run 2](rex-scale-poses.csv) | 2122 → 2123 | 16.686 ms | 27.985 ms | 18.942 ms |
+| [iPad recording](ipad-poses.csv) | 680 → 682 | 68.971 ms | 183.334 ms | 166.667 ms |
 | [iPhone recording](iphone-poses.csv) | 819 → 821 | 66.656 ms | 3,586.667 ms | 3,570.000 ms |
 
 **Look inside the interval.** The report's `sample_gap_ms` is the largest gap between adjacent timestamps in the original sample stream, including repeated and unreadable markers. For example, a 60 ms transition could be two samples 60 ms apart or four samples 20 ms apart with the first pose repeated. Only the second has readings that show the earlier pose persisted. The compact CSV drops intermediate timestamps, so retain the original samples for this check.
@@ -47,11 +50,53 @@ For each change, take the last old reading and the first new reading. The change
 | Matched observations | Eligible pairs | Apparent delays followed by catch-up | Fit one delay | Largest separation |
 | --- | ---: | ---: | ---: | ---: |
 | [Mac window](rex-poses.csv), 60 Hz sender | 1,452 | 75 | 70 | 1.237 ms at pose 784 |
+| [iPad recording](ipad-poses.csv), 30 Hz sender | 843 | 101 | 72 | 14.104 ms at pose 43 |
 | [Earlier iPhone recording](iphone-poses.csv), 30 Hz sender | 328 | 25 | 0 | 2,851.658 ms at pose 813 |
 
-For the Mac, combine consecutive rows of each pose into first and last `window_us` readings. There were no unreadable samples inside that flight. The phone data already use the [export format](#export-the-matched-poses). The earlier Mac table [below](#what-reached-the-mac-window) counts long intervals above 1½ periods, a different threshold.
+For the Mac, combine consecutive rows of each pose into first and last `window_us` readings. There were no unreadable samples inside that flight. Both mobile recordings already use the [export format](#export-the-matched-poses). The earlier Mac table [below](#what-reached-the-mac-window) counts long intervals above 1½ periods, a different threshold.
 
-**Limits.** A fit leaves sampling as a possible explanation. A separation shows how much the relative timing had to vary, assuming faithful sample timestamps, ordered images and clocks running at the same rate. Delivery, drawing and the recorder itself can each contribute. These older measurements tell us how to interpret a recording. Neither measures the [unrecorded iPad pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad).
+**Limits.** A fit leaves sampling as a possible explanation. A separation shows how much the relative timing had to vary, assuming faithful sample timestamps, ordered images and clocks running at the same rate. Delivery, drawing and the recorder itself can each contribute. The marked iPad flight was separate from the [unrecorded placement pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad).
+
+## What reached the iPad recording
+
+**The viewer saw smooth motion throughout.** In the [marked run](#record-one-ipad-flight) on 22 December 2026, Hubble sent all 899 camera positions in order. From pose 12 through 898 the sender took 29.532770 seconds and the recording took 29.535000 seconds. The difference grew by just **2.23 ms** over that span. The recording briefly fell behind and caught up. We can't measure the initial delay.
+
+![Hubble sent every pose from 680 to 687 in 234.994 ms. In 233.334 ms the iPad recording showed 680 five times, then 682, 685, 686 and 687.](ipad-poses.svg)
+
+**The biggest repeat came during ordinary writes.** At 22.702 s on Hubble's clock, pose 680 started the stretch above. Hubble sent 681 and 682 after intervals of 35.372 and 33.599 ms. Those writes took 2.288 and 2.600 ms. In the movie, five readings of 680 spanned 166.667 ms. The next number was 682. By 687, the two elapsed times from 680 differed by just 1.660 ms. The chart starts each clock separately. It shows recovery without estimating network latency.
+
+**The biggest sender gap had a different outcome.** Hubble finished placing 246 at 8.259 s after a 57.157 ms interval, then sent 247 just 10.052 ms later. The recording went from 245 straight to 247. Across those two steps Hubble took 67.209 ms and the movie took 66.667 ms. We can't tell whether the display showed 246 between samples.
+
+### Check holds across missing positions
+
+The [four-pose test](#could-sampling-alone-explain-a-stutter) misses the event at 680 because 681 has no reading. Use a second check. For each pair of successive **observed** positions, subtract the sender's time between those same positions from the span of repeat readings of the first one. Include every intervening send. Exclude unreadable intervals and the gap from the final repeat to the next new image. A gap with only one reading of the old image contributes no positive excess.
+
+Three intervals exceeded one extra 30 Hz period (33⅓ ms) in the [iPad timing table](ipad-poses.csv).
+
+| Poses | Between sends | Between first readings | Span of repeats | Extra time in repeats |
+| --- | ---: | ---: | ---: | ---: |
+| 680 → 682 | 68.971 ms | 183.334 ms | 166.667 ms | 97.696 ms |
+| 697 → 698 | 35.627 ms | 133.333 ms | 100.000 ms | 64.373 ms |
+| 869 → 871 | 66.128 ms | 133.333 ms | 116.666 ms | 50.538 ms |
+
+Each included at least one 50 ms interval between movie samples. A recorder can repeat frames and change the workload. These observations don't tell us which changes were visible in person or where a delay arose.
+
+| Observer | Extra time over one target period | Largest excess |
+| --- | ---: | ---: |
+| [Mac window](rex-poses.csv), 60 Hz | 0 of 1,454 | 2.050 ms |
+| [iPad movie](ipad-poses.csv), 30 Hz | 3 of 873 | 97.696 ms |
+| [Earlier iPhone movie](iphone-poses.csv), 30 Hz | 333 of 629 | 3,503.344 ms |
+
+The flights used different settings and capture methods. Use these figures to distinguish an occasional repeat from sustained delay. The threshold is a reporting convention. The viewer's smooth rating is a reason to avoid reducing quality on the strength of an isolated repeat or late frame.
+
+### Check the iPad measurements
+
+The pane stayed at 1600 × 2160 with 390 × 527 images. The [command](../tests/placement.py) used the Filtered field, seed 3, 30 Hz, standard PNG8, scale 0.2925, `crowd=0.5`, immediate placement and no adaptation. The sender reported 30.001 Hz, 91,775,011 upload bytes, 40.3% Hubble CPU, eight long then short pairs and no expired ticks.
+
+- We matched all 1,534 displayable HEVC samples against their presentation timestamps on a 1/600 s clock. Two additional packets carried the discard flag. We read 1,398 markers in order with no unreadable samples inside the match. The 135 samples before it and one after it had no readable marker.
+- [The export](ipad-poses.csv) contains 887 sends from 12 through 898. The movie showed 874 distinct positions. Thirteen inside the range went unobserved. The first 12 sends lie outside the match. Missing observations cannot establish dropped frames.
+- To reproduce the tables, use [`--summary`](#read-the-comparison) at the original rate. From an [export](#export-the-matched-poses), take adjacent rows with readings and skip pairs where the second has nonzero `unknown_before`. Subtract the difference in `sender_us` from the first row's `last_us - first_us`. Count differences strictly greater than one period. The Mac data require grouping window samples by pose first.
+- For the chart, align the first readings of 680. The five readings in the movie fell at 0, 16.667, 66.667, 116.667 and 166.667 ms. The remaining dots use first readings through 687. Only the endpoints of a repeat survive in the CSV.
 
 ## What reached the iPhone recording
 
@@ -245,6 +290,7 @@ Use files from the **same run**. Numbers restart with every flight. Supply the a
 - `sender_span_ms` and `sample_span_ms` cover the same endpoint poses. `span_delta_ms` subtracts the sender span from the observed span. Use `--summary` to see these spans in place of the individual rows. A positive difference means the observer fell behind over that stretch.
 - `max_span_delta_ms` in `--summary` finds a slowdown even if playback later catches up. For each readable row of the [export](#export-the-matched-poses), compute `first_us - sender_us` and subtract the lowest difference seen so far. The largest increase, divided by 1,000, is the extra time the observer took across `delta_poses`. The report gives zero and `-` if there was no increase. Run this calculation separately for each flight.
 - `bracketed_pairs` counts [eligible pairs](#could-sampling-alone-explain-a-stutter). Of these, `sample_recoveries` counts long then short steps in the first readings. `constant_delay_fits` counts how many of those allow one offset. `max_separation_us` is the largest positive difference between the latest lower bound and earliest upper bound. `separation_pose` names the middle pose of that pair, or `-` if none had a positive separation.
+- `repeat_checks` counts [readable steps including jumps](#check-holds-across-missing-positions). `repeat_excess_gt_period` counts steps where the repeat span exceeded the sender interval by more than one period at the target rate. `max_repeat_excess_us` and `repeat_excess_poses` give the largest positive excess and its endpoints, or zero and `-` if none.
 - Each row names its two camera numbers. `sender_ms` spans their completed placements. `sample_ms` spans their first readable window observations. `next_ms` measures the following window step. A multi-pose interval can span several ordinary sender writes.
 - `sample_gap_ms` uses the same endpoints as `sample_ms`. It can be large even when both endpoints have the same number of readings as usual. `sample_gap_max_ms` in `--summary` gives the largest such gap in the matched span. Both exclude samples before the first match and after the first reading of the final pose.
 - [`repeat_ms`](#how-long-did-one-pose-repeat) spans the first and last observations of the earlier number. Check `unreadable` for holes between observations. In `--summary`, `repeat_max_ms` gives the longest such span and `repeat_gt_1s` counts spans strictly over a second. Compare with `sample_max_ms` and `sample_gt_1s` to see how much evidence of repetition the reader collected. The two maxima can come from different steps.

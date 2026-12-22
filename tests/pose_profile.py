@@ -142,6 +142,30 @@ def max_span_delta(table):
     return best
 
 
+def repeat_excess(table, fps):
+    """How much longer did one image repeat than the sender took to reach the next reading?"""
+    previous = None
+    checks = over = largest = 0
+    poses = "-"
+    for row in table:
+        if not row["reads"]:
+            continue
+        if previous is not None and not row["unknown_before"]:
+            # Include all intervening sends. Count only the time covered
+            # by repeat readings, excluding the gap to the first new image.
+            held = previous["last_us"] - previous["first_us"]
+            excess = held - (row["sender_us"] - previous["sender_us"])
+            checks += 1
+            if excess * fps > 1_000_000:
+                over += 1
+            if excess > largest:
+                largest = excess
+                poses = f'{previous["pose"]}..{row["pose"]}'
+        previous = row
+    return dict(repeat_checks=checks, repeat_excess_gt_period=over,
+                max_repeat_excess_us=largest, repeat_excess_poses=poses)
+
+
 def sampled_recoveries(table, fps):
     """Could one delay from sender to observer explain a long then short step?"""
     pairs = recoveries = fits = largest_us = 0
@@ -197,6 +221,7 @@ def main():
         growth, start, end = max_span_delta(table)
         poses = f"{start}..{end}" if start is not None else "-"
         checks = sampled_recoveries(table, args.fps)
+        checks.update(repeat_excess(table, args.fps))
         extra = " ".join(f"{k}={v if v is not None else '-'}" for k, v in checks.items())
         print(f"{spans(steps)} max_span_delta_ms={growth / 1000:.3f} delta_poses={poses} {extra}")
         return

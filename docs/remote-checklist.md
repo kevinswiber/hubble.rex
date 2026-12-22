@@ -29,6 +29,8 @@ The [Rex data API](https://www.superlogical.com/rex/docs/reference/api#dataconne
 
 ## What would distinguish the remaining causes?
 
+The [smooth iPad reference](pose-tracking.md#what-reached-the-ipad-recording) includes short repeats and one sender interval over 50 ms. The matched spans differed by only 2.23 ms across 29.53 seconds. In the [earlier phone recording](pose-tracking.md#what-reached-the-iphone-recording) the difference grew by 84.67 seconds. Treat sustained growth separately from an isolated hold.
+
 Use [one marked flight](pose-tracking.md#record-one-ipad-flight). If a pose holds and the corresponding sender gap is long, inspect the sender's wake, paint and write times. If the sender stays steady, use the recording timestamps to tell a brief hold followed by recovery from delay that keeps growing. Account for gaps in the recording itself. A screen recording alone still leaves transport, client drawing and capture as possible causes.
 
 On an iPad using Rex's built-in Tailscale, [Settings → Tailscale → Connection](https://www.superlogical.com/rex/docs/reference/ios-settings#setting-tailscale-connection) shows how Rex reaches each device. If Network Diagnostics is already on, note any path change or reconnect near the pause. Keep device names, addresses and logs private. A recording without network diagnostics is still useful.

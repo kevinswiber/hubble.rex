@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 import pose_movie
-from pose_profile import align, compare, max_span_delta, read_samples, sampled_recoveries, spans
+from pose_profile import align, compare, max_span_delta, read_samples, repeat_excess, sampled_recoveries, spans
 
 
 def trace(*slots):
@@ -53,6 +53,8 @@ class PoseProfile(unittest.TestCase):
             self.assertIn("max_span_delta_ms=0.000 delta_poses=-", summary)
             self.assertIn("bracketed_pairs=0 sample_recoveries=0 constant_delay_fits=0 "
                           "max_separation_us=0 separation_pose=-", summary)
+            self.assertIn("repeat_checks=1 repeat_excess_gt_period=0 max_repeat_excess_us=0 "
+                          "repeat_excess_poses=-", summary)
             report = subprocess.check_output(cmd[:-1], text=True).splitlines()
             step = dict(zip(report[1].split(), report[2].split()))
             self.assertEqual(step["sample_gap_ms"], "58.000")
@@ -143,6 +145,27 @@ class PoseProfile(unittest.TestCase):
     def test_max_span_delta_can_cross_an_unobserved_send(self):
         _, _, table = align(trace(0, 1, 2, 3), [(0, 0), (56000, 2), (72000, 3)])
         self.assertEqual(max_span_delta(table), (24000, 0, 2))
+
+    def test_repeat_excess_counts_all_sends_up_to_the_next_readable_pose(self):
+        # The iPad movie sees 680 five times, then 682, then 685. Rebase to zero.
+        rows = [dict(ticks=i+1, skies=i+1, batches=i+1, elapsed_us=t, pose_us=round(i*1e6/30))
+                for i, t in enumerate([0, 35372, 68971, 101779, 135643, 167493])]
+        _, _, table = align(rows, [(0, 0), (16667, 0), (66667, 0), (116667, 0),
+                                   (166667, 0), (183334, 2), (200000, 5), (900000, 5)], 30)
+        self.assertEqual(sampled_recoveries(table, 30)["bracketed_pairs"], 0)
+        self.assertEqual(repeat_excess(table, 30), dict(
+            repeat_checks=2, repeat_excess_gt_period=1, max_repeat_excess_us=97696,
+            repeat_excess_poses="0..2"))
+
+    def test_repeat_excess_uses_the_last_reading_and_excludes_damaged_spans(self):
+        # A gap between two samples alone is not evidence of a repeated frame.
+        _, _, table = align(trace(0, 1, 2, 3), [
+            (0, 0), (100000, 1), (136000, 1), (180000, 2),
+            (190000, None), (500000, 2), (510000, 3)])
+        self.assertEqual(repeat_excess(table, 50), dict(
+            repeat_checks=2, repeat_excess_gt_period=0, max_repeat_excess_us=20000,
+            repeat_excess_poses="1..2"))
+        self.assertEqual(repeat_excess(table, 60)["repeat_excess_gt_period"], 1)
 
     def test_repeat_skip_and_unreadable_are_different(self):
         samples = read_samples(StringIO(
