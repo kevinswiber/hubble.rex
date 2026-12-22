@@ -46,6 +46,19 @@ The **Rex server peaked in second 26 in all four runs**, eight seconds after Hub
 
 Of 327 distinct poses ending a long interval, 312 did so once, 15 twice and none in all four runs. Even the two adjacent flights at detail 0 had 57 and 141 long intervals, with only three ending at the same position. This gives little reason to optimize a particular galaxy for jitter. Capture timing can contribute to this variation. The reader can't say which changes appeared on the physical display.
 
+### Did motion suffer when the server was busiest?
+
+**Long gaps didn't cluster at the server peak.** The [Rex server](rex-detail-cpu.csv) had the same three busiest seconds in each flight, in descending order 26, 27 and 25. The earlier [offline field measurements](field-poses.csv) ranked those seconds in the same order for drawing galaxies, passing stars and gas. The [phone PNG8 study](rex-traffic.md#where-the-phone-images-get-larger) also had its largest mean upload in second 26 at both scales. These tests used different image sizes and transfers. The common peak helps us pick a demanding scene but doesn't tell us which operations cost Rex CPU.
+
+| Seed 3 camera time | Window intervals | Over 25 ms | Share | Longest |
+| --- | ---: | ---: | ---: | ---: |
+| 25 to just before 28 s | 719 | 15 | 2.09% | 27.458 ms |
+| Rest of the four flights | 10,076 | 327 | 3.25% | 34.792 ms |
+
+The one unobserved pose fell inside those three seconds. The counts describe the spacing of readable samples. Shifting both boundaries by six poses in either direction gives 15 or 16 long gaps. Use seconds 25–28 to test CPU and throughput under load. Check motion over the whole flight.
+
+To reproduce the comparison, group the offline `final2` and `final0` rows by whole camera second. Average `galaxies_ns + passage_ns` over the four positions in each second, independently for each detail level. Use the same grouping for [upload bytes](phone-scale.csv). In each run of the [Mac data](rex-detail-poses.csv), exclude blank observations, then assign each interval to the camera time of its closing pose. Poses 1,500 through 1,679 make up the three-second window. CPU sampling began 6–22 ms after launch, so the alignment with camera time is approximate.
+
 ### Reproduce the Mac detail comparison
 
 On 21 December 2026 a Mac with an M4 Max, macOS 27.2.1, AC power and a 120 Hz display ran Rex server `1.1.0-snapshot.3642` and Mac app `1.0.2-snapshot.2489`. We used the release renderer from `9011bd2` and the [window reader](pose-tracking.md#observe-a-dedicated-mac-window) at `80e3f78`. The pane stayed at 108 × 31 cells or 2916 × 1705 pixels.

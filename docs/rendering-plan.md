@@ -170,7 +170,7 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 **Does a smaller frame reduce Rex CPU in the full field?** In the measured 2916 × 1705 pane, scale 0.333 would send 674 × 394 pixels instead of 759 × 444 at 0.375. That cuts raw shared RGB by 21.2% per frame, from 1,010,988 to 796,668 bytes. The [7.4% CPU saving in the fixed pass](rex-profile.md#fewer-pixels-at-60-hz) may differ in the field.
 
-For the next foreground session, use [the same procedure](rex-profile.md#reproduce-the-mac-detail-comparison) at detail 2 and 60 Hz with scales 0.375, 0.333, 0.333, 0.375. Check each process, the server peak around second 26, long and short window intervals and missed positions. Compare unmarked images at the bright approach. Keep 0.375 unless the smaller frame saves combined CPU in both orders and preserves acceptable motion and detail. Measure remote traffic separately.
+For the next foreground session, use [the same procedure](rex-profile.md#reproduce-the-mac-detail-comparison) at detail 2 and 60 Hz with scales 0.375, 0.333, 0.333, 0.375. Check each process during the [busiest three seconds](rex-profile.md#did-motion-suffer-when-the-server-was-busiest). Count long and short window intervals and missed positions across the full flight. Compare unmarked images at the bright approach. Keep 0.375 unless the smaller frame saves combined CPU in both orders and preserves acceptable motion and detail. Measure remote traffic separately.
 
 ## Follow-up comparisons
 
