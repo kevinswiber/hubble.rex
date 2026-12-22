@@ -40,6 +40,42 @@ def sender_windows(rows):
                f"max {longest:.1f} ms at {end / 1e6:.3f}s")
 
 
+def paced_gaps(rows, images):
+    """Report sender timing separately from changes in the 1x camera schedule."""
+    forced = long_gaps = recovered = 0
+    pair = None
+    previous_error = previous_gap = previous_step = 0
+    for a, b in zip(images, images[1:]):
+        gap = b["elapsed_us"] - a["elapsed_us"]
+        if gap > 50_000:
+            long_gaps += 1
+            # Only charge the bytes of a itself, even if a resize interrupted
+            # another upload. Subtract time already spent sending a. Allow
+            # for timestamp truncation as in flight_profile.check_upload_spacing.
+            size = a["upload_bytes"] - (rows[a["ticks"] - 2]["upload_bytes"] if a["ticks"] > 1 else 0)
+            remaining = 8 * size / BUDGET_MBPS - (a["elapsed_us"] - a["wake_us"])
+            if remaining > 50_000 + 1.001:
+                forced += 1
+        # Delay relative to the intended step, then a shorter interval that
+        # makes some of it back. Ignore pairs spanning a viewport change.
+        step = b["pose_us"] - a["pose_us"]
+        error = gap - step if a["resizes"] == b["resizes"] else 0
+        caught_up = min(previous_error, -error)
+        # Ignore sub-resolution differences between the truncated clock
+        # and rounded poses. The report displays hundredths of a millisecond.
+        if caught_up >= 10 and caught_up > recovered:
+            recovered = caught_up
+            pair = (f"  largest delay then catch-up at {a['elapsed_us'] / 1e6:.3f}s  "
+                    f"sender {previous_gap / 1000:.2f}/{gap / 1000:.2f} ms  "
+                    f"camera {previous_step / 1000:.2f}/{step / 1000:.2f} ms  "
+                    f"fade {a['crowd_fade'] / 10:.1f}%")
+        previous_error, previous_gap, previous_step = error, gap, step
+    if long_gaps:
+        yield f"  budget alone required >50 ms for at least {forced}/{long_gaps} long sender intervals"
+    if pair:
+        yield pair
+
+
 def paced_report(rows, stats):
     # A byte budget can place a frame between ticks. Measure how well camera
     # time tracks actual placements instead of scoring every long gap as late.
@@ -56,13 +92,20 @@ def paced_report(rows, stats):
         sent, written, uploads = row["upload_bytes"], row["write_us"], row["uploads"]
     yield (f"  {large}/{uploads} uploads above {allowance:,} B per frame  "
            f"longest write {longest / 1000:.2f} ms")
-    for name, key in (("density", "crowd_changes"), ("rate", "rate_changes")):
-        at = [f"{b['elapsed_us']/1e6:.2f}s" for a, b in zip(rows, rows[1:]) if b[key] != a[key]]
-        yield f"  {name} changes {', '.join(at) if at else 'none'}"
-    yield (f"  peak fade of optional galaxies {stats['max_crowd_fade'] / 10:.1f}%  "
-           f"final {rows[-1]['crowd_fade'] / 10:.1f}%  "
-           f"expired ticks {rows[-1]['expired_ticks']}  skipped ticks {rows[-1]['skipped_ticks']}")
     images = fresh_rows(rows)
+    yield from paced_gaps(rows, images)
+
+    def changes(key):
+        return [f"{b['elapsed_us']/1e6:.2f}s" for a, b in zip(rows, rows[1:]) if b[key] != a[key]]
+
+    for name, key in (("density", "crowd_changes"), ("rate", "rate_changes")):
+        at = changes(key)
+        yield f"  {name} changes {', '.join(at) if at else 'none'}"
+    fade = changes("crowd_fade")
+    since = f" from {fade[-1]}" if fade else ""
+    yield (f"  peak fade of optional galaxies {stats['max_crowd_fade'] / 10:.1f}%  "
+           f"final {rows[-1]['crowd_fade'] / 10:.1f}%{since}  "
+           f"expired ticks {rows[-1]['expired_ticks']}  skipped ticks {rows[-1]['skipped_ticks']}")
     for start, end in ((0, 10), (10, 20), (20, 30), (23, 27)):
         times = [r["elapsed_us"] for r in images if start * 1e6 <= r["elapsed_us"] < end * 1e6]
         span = times[-1] - times[0] if times else 0
@@ -216,7 +259,8 @@ def compare(reverse=False, visual=False, scales=False, adaptive=False):
           f"{note}\n"
           "A key or click during a flight stops the pair. Use Ctrl-C during the pause.", flush=True)
     if adaptive:
-        print(f"Both use a {BUDGET_MBPS} Mb/s terminal budget. Gaps include deliberate pacing.", flush=True)
+        print(f"Both use a {BUDGET_MBPS} Mb/s terminal budget. Gaps include deliberate pacing.\n"
+              "Watch the background at the start and motion near the end. Note any pauses or brief stutters.", flush=True)
     runs, reports = [], []
     try:
         for number, (medium, scale, policy) in enumerate(order, 1):

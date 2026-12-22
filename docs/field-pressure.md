@@ -80,6 +80,35 @@ At 15 Mb/s and 30 Hz, each image has an allowance of 62,500 bytes. **All 674 rat
 
 We captured two four-second runs with `adaptive=crowd`. One reader ran freely. The other read at 14 Mb/s for the first three seconds. Of 118 and 113 placed images, 113 had matching camera times. The transition included 29 intermediate images. At the first step, 0.1% of the optional brightness was gone and the PNG8 bytes were still identical. Rounding can hide a small change. To compare images, align `pose_us` and inspect the same location in the frame. Comparing by arrival order would move the camera when a position was skipped.
 
+## Did the controller overcorrect?
+
+**The viewer noticed the fade, found it natural and said the second flight felt steadier.** They saw one stall in the middle of the first flight and estimated about eight small stutters in the second. The stutters felt mild, with no apparent skips. Record the severity separately from the count.
+
+This was one [live pair](rex-field-pressure.csv) on 22 December 2026 with `--adaptive --visual`. Both runs used the same settings as the 15 Mb/s comparison above, with no resizes. The 1600 × 2160 pane matched the earlier iPad setup. Visual mode measures the sender only. It doesn't identify the device, measure network traffic or record presentation times.
+
+| In order | Fresh images | Sender rate | Rate at 23–27 s | Terminal uploads | Hubble CPU | Gaps over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rate only | 672 | 22.41 Hz | 17.51 Hz | 54.44 MB | 32.7% | 132 |
+| Fade first | 803 | 26.83 Hz | 19.58 Hz | 52.01 MB | 34.1% | 58 |
+
+**There was no repeated switching.** Hubble requested one density reduction at 1.16 s. The optional half faded out and stayed out. Neither run changed the 30 Hz target. The byte budget still varied the spacing as each image changed size. The longest write in either run took 16.29 ms. Zero `skipped_ticks` means the half-rate policy omitted no updates. The 34 and 13 expired clock ticks count deadlines that passed. Neither counter tells us how many pictures a screen displayed.
+
+**Could we have faded fewer galaxies?** It depends on the scene. In the [fixed renders](field-pressure-poses.csv) none of the 898 full-density images fit the 62,500-byte allowance. At half density all 300 in the first ten seconds fit, but none of the 120 between seconds 23 and 27 did. There may be room for a smaller change early on. The smallest half-density upload was 45,330 bytes, above the 37,500-byte threshold for restoring the rest. Briefly fitting the budget doesn't immediately bring the galaxies back.
+
+The second run sent 131 more images with 4.45% fewer terminal bytes and used 1.4 percentage points more of one core. The extra updates could still cost a viewer more work. The summary can't locate the reported stutters. Prefer fading first when using this budget. Keep the regular iPad profile uncapped. The order, the short flight and the lack of a recovery transition limit what we can conclude.
+
+### Why a brief stutter can miss the gap count
+
+In the **separate Mac test terminal run with fading**, the largest delay immediately followed by a catch-up occurred well after the fade. Three consecutive images were 51,863, 51,935 and 52,015 bytes, all below the 62,500-byte allowance. The middle write took 8.55 ms. The camera moved in even steps but the sender finished the images at uneven intervals.
+
+| Test terminal | Middle image at | Camera steps | Sender intervals |
+| --- | ---: | ---: | ---: |
+| Rate only, 15 Mb/s | 28.753 s | 43.77 / 45.69 ms | 49.37 / 40.06 ms |
+| Fade first, 15 Mb/s | 16.337 s | 33.33 / 33.33 ms | 42.65 / 23.59 ms |
+| Fixed `crowd=0.5`, adaptation off, no cap | 18.115 s | 33.33 / 33.33 ms | 44.65 / 20.49 ms |
+
+The second run reached half density at 2.20 s. All six intervals in the table fell below 50 ms. This pattern can occur with both controllers off. Conversely, the byte limit alone required at least 83 of 126 gaps over 50 ms in the rate-only test and 15 of 57 with fading. Neither observation identifies the cause of the live stutters.
+
 ## Compare the policies in one Rex pane
 
 For a viewer check, run this inside the pane on a Mac with the [release binary](rust-field.md#run-it). Use an unmetered link. This deliberately sets a 15 Mb/s **terminal** budget so you can see how both policies handle the same limit. This is a stress test. The everyday iPad profile has no explicit limit.
@@ -92,7 +121,9 @@ The first 30 seconds use `adaptive=1`. The next 30 use `adaptive=crowd`. Both us
 
 `--visual` skips all server and network queries. Omit it with [one Rex app on built-in Tailscale](rex-shared-png8.md#next-viewer-check) to sample the whole Mac helper. Other traffic can contribute. The report separates slow writes from large uploads. A 100% fade means the optional half disappeared. If no placed image recorded a fade, the pair didn't test the visual change.
 
-The camera can move between ticks when the budget sets the next deadline. The report compares the camera step with the actual sender interval and shows rates in elapsed-time windows. Longer intervals can be intentional. The two policies can visit different camera positions, so the report skips the matched-image comparison. We verified the report against saved traces from the Mac test terminal in both orders. Viewer feedback is still open.
+The camera can move between ticks when the budget sets the next deadline. The report compares the camera step with the actual sender interval and shows rates in elapsed-time windows. The two policies can visit different camera positions, so the report skips the matched-image comparison.
+
+The [report](../tests/phone_handoff.py) now shows when the last fade value appeared and the strongest delay followed by a catch-up. At normal speed, subtract the camera step from each interval between fresh images. If a positive difference is immediately followed by a negative one, the smaller magnitude is how much of the delay the next step made up. Keep the largest such pair without a resize. Its timestamp is the middle image. For the lower bound on long intervals, take the previous upload's byte cost at the chosen rate and subtract the time from its wake through its placement. Count only waits still over 50 ms after allowing for timestamp precision. We checked these additions in both orders against the saved Mac traces.
 
 ## Reproduce the measurements
 

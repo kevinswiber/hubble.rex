@@ -878,6 +878,8 @@ These are single runs of the [offline profile](rust-field.md#reproduce-the-check
 
 **Offer `adaptive=crowd` in the Rust field.** The [slow reader and upload cap tests](field-pressure.md#what-we-measured) support a gradual change to density before dropping the rate. Keep the rate-only option when saving CPU matters more. Track actual work and the requested byte budget separately so a slow connection estimate alone can't trigger a second rate cut.
 
+**Judge the interruptions as well as their count.** In the [first live pair at 15 Mb/s](field-pressure.md#did-the-controller-overcorrect), the viewer found the fade natural and the second flight steadier despite more brief stutters. The controller made one density change and no rate changes. The local recordings also contain [unevenly timed steps](field-pressure.md#why-a-brief-stutter-can-miss-the-gap-count) with adaptation off. Keep the existing thresholds while we separate timing from the amount of detail lost.
+
 **Keep viewer feedback separate.** On the [iPad](tablet-motion.md#what-changed-on-the-ipad), the smoother flight had worse sender timing. A renderer that always meets deadlines can still overload a viewer. Use a deliberate upload budget when the local signals are quiet and a viewer needs help. There's no per-viewer control inside a shared pane.
 
 ## What to record next

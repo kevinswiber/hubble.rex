@@ -270,11 +270,15 @@ The [smaller image](tablet-motion.md#what-changed-on-the-ipad) saved 19.1% of up
 
 ## 47. Try fewer distant galaxies before slowing the camera updates · local tests complete
 
-The [PNG8 tests](field-pressure.md) saved 20.7% per matched sequence by halving distant galaxies, compared with 0.12% by removing five foreground stars. At a 14 Mb/s reader limit, `adaptive=crowd` held 30 Hz after the fade while `adaptive=1` had switched to 15 Hz. Keeping motion cost more CPU and total traffic. At 6 Mb/s the field faded, slowed, then restored motion and finally detail after the reader recovered. With a 15 Mb/s upload budget alone, fading allowed 130 more updates over 30 seconds. Keep this opt-in until we have viewer evidence.
+The [PNG8 tests](field-pressure.md) saved 20.7% per matched sequence by halving distant galaxies, compared with 0.12% by removing five foreground stars. At a 14 Mb/s reader limit, `adaptive=crowd` held 30 Hz after the fade while `adaptive=1` had switched to 15 Hz. Keeping motion cost more CPU and total traffic. At 6 Mb/s the field faded, slowed, then restored motion and finally detail after the reader recovered. With a 15 Mb/s upload budget alone, fading allowed 130 more updates over 30 seconds.
+
+## 48. Check how the fade looks under a byte limit · first viewer pair complete
+
+In the [live comparison](field-pressure.md#did-the-controller-overcorrect), the fade looked natural and the second flight felt steadier. The viewer saw one stall in the first flight and about eight mild stutters in the second. The sender made one density change and no half-rate transitions. It sent 131 more images for 4.45% fewer terminal bytes. Keep the lighter background optional and leave the uncapped settings alone.
 
 ## Next comparison
 
-**Check what the viewer sees during a fade.** [Run the paired comparison](field-pressure.md#compare-the-policies-in-one-rex-pane) to compare `adaptive=1` and `adaptive=crowd` with the same `mbps=15` on one remote pane. Reverse the order if the first pair suggests a preference. Check motion, how noticeable the disappearing galaxies are, seconds 23–27 and time to dismiss. Record sender counters and whole-helper traffic separately. A faster sender alone is insufficient to change the default.
+**Separate a single fade from repeated stutters.** The [comparison](field-pressure.md#compare-the-policies-in-one-rex-pane) now identifies how much of a gap the byte budget required and when a delayed update came right before a fast one. Reverse the order before changing the recommendation. Check whether interruptions follow the fade, the second position or the busy passage. To remove the transition entirely, use fixed `crowd=0.5 adaptive=0` at the same 15 Mb/s budget. Compare elapsed windows after the fade would have finished. Record how noticeable the interruptions are and how promptly the view clears. The previous visual run provides no per-frame playback times.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 

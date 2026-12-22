@@ -163,6 +163,8 @@ class Handoff(unittest.TestCase):
             self.assertIn("1. png8 scale=0.21875 adaptive=" + ("crowd" if reverse else "1"), text)
             self.assertIn("peak fade of optional galaxies 10.0%", text)
             self.assertIn("density changes 0.07s", text)
+            self.assertIn("final 10.0% from 0.10s", text)
+            self.assertIn("Watch the background", text)
             self.assertIn("rate changes none", text)
             self.assertIn("interval error 0.37 ms", text)
             self.assertIn("23-27s  0 fresh  no interval", text)
@@ -204,6 +206,37 @@ class Handoff(unittest.TestCase):
         text = self.compare(visual=True, adaptive=True, flights=[process(rows), process(paced(True))])
         self.assertIn("1/2 uploads above 62,500 B per frame  longest write 6.30 ms", text)
         self.assertIn("0/2 uploads above 62,500 B per frame  longest write 1.00 ms", text)
+
+    def test_catch_up_compares_camera_time_with_sender_time_and_skips_resizes(self):
+        rows = [dict(ticks=i + 1, elapsed_us=t, pose_us=p, resizes=0, crowd_fade=1000)
+                for i, (t, p) in enumerate([(0, 0), (42_649, 33_334), (66_236, 66_667),
+                                             (111_236, 101_667), (144_236, 135_667)])]
+        # The final delay was larger, but only 1 ms of it was made up.
+        self.assertEqual(list(pair.paced_gaps(rows, rows)), [
+            "  largest delay then catch-up at 0.043s  sender 42.65/23.59 ms  camera 33.33/33.33 ms  fade 100.0%"
+        ])
+        for row in rows[1:]:
+            row["resizes"] = 1
+        self.assertEqual(list(pair.paced_gaps(rows, rows[:3])), [])
+        for row in rows:
+            row.update(resizes=0, pose_us=row["elapsed_us"])
+        self.assertEqual(list(pair.paced_gaps(rows, rows)), [])
+        rows[1]["pose_us"] -= 1
+        self.assertEqual(list(pair.paced_gaps(rows, rows)), [])
+
+    def test_budget_lower_bound_uses_the_previous_upload_and_subtracts_its_write(self):
+        rows = [dict(ticks=i + 1, elapsed_us=t, wake_us=t - cost, pose_us=t, resizes=0,
+                     upload_bytes=total) for i, (t, cost, total) in enumerate([
+                         (10_000, 1_000, 100_000),  # 53.33 ms cost, 52.33 ms left
+                         (70_000, 5_000, 200_000),  # same cost, 48.33 ms left
+                         (124_000, 1_000, 300_000),  # interrupted transfer
+                         (180_000, 2_000, 397_500),  # 52 ms cost, exactly 50 ms left
+                         (234_000, 1_000, 497_500),
+                     ])]
+        images = [rows[i] for i in (0, 1, 3, 4)]
+        self.assertEqual(list(pair.paced_gaps(rows, images)), [
+            "  budget alone required >50 ms for at least 1/3 long sender intervals"
+        ])
 
     def test_adaptive_pair_retains_pane_stream_and_budget_guards(self):
         different = paced(True)
