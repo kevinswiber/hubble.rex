@@ -66,7 +66,11 @@ impl Painter {
         Self {
             scene: Scene::new(config.seed, config.scene),
             config,
-            encoder: Encoder::default(),
+            encoder: if config.stored_blocks {
+                Encoder::with_stored_blocks()
+            } else {
+                Encoder::default()
+            },
             palette: (config.format == Format::Png8).then(Palette::new),
             band_limit,
         }

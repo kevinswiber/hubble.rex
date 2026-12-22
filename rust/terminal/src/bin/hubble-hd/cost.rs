@@ -40,7 +40,7 @@ fn profile_filtered_paint() {
     }
 }
 
-/// Exercise all three encodings at identical camera times. Open the
+/// Exercise each encoding at identical camera times. Open the
 /// advertised name as a receiver would, including the unlink before release.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
@@ -57,11 +57,17 @@ fn compare_pixels(scene: &str) {
         paint::{Layer, Painter, Request},
     };
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let mut painters = ["format=png", "format=shm", "format=shm-zlib"].map(|format| {
-        let config =
-            Config::parse(["mode=filtered", "scale=0.375", format, scene].into_iter()).unwrap();
-        Painter::new(config, None)
-    });
+    let painter = |format, stored: bool| {
+        let args = ["mode=filtered", "scale=0.375", format, scene, "--trace"];
+        let options = args.into_iter().chain(stored.then_some("--stored-blocks"));
+        Painter::new(Config::parse(options).unwrap(), None)
+    };
+    let mut painters = [
+        painter("format=png", false),
+        painter("format=shm", false),
+        painter("format=shm-zlib", false),
+        painter("format=shm-zlib", true),
+    ];
     for at in [0., 3.6, 11.5, 17., 23.95] {
         let job = Request {
             at,
@@ -70,11 +76,12 @@ fn compare_pixels(scene: &str) {
             layer: Layer::Composite,
             initial: false,
         };
-        let [png, raw, compressed] = painters
+        let [png, raw, compressed, stored] = painters
             .each_mut()
             .map(|p| p.prepare(job, Vec::new()).unwrap());
         assert_eq!(png.size, raw.size);
         assert_eq!(png.size, compressed.size);
+        assert_eq!(png.size, stored.size);
         let [width, height] = raw.size.map(|v| v as usize);
         let stride = width * 3;
         let payload = |command: &str| STANDARD.decode(command.split_once(';').unwrap().1).unwrap();
@@ -94,15 +101,34 @@ fn compare_pixels(scene: &str) {
             rows.len()
         );
         let pixels = read_shared(raw, false);
-        let packed = read_shared(compressed, true);
-        let mut decoded = vec![0; height * stride];
-        assert_eq!(
-            libdeflater::Decompressor::new()
-                .zlib_decompress(&packed, &mut decoded)
-                .unwrap(),
-            decoded.len()
-        );
-        assert_eq!(decoded, pixels);
+        for (frame, verbatim) in [(compressed, false), (stored, true)] {
+            let packed = read_shared(frame, true);
+            let mut decoded = vec![0; height * stride];
+            assert_eq!(
+                libdeflater::Decompressor::new()
+                    .zlib_decompress(&packed, &mut decoded)
+                    .unwrap(),
+                decoded.len()
+            );
+            assert_eq!(decoded, pixels);
+            if verbatim {
+                // A successful round trip alone wouldn't catch a level 1 encoder.
+                // Skip the zlib header and step over each stored block to Adler-32.
+                let mut block = &packed[2..];
+                loop {
+                    assert_eq!(block[0] & 0b110, 0, "expected a stored DEFLATE block");
+                    let last = block[0] & 1 != 0;
+                    let size = u16::from_le_bytes([block[1], block[2]]) as usize;
+                    block = &block[5 + size..];
+                    if last {
+                        break;
+                    }
+                }
+                assert_eq!(block.len(), 4);
+            } else {
+                assert!(packed.len() < pixels.len());
+            }
+        }
         for (row, expected) in rows
             .chunks_exact_mut(stride + 1)
             .zip(pixels.chunks_exact(stride))

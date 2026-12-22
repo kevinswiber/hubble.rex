@@ -1,7 +1,8 @@
 use crate::catalog::Selection;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const HELP: &str = "hubble-hd [key=value ...] [--stats | --trace [--mark-poses]]
+pub const HELP: &str =
+    "hubble-hd [key=value ...] [--stats | --trace [--mark-poses] [--stored-blocks]]
 
 Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   mode=dense|retained|filtered|hybrid
@@ -43,6 +44,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     crowd=1 stars=5             Distant galaxies and foreground stars
   --stats                       Print transfer, sender cadence and timing totals on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)
+  --stored-blocks               Test uncompressed zlib blocks (--trace, format=shm-zlib)
   --mark-poses                  Draw a camera slot in the corner (--trace, filtered, mbps=0)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +201,7 @@ pub struct Config {
     pub stats: bool,
     pub trace: bool,
     pub mark_poses: bool,
+    pub stored_blocks: bool,
 }
 
 impl Config {
@@ -231,6 +234,7 @@ impl Config {
             stats: false,
             trace: false,
             mark_poses: false,
+            stored_blocks: false,
         };
         for arg in args {
             if arg == "--stats" {
@@ -243,6 +247,10 @@ impl Config {
             }
             if arg == "--mark-poses" {
                 c.mark_poses = true;
+                continue;
+            }
+            if arg == "--stored-blocks" {
+                c.stored_blocks = true;
                 continue;
             }
             let invalid = || format!("invalid option {arg:?} (see --help)");
@@ -334,6 +342,9 @@ impl Config {
         }
         if c.trace && c.stats {
             return Err("choose either --trace or --stats".into());
+        }
+        if c.stored_blocks && (!c.trace || c.format != Format::ShmZlib) {
+            return Err("--stored-blocks requires --trace and format=shm-zlib".into());
         }
         if c.mark_poses && (!c.trace || c.mode != Mode::Filtered || c.mbps != 0.) {
             return Err("--mark-poses requires --trace, mode=filtered and mbps=0".into());
@@ -522,6 +533,29 @@ mod tests {
         if cfg!(any(target_os = "macos", target_os = "linux")) {
             let c = Config::parse(["scene=field", "--trace", "--mark-poses"].into_iter()).unwrap();
             assert!(c.mark_poses);
+        }
+    }
+
+    #[test]
+    fn stored_blocks_require_an_explicit_compressed_shared_trace() {
+        for other in ["auto", "shm", "zlib", "png", "png8"] {
+            let args = [
+                "scene=field",
+                "--trace",
+                "--stored-blocks",
+                &format!("format={other}"),
+            ];
+            assert!(Config::parse(args.into_iter()).is_err());
+        }
+        let args = ["scene=field", "format=shm-zlib", "--stored-blocks"];
+        assert!(Config::parse(args.into_iter()).is_err());
+        if kitty_graphics::shared::AVAILABLE {
+            let trace = ["scene=field", "format=shm-zlib", "--trace"];
+            let normal = Config::parse(trace.into_iter()).unwrap();
+            assert!(!normal.stored_blocks);
+            let stored =
+                Config::parse(args.into_iter().chain(["--trace", "--mark-poses"])).unwrap();
+            assert!(stored.stored_blocks && stored.mark_poses);
         }
     }
 

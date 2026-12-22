@@ -691,6 +691,8 @@ Use sender timing to detect work that runs late or writes that block. Inferring 
 
 **Measure bytes over a whole flight.** A [stored zlib stream](stored-blocks.md) preserved every pixel on nine reference images and reduced time in a standalone decoder by 98%. The bright scenes made the existing compression look less effective than it usually is. At 60 Hz, the nine samples suggest a 2.13× increase in bytes. The complete runs suggest 2.67×. An isolated Rex server accepted the larger payloads. Keep level 1 pending a viewer comparison.
 
+**Time the rest of the program again after changing the encoder.** Replacing compression with stored blocks [saved 3.43 ms of encoding CPU per image](stored-blocks.md#how-much-did-hubble-save), yet Hubble's own CPU fell only 2.75 percentage points. The same drawing code ran more slowly after the first half second. The two longest gaps in the stored runs ended with slow writes, each followed by a short gap. Keep this test separate from a viewer trial. `--stored-blocks` requires both `--trace` and `format=shm-zlib`.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

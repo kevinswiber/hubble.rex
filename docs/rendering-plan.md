@@ -208,9 +208,13 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **A faster decoder comes with a larger handoff.** On the [same nine RGB images](stored-blocks.md), Wuffs took 0.033 ms per frame to decode stored blocks versus 1.513 ms for level 1. An isolated Rex server accepted both stored samples. At 60 Hz the two full flights imply 60.66 MB/s for stored blocks versus 22.73 MB/s for level 1. No app watched that test.
 
+## 33. Try stored blocks in the Rust sender · complete
+
+**The cost of encoding fell much more than the cost of running Hubble.** The [same-binary comparison](stored-blocks.md#how-much-did-hubble-save) cut encoding from 3.68 to 0.25 ms of CPU per image. Painting rose from 4.01 to 6.70 ms. Hubble went from 46.82% to 44.07% of one core during 180 matched positions in a simulated terminal. Both stored runs had one sender gap above 25 ms. Keep the new diagnostic out of automatic selection.
+
 ## Next comparison
 
-**Do the codec savings survive delivery?** With a single local Mac viewer, vary only the zlib level inside compressed shared memory. Check the same pixels, total CPU, peak load, changes in the window and dismissal. [Keep the option experimental](stored-blocks.md#decision-for-the-next-mac-comparison) until the larger payload has passed those checks. There is no level 0 switch in Hubble yet.
+**Do the codec savings survive delivery?** With one local Mac viewer, run the [same binary](stored-blocks.md#try-the-rust-comparison) at level 1, stored, stored and level 1. Use equal warm-ups and 45-second flights. Keep `scene=field seed=3 format=shm-zlib --trace` and vary only `--stored-blocks`. Compare the three CPU counters together, peak load, fresh positions, changes in the window and dismissal. The bright approach matters. Keep level 1 if the larger payload costs more overall or hurts motion.
 
 With one viewer, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 

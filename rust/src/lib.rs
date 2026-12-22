@@ -49,16 +49,25 @@ fn channels(id: u32, width: u32, height: u32, len: usize) -> io::Result<usize> {
 
 impl Default for Encoder {
     fn default() -> Self {
-        Self {
-            // Level zero stores the input uncompressed.
-            compressor: Compressor::new(CompressionLvl::new(1).unwrap()),
-            scratch: Vec::new(),
-            png: Vec::new(),
-        }
+        Self::with_level(CompressionLvl::new(1).unwrap())
     }
 }
 
 impl Encoder {
+    /// Keep the zlib framing and checksum, but store the payload verbatim.
+    /// This trades larger transfers for less work in the codec.
+    pub fn with_stored_blocks() -> Self {
+        Self::with_level(CompressionLvl::new(0).unwrap())
+    }
+
+    fn with_level(level: CompressionLvl) -> Self {
+        Self {
+            compressor: Compressor::new(level),
+            scratch: Vec::new(),
+            png: Vec::new(),
+        }
+    }
+
     /// Send tightly packed, row-major RGB or RGBA. The byte count determines
     /// the format. Use a buffered writer or a Vec and flush before displaying.
     pub fn upload(

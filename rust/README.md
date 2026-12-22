@@ -71,6 +71,8 @@ For a local reader on macOS or Linux, the optional [`shared` feature](src/shared
 
 To compress the pixels on the sender, probe with `saver_terminal::shared_zlib_supported(out)?`. On success, use `shared::Prepared::upload_zlib(&mut encoder, &mut command, id, width, height, pixels)?` and follow the same publication and release steps. Reuse the encoder across frames. `pixel_bytes()` reports the stored payload length after compression. A successful raw probe alone gives no information about the compressed form.
 
+`Encoder::default()` compresses at level 1. [`Encoder::with_stored_blocks()`](../docs/stored-blocks.md) keeps the zlib framing and checksum but stores the input verbatim. It changes every upload that uses that encoder. For a shared-memory comparison, use the same `shared_zlib_supported` probe and `upload_zlib` calls. Expect larger objects.
+
 If the terminal acknowledges [Kitty frame edits](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data), use `encoder.edit(out, &image, [x, y, width, height], pixels)` to overwrite a rectangle in the first frame. The slice holds just that rectangle. This overwrites transparent pixels too. To avoid showing unfinished work, edit a second, unplaced image while moving the crop of the first. Place the new one after the last edit and delete the old one. Each edit is a complete transfer and can span several 4096-character chunks.
 
 ## Use the optional LuaJIT bridge
