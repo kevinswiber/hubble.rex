@@ -39,9 +39,15 @@ require("screensaver").setup({
 
 The Lua module registers `hubble-hd` as an argument list starting with the executable and `scene=field`. Other settings follow in sorted order. The Rust executable owns the clock, input, painting, Kitty commands and cleanup. It runs without LuaJIT, `hubble-hd.lua`, FFI or a separate encoder library. The character saver remains available as `hubble`.
 
-`rust` takes precedence over `luajit`, even when `luajit = false`. The module checks for an absolute, readable, nonempty file and validates settings before the pane opens. Run the binary by hand to confirm execute permission and platform compatibility. Remove `rust` from the setup table to restore LuaJIT discovery. To keep both HD commands in the menu, use [a second command entry](rust-flight.md#in-rex) instead.
+`rust` takes precedence over `luajit`, even when `luajit = false`. The module checks for an absolute, readable, nonempty file and validates settings before the pane opens. Run the binary by hand to confirm execute permission and platform compatibility. To keep LuaJIT and Rust in the menu together, use [a second command entry](rust-flight.md#in-rex).
 
 On macOS and Linux the command can probe for graphics and try local shared memory. Windows requires `settings = { trust = 1 }` in a known compatible terminal, or `trust=1` on the command line. That skips probing and `auto` uses zlib. The Rust field has run on macOS. Windows path handling was exercised with simulated inputs.
+
+### Update or switch back
+
+- **Update.** The launcher runs the file at `rust`. Updating the Lua plugin alone leaves the binary as it was. Keep a copy of the working binary and settings, then [rebuild](#run-it) from the matching checkout. Try `scene=field` by hand. If the checkout is temporary, copy the executable somewhere permanent and use that absolute path in your setup and any extra menu entries.
+- **Restore an earlier Rust build.** Restore its binary and matching settings. Reload your Rex configuration if you changed the path, settings or menu. A running saver picks up the new command the next time it starts.
+- **Return to LuaJIT or the character saver.** Restore the previous setup table before registering the savers. LuaJIT rejects Rust-only keys such as `palette` and `format`. Calling `hubble.setup()` with no options clears the settings and restores automatic LuaJIT discovery. Use `hubble.setup({ luajit = false })` to keep just the character saver. Remove any extra Rust menu entries and reload the configuration.
 
 ## Settings
 
@@ -78,35 +84,33 @@ In either the command or the Lua launcher, use `format=png`, `format=png8`, `for
 
 ### Viewing from a phone
 
-**Start with `fps=30 scale=0.25 format=png8` and leave placement immediate.** Both scales looked smooth in the [paired iPhone flights](rendering-decisions.md#which-scale-should-we-use-on-the-phone). The viewer had found 0.25 a little sharper. Saver CPU was close at 38.6% and 38.4% of one core.
+**Start with `fps=30 scale=0.25 format=png8 palette=gradient` and leave placement immediate.** The recommendations for size and color come from separate observations. Both 0.25 and 0.21875 looked smooth in the [paired iPhone flights](rendering-decisions.md#which-scale-should-we-use-on-the-phone). The viewer had found 0.25 a little sharper. Saver CPU was close at 38.6% and 38.4% of one core.
 
 **If you see pauses, try `scale=0.21875` at the same 30 Hz.** It saved 19.5% in Kitty upload bytes at matching camera positions. The sender had one gap over 50 ms at the smaller size and seven at 0.25. The smaller size also stayed smooth through [a separate 30-second traffic check](rex-traffic.md#thirty-seconds-on-the-iphone). A [longer 0.25 flight](rex-profile.md#iphone-follow-up-with-png8) on a different pane had a few small stutters.
 
 Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](rex-traffic.md#one-minute-on-an-iphone) at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain.
 
-**For a smoother glow**, add `palette=gradient`. The viewer preferred it in a live iPhone run around the bright galaxy. A [separate replay at the earlier phone size](tablet-resolution.md#how-much-would-the-extra-detail-cost) used 20.3% fewer terminal bytes than standard at `scale=0.25 crowd=0.5`. We have no timing comparison for the live palette choice.
+**The viewer preferred gradient** for a smoother glow around the bright galaxy in a live iPhone run. A [separate replay at the earlier phone size](tablet-resolution.md#how-much-would-the-extra-detail-cost) used 20.3% fewer terminal bytes than standard at `scale=0.25 crowd=0.5`. We have no timing comparison for the live palette choice.
 
 ### Viewing from an iPad
 
-**For steady motion, start with the smaller image and a fixed half-density background.** The viewer reported [smooth playback for 4 minutes and 19 seconds](tablet-focus.md#the-ipad-run). Small stars and edges looked soft, especially when the view was small. Keep this setting if a pause would bother you more than a little blur.
+**Start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this size, checked all three palettes at that scale and reported smooth playback in Rex through the [busy approach around 25 seconds](tablet-resolution.md#what-did-the-viewer-see).
 
 ```fish
-./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 crowd=0.5 --stats
+./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
 ```
 
-For a new course each time, omit `seed=3`. In the Rust launcher use `settings = { fps = 30, scale = 0.21875, format = "png8", crowd = 0.5 }`. Leave placement immediate, the upload limit off and adaptation off. Adding `adaptive=1` lets the rate respond to sustained load. With `adaptive=crowd` the saver can halve the population again to 0.25.
+For idle playback use `settings = { fps = 30, scale = 0.2925, format = "png8", palette = "standard", crowd = 0.5 }` in [the launcher](#in-rex). To keep desktop playback unchanged, [add a menu choice](#keep-both-choices-in-rex) instead. Leave the upload cap and adaptation off and placement immediate. Add `seed=3 --stats` to the direct command to revisit the same course.
 
-On built-in Tailscale, the [full-density pair](tablet-motion.md#what-changed-on-the-ipad) showed more jitter at 0.25. The viewer also preferred the [half-density sky](field-density.md#how-does-density-change-the-tablet-image) in stills. With the standard palette at half density, moving from 0.21875 to 0.25 cost [25% more data in the busiest second](field-density.md#can-the-lighter-sky-pay-for-more-pixels). The long run checked the combined settings alone.
+**If motion suffers, lower just the scale.** On a 1600 × 2160 pane these sizes have the following costs in a [replay of the same 898 camera positions](tablet-resolution.md#how-much-would-the-extra-detail-cost).
 
-**For finer detail**, try `scale=0.25` at the same `fps=30 crowd=0.5`. The viewer preferred `standard` in stills. The [short compact run](tablet-focus.md#which-image-did-the-viewer-prefer) looked good with some bands around a bright galaxy. The [gradient option](tablet-focus.md#can-we-reduce-banding) used 2.5% more terminal bytes than compact and kept the peak close to the long smooth reference. All three choices at 0.25 have 31% more pixels to decode than the reference.
+| Scale | Image | Terminal upload | When to use it |
+| --- | --- | ---: | --- |
+| 0.2925 | 390 × 527 | 93.26 MB | Preferred detail. About the same pane pixels per sample as the phone at 0.25. |
+| 0.25 | 333 × 450 | 72.61 MB | First step down. Saves 22% while keeping the palette and 30 Hz target. |
+| 0.21875 | 291 × 394 | 58.84 MB | Saves 37%. [Smooth for 4 minutes and 19 seconds](tablet-focus.md#the-ipad-run) with softer stars and edges. |
 
-```fish
-./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 palette=gradient crowd=0.5 --stats
-```
-
-The Rust launcher accepts `settings = { fps = 30, scale = 0.25, format = "png8", palette = "gradient", crowd = 0.5 }`. Use [the paired comparison](tablet-focus.md#compare-the-palettes-in-rex) to try compact and gradient in the same pane. Omit `palette` and return to scale 0.21875 for the long-run reference.
-
-**If the phone looks sharper at the same scale**, compare [the actual sample sizes](tablet-resolution.md). On a 1600 × 2160 pane, 0.2925 approaches the sampling density of 0.25 on a 1219 × 2070 pane. This is an experiment. We haven't established how well the larger image plays on the tablet.
+The [lighter background](field-density.md#how-does-density-change-the-tablet-image) keeps foreground stars and large galaxies. On built-in Tailscale the earlier [full-density pair](tablet-motion.md#what-changed-on-the-ipad) showed more jitter at 0.25. Adding `adaptive=crowd` to the half-density setting can thin the background again to a quarter under pressure.
 
 The experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
 
@@ -122,7 +126,7 @@ To [compare adaptive settings](field-pressure.md#compare-the-policies-in-one-rex
 
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
-Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.
+Omit both `format` and `palette` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 --stats
@@ -130,7 +134,7 @@ Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 --stats
 ```
 
-For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.
+For the phone choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8", palette = "gradient" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.
 
 If the connection still struggles, try an [explicit upload budget](rendering-decisions.md#pacing-between-ticks). This spaces Hubble's uploads to Rex. A 20 Mb/s budget gave 27.4 new images/s in a simulated terminal. We haven't tested that cap on the phone. Leave `mbps=0` for the original phone settings.
 
@@ -178,7 +182,7 @@ If the longest gap exceeds 50 ms, the report [splits it at the start of the clos
 
 ### Keep both choices in Rex
 
-To leave idle playback in full color, add a separate command for the phone. This is a complete alternative to the setup above on a Mac host. If you already register savers, add just the `hubble-phone` entry to that table before setup.
+Keep full color for local use and select a mobile setting when you need it. This is a complete alternative to the setup above on a Mac host. If you already register savers, set `hd` to the absolute binary path and add only the two new entries to your existing `savers` table before setup. Keep your current idle choice.
 
 ```lua
 local hd = "/absolute/path/to/hubble.rex/rust/target/release/hubble-hd"
@@ -186,12 +190,18 @@ local hubble = require("hubble").setup({ rust = hd })
 local savers = hubble.savers()
 savers["hubble-phone"] = {
   title = "Hubble HD (phone)",
-  command = { hd, "scene=field", "fps=30", "scale=0.25", "format=png8" },
+  command = { hd, "scene=field", "fps=30", "scale=0.25", "format=png8", "palette=gradient" },
+}
+savers["hubble-ipad"] = {
+  title = "Hubble HD (iPad)",
+  command = { hd, "scene=field", "fps=30", "scale=0.2925", "format=png8", "palette=standard", "crowd=0.5" },
 }
 require("screensaver").setup({ saver = hubble.name(), savers = savers })
 ```
 
-In **Choose Screensaver…** select **Hubble HD (phone)** to start the lower-traffic version. Both commands use the same executable. The choice applies to the entire pane, including any other viewer. The setup above keeps `hubble-hd` as the idle choice. If you use `saver = "random"`, the extra entry can also be picked at random.
+In **Choose Screensaver…** select **Hubble HD (phone)** or **Hubble HD (iPad)**. All three HD entries use the same executable. This example keeps `hubble-hd` as the idle choice. If you use `saver = "random"`, the extra entries can also be picked at random.
+
+Every viewer of one pane sees the same stream. Select a setting that works for everyone watching. Hubble has [no presentation feedback for individual viewers](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). To remove the extra choices, delete the two entries and reload your configuration.
 
 ## What the port costs
 
@@ -310,6 +320,8 @@ cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd fi
 ```
 
 ### Check the launcher separately
+
+On 22 December 2026 we loaded the [menu example](#keep-both-choices-in-rex) in Lua and LuaJIT with screensaver.rex `d73eedd`, a stub for Rex action registration and the watcher disabled. The plugin resolved all three command lists. The two mobile commands matched the [standalone examples](../README.md#over-a-slower-connection). Resetting the Hubble module restored LuaJIT discovery, and disabling LuaJIT left the character saver. In [a private terminal](../tests/terminal.py) all three Rust commands drew changing frames, resized, dismissed on a key or click and restored the terminal. These were short functional checks without a Rex server or viewer.
 
 The Lua tests cover argument validation, the character saver, LuaJIT discovery, Rust precedence, large decimal seeds and simulated Windows paths. A real Rex configuration check with screensaver.rex `333dc45` resolved the Rust command with LuaJIT disabled and the script missing. We passed those arguments to the test terminal, added `--trace`, resized and dismissed by click. Separate checks exercised shared memory refusal, PNG refusal and a terminal without graphics.
 

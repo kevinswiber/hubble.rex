@@ -120,7 +120,7 @@ The 22 December 2026 run used the same [seed 3 tablet setup](field-pressure.md#w
 | 0.25 | 0.5 | 80.87 | 117.94 | 29.55 Mb |
 | 0.25 | 1 | 102.18 | 132.24 | 32.70 Mb |
 
-At 30 Hz the last column represents one second of inline Kitty upload demand. It excludes placement commands and network framing. For the [preferred iPad look](rust-field.md#viewing-from-an-ipad), keep the smaller scale. The larger raster has about 31% more pixels to decode even if it compresses well.
+At 30 Hz the last column represents one second of inline Kitty upload demand. It excludes placement commands and network framing. Of these two sizes, 0.25 has about 31% more pixels to decode even if it compresses well. The [later iPad comparison](tablet-resolution.md#what-did-the-viewer-see) kept half density and added a third size.
 
 On 22 December 2026 the [larger half-density run](field-density-large.csv) used the same Mac test terminal and the release binary from `783b33a`. The reader decoded and verified all 896 images. The sender reached 29.93 Hz with four gaps over 50 ms. Its longest was 93.84 ms, including 62.06 ms writing, followed by only 4.21 ms. The [smaller half-density run](field-pressure.md#fewer-stars-or-fewer-galaxies) reached 30.00 Hz with a 44.65 ms maximum. These were separate runs. They don't establish which size caused a pause or how the iPad played either one.
 

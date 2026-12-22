@@ -4,13 +4,17 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Current choice, 22 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
+**Decision, 22 December 2026.** The visual comparisons are complete. Use the full Rust field with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex). Keep the renderer opt-in and [move on to everyday use](#next-milestone). The installed plugin and the no-argument Dense study are unchanged.
+
+For a repeatable desktop run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
 
 **On a Mac**, keep 0.375 for fine stars. Try [`format=shm-zlib`](rex-transfers.md) to lower server CPU at the same quality if Hubble has room to do the compression. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
 
-**On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. Try `palette=gradient` for the [smoother glow the viewer preferred](tablet-resolution.md#what-did-the-viewer-see). In the earlier [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
+**On this iPhone**, use `fps=30 scale=0.25 format=png8 palette=gradient`. This combines the [sharper size in the phone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) with the [smoother glow in a separate live test](tablet-resolution.md#what-did-the-viewer-see). Use 0.21875 if the connection struggles.
 
-**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` with immediate placement, adaptation off and no upload cap for the [long smooth reference](tablet-focus.md#the-ipad-run). The viewer liked standard in the earlier still comparison. Keep the palette fixed when judging [extra resolution](tablet-resolution.md). Favor motion when those goals compete. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
+**On this iPad**, use `fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5`. The viewer [preferred the detail and reported smooth motion around 25 seconds](tablet-resolution.md#what-did-the-viewer-see). If pauses return, keep 30 Hz and lower the scale to 0.25 or the [longer smooth reference at 0.21875](tablet-focus.md#the-ipad-run).
+
+For both mobile choices keep placement immediate, adaptation off and no upload cap. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
 ## 1. Establish the visual reference · complete
 
@@ -94,7 +98,7 @@ The fixed pass reuses two spiral textures and one gas curtain. Hubble continuall
 
 **Decision.** Keep the [phone option](rust-field.md#keep-both-choices-in-rex) at 30 Hz, 0.25 scale and PNG8 as a reference. Preserve the full-color default. The [recorded flight](#12-match-a-phone-recording-to-the-sender) shows why sender gaps alone cannot describe playback.
 
-## 9. Share a flight across devices · waiting for viewer feedback
+## 9. Share a flight across devices · waiting for per-viewer timing
 
 [One pane has one stream](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). The [viewer diagnostic](rendering-decisions.md#inspect-one-shared-pane) can show attachments, ownership and each app's last requested grid. A non-owner can resize silently. We found no per-viewer playback measurements. Keep the setting explicit and the producer controller optional. Revisit if Rex exposes recent pressure or presentation times for each visible viewer. Test a slow non-owner, backgrounding, reconnects and owner changes before allowing one device to lower everyone's rate.
 
@@ -314,9 +318,23 @@ The same scale gave the tablet more pane pixels per rendered pixel. At 0.2925 th
 
 The [trace now pairs a missed check with the end of encoding](rex-profile.md#when-did-encoding-finish-relative-to-the-missed-tick). A brief 60 Hz stress test produced six completed gaps. Four frames finished encoding within 1.3 ms after the poll. Two needed over 5 ms. A seventh miss at exit had no following image. The shorter checks at 0.25 and 0.5625 had no misses. Keep the timing policy unchanged.
 
-## Next comparison
+## 58. Choose the iPad settings · viewer check complete
 
-**Choose a size before another motion test.** Use [three sizes at one palette](tablet-resolution.md#reproduce-the-comparison) on the tablet. Check the smallest stars at normal size first. If the extra detail helps, check that size in motion against the long smooth reference. Watch for a hitch at the opening, on approach at 23–27 seconds and on exit. Keep the smaller size if the sharper one introduces pauses.
+The viewer chose 0.2925, rechecked compact and gradient at that size and preferred standard. Motion stayed smooth in Rex through the busy part around 25 seconds. In a separate [898-position replay](tablet-resolution.md#how-much-would-the-extra-detail-cost) the heaviest 30-image window began at 25.3 seconds. Reducing scale to 0.25 saved 22% of terminal bytes overall. The 0.21875 fallback saved 37%. The longer playback observation belongs to the smaller image.
+
+## Next milestone
+
+**Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.
+
+1. **Ready for opt-in use on the Mac.** The [menu and rollback checks](rust-field.md#check-the-launcher-separately) passed locally. The three commands handled resize and dismissal in a private terminal. The earlier isolated Rex check covered the launcher. The [update guide](rust-field.md#update-or-switch-back) covers returning to LuaJIT or the character saver.
+2. **Use ordinary playback to decide what to investigate.** No further palette or size trials are planned. Reopen timing work for a repeatable pause, catch-up, slow dismissal or measurable resource problem. Capture the seed, pane size and symptom time first. A normal exit report may suffice. Use a trace if the report cannot locate the problem.
+3. **Before a wider release**, check installation from a clean checkout and the upgrade path with the plugin. Verify launch, resize, dismissal and return to the original pane on each target host. Windows path tests alone cover only the launcher. Keep existing installations working without a Rust binary.
+
+Leave automatic selection, battery policy and custom blocks for later. Each pane shares a stream and Hubble lacks [per-viewer playback feedback](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). A device attaching alone is too little evidence to reduce quality for everyone.
+
+## Deferred investigations
+
+The following investigations are on hold until the corresponding problem recurs.
 
 **Check ordinary loads before adding a wait.** The inline phone report now counts isolated misses with encoding completed within 5 ms. If these recur during visible stutters, compare immediate polling with a bounded 2 ms wait. Check the following gap, camera step and dismissal time. A completion timestamp alone cannot show when the channel delivered the image.
 
@@ -326,7 +344,7 @@ The [trace now pairs a missed check with the end of encoding](rex-profile.md#whe
 
 Keep `format=shm-zlib` opt-in. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 
-## Follow-up comparisons
+### Earlier proposals
 
 1. **Put the updated renderer in front of a viewer.** Run cached, direct, direct, cached in one visible Mac pane with equal warm-ups. Compare `db695c7` with `6eb0cf9` using [the same procedure](rex-profile.md#reproducing-the-viewer-comparison) with shared RGB, `scene=pass`, seed 3, normal speed, 0.375, 60 Hz, adaptation off and `--trace` on both. Check startup, the six former sky refreshes, seconds 10–19, all three CPU rates and long/short window pairs. Only the newer build records camera time. The [short host comparison](rex-profile.md#did-the-motion-fixes-cost-more) covers only the approach. Compare scales separately.
 2. **Identify the remaining holds.** Pair the [timed layer uploads](lua-uploads.md) with client receipt and presentation timestamps if available. A window observer can miss changes. A sender can keep writing while a downstream client falls behind.

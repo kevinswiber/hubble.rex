@@ -13,9 +13,11 @@ Use the actual `pane_px` from `--stats` when repeating this. For two panes above
 
 ## What did the viewer see?
 
-- **Glow.** The viewer preferred standard in the [earlier comparison](tablet-focus.md#which-image-did-the-viewer-prefer). In the live iPhone test of rings around the bright galaxy, gradient was the clear favorite for a smoother glow. That observation describes the shading. We have no matching exit report or presentation times for that run.
-- **Detail.** The viewer thought the image looked better on the phone and suggested resolution as a possible explanation. The three-size comparison is still open. Use standard on all three images, check small stars at normal size, then magnify the same spot. The letters shuffle on reload. Record the scale and dimensions.
-- **Motion.** The [long smooth iPad run](tablet-focus.md#the-ipad-run) used 0.21875, standard, 30 Hz and `crowd=0.5`. Keep that as the reference for playback.
+**On 22 December 2026 the viewer chose 0.2925 with standard on the iPad.** That settles the [everyday choice](rust-field.md#viewing-from-an-ipad) for this viewer. The two devices gave different answers to the palette question.
+
+- **iPad detail and color.** In the three-size comparison the viewer preferred 0.2925. They checked gradient and compact at that same scale and still preferred standard. At the earlier 1600 × 2160 pane size this gives 390 × 527 samples. Matching the phone's sampling density gave us a useful size to try.
+- **iPad motion.** The viewer reported smooth playback in Rex with 0.2925 and standard through the busy approach around 25 seconds. The [4 minute 19 second flight](tablet-focus.md#the-ipad-run) used 0.21875 and standard. It remains the longer observation and the fallback for a slower connection. We have no exit report or display timestamps for the 0.2925 check.
+- **iPhone glow.** In the live test of rings around the bright galaxy, gradient was the clear favorite for a smoother glow. That test preceded the size comparison. The [phone scale choice](rendering-decisions.md#which-scale-should-we-use-on-the-phone) comes from separate flights.
 
 ## How much would the extra detail cost?
 
@@ -33,7 +35,9 @@ These are **terminal upload bytes** for the same 898 camera positions on seed 3.
 
 **Phone.** At the earlier 1219 × 2070 size, gradient saved 20.3% over standard and cost 2.4% more than compact. It used less than standard at every position. In 180 sampled images we counted 386,482 [abrupt brightness steps](tablet-focus.md#how-we-counted-steps-and-changes), down 17% from compact. Standard had only 81,502. That score alone would have missed the viewer's preference. This is a fixed-size replay of the comparison recipe. The live phone settings could differ.
 
-**Tablet.** Increasing standard from 0.25 to 0.2925 cost 28.4% more bytes overall and 31.6% more at the peak. Switching the larger image to gradient brought those increases down to **3.1% and 4.3%**. There are still 37.2% more pixels to decode. Compared with the long smooth reference, that larger gradient image costs 27.3% more overall. Favor 0.25 gradient if the extra resolution is hard to see. Its upload demand stayed close to the smooth reference.
+**Tablet.** Increasing standard from 0.25 to 0.2925 cost 28.4% more bytes overall and 31.6% more at the peak. Switching the larger image to gradient brought those increases down to 3.1% and 4.3%. There are still 37.2% more pixels to decode. The viewer preferred standard despite the savings available with gradient.
+
+**If motion suffers**, leave standard and 30 Hz in place and lower just the scale. Starting from 0.2925, dropping to 0.25 saved 22.1% of upload bytes overall and 24.0% at the peak. Dropping to 0.21875 saved 36.9% overall and 39.4% at the peak. These savings come from the replay above. The peak for 0.2925 starts at tick 758, about 25.3 seconds into this course.
 
 ## Did the sender hold the rate?
 

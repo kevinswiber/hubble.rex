@@ -1,8 +1,8 @@
 # Can small stars look sharper without losing smooth motion?
 
-**Keep the iPad at 30 Hz, PNG8 and `crowd=0.5`.** At 0.21875 the viewer liked the motion on a long flight. At 0.25 the compact palette looked promising on a short flight, with visible bands around a galaxy. The [gradient option](#can-we-reduce-banding) adds shades selectively. Its busiest 30 images used slightly fewer terminal bytes than the smaller original. We have a live iPhone preference for gradient and a separate [three-size study](tablet-resolution.md) for the iPad.
+**The [later iPad comparison](tablet-resolution.md#what-did-the-viewer-see) favored 0.2925 with standard.** The viewer reported smooth motion through the busy approach. The trials below explain why we increased resolution and explored new palettes. The smaller 0.21875 image stayed smooth on a longer flight, but small stars looked soft.
 
-To try the larger image, use the [Rust build](rust-field.md#run-it) with `palette=gradient`. Change just the palette to `compact` to repeat the short flight or `standard` for the preferred still.
+To reproduce the 0.25 comparison, use the [Rust build](rust-field.md#run-it) with `palette=gradient`. Change just the palette to `compact` to repeat the short flight or `standard` for the preferred still.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 palette=gradient crowd=0.5 --stats
@@ -30,7 +30,7 @@ The 457,410,052 bytes of inline Kitty uploads average 58.85 kB per image and **1
 
 The 24,530,099 terminal bytes match the total for the first 451 compact positions offline, about 13.02 Mb/s over the run. The report has no per-image checksums. It ends before seconds 23–27, when the uploads were largest. We can't compare the two runs as a controlled timing pair or infer iPad presentation times.
 
-**The later feedback concerned the rings around the galaxy.** Standard was the viewer's first choice in the palette comparison. On the iPhone the viewer clearly preferred gradient in motion because the glow looked smoother. The [resolution comparison](tablet-resolution.md#what-did-the-viewer-see) came later. That feedback leaves the preferred scale open.
+**The iPhone feedback concerned the rings around the galaxy.** The viewer clearly preferred gradient in motion because the glow looked smoother. In the subsequent [iPad resolution comparison](tablet-resolution.md#what-did-the-viewer-see), standard remained the favorite even after checking both alternative palettes at 0.2925.
 
 ## What happened when we sharpened the image?
 

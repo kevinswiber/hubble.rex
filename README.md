@@ -83,19 +83,18 @@ luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 
 ### Over a slower connection
 
-For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start with 30 Hz and PNG8 at scale 0.25. PNG8 trades some color precision and host CPU for lower traffic. Omit `format=png8` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
+For the Rust field, start with **30 Hz and PNG8**. The viewer preferred a smoother glow on the [iPhone](docs/rust-field.md#viewing-from-a-phone) and more detail with the standard palette on the [iPad](docs/rust-field.md#viewing-from-an-ipad). You can [put both in the Rex menu](docs/rust-field.md#keep-both-choices-in-rex) and keep full color on the Mac. Everyone viewing a pane sees the same setting.
 
 ```fish
-./rust/target/release/hubble-hd scene=field fps=30 scale=0.25 format=png8
+# iPhone
+./rust/target/release/hubble-hd scene=field fps=30 scale=0.25 format=png8 palette=gradient
+# iPad
+./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
 ```
 
-If playback stalls, try `scale=0.21875`. In an [iPhone comparison](docs/rendering-decisions.md#which-scale-should-we-use-on-the-phone) both scales looked smooth. The smaller image used about a fifth fewer upload bytes per matched frame. Keep 0.25 for sharper detail.
+On the iPad the preferred setting [stayed smooth through the busy approach](docs/tablet-resolution.md#what-did-the-viewer-see). If it stutters, lower just the scale to 0.25. Use `scale=0.21875` on either device for a lighter load. That size [stayed smooth for over four minutes on the iPad](docs/tablet-focus.md#the-ipad-run), with softer small stars.
 
-For a smoother glow around bright galaxies, try `palette=gradient` with `format=png8`. The viewer preferred it in a live iPhone run. In a [separate phone replay](docs/tablet-resolution.md#how-much-would-the-extra-detail-cost) at half density, gradient used 20% fewer terminal bytes than standard.
-
-For [smooth motion on the iPad](docs/rust-field.md#viewing-from-an-ipad), use `fps=30 scale=0.21875 format=png8 crowd=0.5`. The viewer reported smooth playback for over four minutes, with some softness in small stars and edges. The [lighter background](docs/field-density.md#how-does-density-change-the-tablet-image) saved 20.7% of terminal upload bytes at the same resolution. It keeps the foreground stars and the large galaxies.
-
-For finer detail on the iPad, try `scale=0.25` with the same settings. The viewer liked standard in stills. Gradient kept the upload size close to the smaller image in a replay. [The same scale can look softer on a larger pane](docs/tablet-resolution.md). Check motion before increasing it again.
+PNG8 trades some color precision and host CPU for lower traffic. Omit both `format` and `palette` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
 
 The Rust field can [fade distant galaxies before lowering the frame rate](docs/field-pressure.md). Add `adaptive=crowd --stats` to try it. This responds to sustained trouble drawing or sending frames, or to an explicit upload budget. A slow viewer can still fall behind without a signal reaching Hubble. Adaptation is off by default.
 
