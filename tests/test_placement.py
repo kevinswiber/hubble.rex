@@ -126,7 +126,7 @@ class Placement(unittest.TestCase):
                 labels = []
                 for call, (scale, delay) in zip(run.call_args_list, trials):
                     labels.append(f"scale={scale}  place_ms={delay}")
-                    self.assertEqual(call.args[0], [str(placement.BINARY), *placement.SETTINGS,
+                    self.assertEqual(call.args[0], [str(placement.BINARY), *placement.SETTINGS, "format=png8",
                                                    f"scale={scale}", f"place_ms={delay}", "--trace"])
                     self.assertEqual(call.kwargs, dict(stderr=subprocess.PIPE, text=True))
                 text = output.getvalue()

@@ -19,21 +19,28 @@ from flight_profile import field_raster, fresh_rows, gap_timing, read_trace, sum
 
 BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
 PHONE_SCALE = 0.21875
-SETTINGS = ("scene=field", "seed=3", "mode=filtered", "format=png8",
+SETTINGS = ("scene=field", "seed=3", "mode=filtered",
             "fps=30", "speed=1", "detail=2", "adaptive=0", "mbps=0", "seconds=30")
 
 
-def flight(scale, delay):
+def run_flight(scale, delay, medium):
     # Leave the terminal attached to the child. Only the small CSV written
     # to standard error on exit goes through a pipe.
-    result = subprocess.run([str(BINARY), *SETTINGS, f"scale={scale}", f"place_ms={delay}", "--trace"],
-                            stderr=subprocess.PIPE, text=True)
+    return subprocess.run([str(BINARY), *SETTINGS, f"format={medium}", f"scale={scale}", f"place_ms={delay}",
+                           "--trace"], stderr=subprocess.PIPE, text=True)
+
+
+def read_flight(result):
     if result.returncode:
         raise ValueError(result.stderr.strip() or f"Hubble exited with status {result.returncode}")
     rows = read_trace(io.StringIO(result.stderr))
     if "limit_reached" not in rows[-1] or "resizes" not in rows[-1]:
         raise ValueError("rebuild hubble-hd to record timer and resize outcomes")
     return rows
+
+
+def flight(scale, delay):
+    return read_flight(run_flight(scale, delay, "png8"))
 
 
 def pane_history(rows, scale):

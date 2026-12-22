@@ -251,7 +251,15 @@ def step(first, last):
     return 8 * sent / seconds / 1e6
 
 
-def flight_intervals(take, start, finished, observe=False, after=1):
+@dataclass(frozen=True)
+class Traffic:
+    # Keep the exact outbound count separate from the rounded display rates.
+    bytes_out: int
+    past_exit: float
+    intervals: list
+
+
+def measure(take, start, finished, observe=False, after=1):
     # The first sample after exit still belongs to the flight. Keep all
     # subsequent intervals separate, even if output continues for a while.
     previous = start
@@ -279,7 +287,11 @@ def flight_intervals(take, start, finished, observe=False, after=1):
         result.append(("out_mbps_per_10_samples", " ".join(f"{rate:.1f}" for rate in rates)))
     if after > 1:
         result.append(("after_out_mbps_per_sample", " ".join(f"{rate:.3f}" for rate in tail_rates)))
-    return result
+    return Traffic(current[2] - start[2], current[0] - finished, result)
+
+
+def flight_intervals(take, start, finished, observe=False, after=1):
+    return measure(take, start, finished, observe, after).intervals
 
 
 def flight(settings):

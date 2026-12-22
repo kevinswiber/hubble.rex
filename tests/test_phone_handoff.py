@@ -1,0 +1,145 @@
+"""Exercise the one-pane comparison without an app, a server, or a network."""
+from contextlib import nullcontext, redirect_stdout
+from dataclasses import replace
+from io import StringIO
+import subprocess
+import unittest
+from unittest.mock import patch
+
+import phone_handoff as pair
+import rex_traffic as meter
+from test_placement import process, trace
+
+
+TARGET = meter.Helper("server", 42, "now", frozenset({"a"}), "unix:///private/server")
+OTHER = replace(TARGET, apps=frozenset({"b"}))
+
+
+def flight(shared=False, width=1219):
+    rows = trace(0, width)
+    for row in rows:
+        row["shm_waits"] = 0
+        row["shared_bytes"] = row["skies"] * 800 if shared else 0
+        row["batches"] = row["skies"]
+        row["scheduled_us"] = (row["ticks"] - 1) * 33_333_333 // 1000
+    return rows
+
+
+def samples(total):
+    # The last flight sample includes half a second past exit. Before and
+    # after counts must stay separate from the outbound bytes per image.
+    return nullcontext(iter([
+        (0, 100, 1100), (1, 100, 1200), (2, 100, 1200 + total),
+        (3, 100, 1500 + total), (4, 100, 1600 + total), (5, 100, 1800 + total),
+    ]).__next__)
+
+
+class Handoff(unittest.TestCase):
+    def compare(self, *, reverse=False, flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
+        outputs = [process(flight()), process(flight(True))] if flights is None else flights
+        streams = [samples(n) for n in outbound]
+        if reverse:
+            outputs.reverse()
+            streams.reverse()
+        self.output = StringIO()
+        with redirect_stdout(self.output), patch.object(meter, "helper", side_effect=helpers or [TARGET] * 3), \
+                patch.object(meter, "samples", side_effect=streams), \
+                patch.object(meter, "stream_report", return_value=("stream result", quiet)) as report, \
+                patch.object(pair.time, "monotonic", return_value=1.5), \
+                patch.object(subprocess, "run", side_effect=outputs) as run:
+            self.run, self.report = run, report
+            pair.compare(reverse)
+        return self.output.getvalue()
+
+    def test_same_order_independent_result_and_unchanged_reference(self):
+        for reverse in (False, True):
+            text = self.compare(reverse=reverse)
+            self.assertIn("shared vs inline -25.0% over 2 matched images", text)
+            self.assertIn("PNG8 checksums matched at 2/2", text)
+            self.assertIn("helper bytes out per fresh image 1000.5", text)
+            self.assertIn("helper bytes out per fresh image 750.5", text)
+            self.assertIn("0.500 s after exit", text)
+            self.assertIn("after  seconds=3.000 bytes_in=0 bytes_out=600", text)
+            self.assertNotIn("private", text)
+            self.assertNotIn("server", text)
+            self.report.assert_called_once_with(TARGET, TARGET)
+            commands = [item.args[0] for item in self.run.call_args_list]
+            if reverse:
+                commands.reverse()
+            inline, shared = commands
+            self.assertIn("format=png8", inline)
+            self.assertEqual(shared, ["format=shm-png8" if a == "format=png8" else a for a in inline])
+            self.assertTrue({"scene=field", "seed=3", "fps=30", "scale=0.25", "seconds=30", "place_ms=0",
+                             "mbps=0", "adaptive=0", "--trace"}.issubset(inline))
+
+    def test_early_dismissal_stops_the_pair_and_preserves_completed_results(self):
+        for index in (0, 1):
+            rows = [flight(), flight(True)]
+            rows[index][-1]["limit_reached"] = 0
+            text = self.compare(flights=list(map(process, rows)))
+            self.assertIn("Stopped before", text)
+            self.assertEqual(self.run.call_count, index + 1)
+            self.assertEqual(text.count("helper bytes out per fresh"), index)
+            self.report.assert_not_called()
+
+    def test_refusal_of_second_medium_preserves_the_first(self):
+        refused = subprocess.CompletedProcess([], 1, stderr="no Kitty shared memory confirmation")
+        with self.assertRaisesRegex(ValueError, "no Kitty"):
+            self.compare(flights=[process(flight()), refused])
+        self.assertIn("helper bytes out per fresh image 1000.5", self.output.getvalue())
+        self.report.assert_not_called()
+
+    def test_ambiguous_helper_or_a_replaced_app_never_yields_a_pair(self):
+        for clients in ([], ["a", "b"]):
+            with self.assertRaisesRegex(ValueError, "one direct"):
+                self.compare(helpers=[replace(TARGET, apps=frozenset(clients))])
+            self.run.assert_not_called()
+        for n in (1, 2):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                self.compare(helpers=[TARGET] * n + [OTHER])
+            self.assertEqual(self.run.call_count, n)
+            self.report.assert_not_called()
+
+    def test_unequal_work_and_unknown_streams_get_no_ratio(self):
+        for change, reason in [
+            ({"resizes": 1}, "Pane changed"),
+            ({"width": 900}, "Pane changed"),
+            ({"uploads": 3}, "counts differ"),
+            ({"png8_crc32": 3}, "images differ"),
+            ({"pose_us": 100000}, "images differ"),
+        ]:
+            other = flight(True)
+            other[-1].update(change)
+            text = self.compare(flights=[process(flight()), process(other)])
+            self.assertIn(reason, text)
+            self.assertNotIn("shared vs inline", text)
+        text = self.compare(quiet=False)
+        self.assertIn("unconfirmed", text)
+        self.assertNotIn("shared vs inline", text)
+
+    def test_no_spurious_saving_on_a_silent_helper(self):
+        for values in [(0, 0), (1200, 0), (0, 1200)]:
+            text = self.compare(outbound=values)
+            self.assertIn("No outbound traffic", text)
+            self.assertNotIn("shared vs inline", text)
+
+    def test_unpaired_image_disables_ratio_even_if_all_common_checksums_agree(self):
+        other = flight(True)
+        other[2].update(batches=2, skies=2, uploads=2, pose_us=33333, png8_crc32=3, shared_bytes=1600)
+        other[-1].update(batches=3, skies=3, uploads=3, shared_bytes=2400)
+        text = self.compare(flights=[process(flight()), process(other)])
+        self.assertIn("matched at 2/2", text)
+        self.assertIn("Unpaired images 0 / 1", text)
+        self.assertNotIn("shared vs inline", text)
+
+    def test_stale_binary_or_wrong_transfer_cannot_confirm_the_handoff(self):
+        for update, message in [({"png8_crc32": -1}, "PNG8 checksum"), ({"shared_bytes": 1}, "requested transfer")]:
+            rows = flight()
+            rows[-1].update(update)
+            with self.assertRaisesRegex(ValueError, message):
+                self.compare(flights=[process(rows)])
+            self.run.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

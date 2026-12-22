@@ -63,11 +63,18 @@ For the server test, run `hubble-hd $field format=$medium seconds=26 --trace` wi
 
 ### Next viewer check
 
-With a single iPhone viewer on the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight), keep the same pane and run the two commands below separately. Reverse the order for a second pair if the first pair is stable. Leave the pane alone until each report appears.
+In the pane you are viewing from an iPhone over the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight), use one direct Tailscale app and an unmetered link. A pair can transfer hundreds of megabytes. Leave the phone in one orientation until the report appears. Allow about 75 seconds.
 
 ```fish
-python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=30
-python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.25 format=shm-png8 seconds=30
+python3 tests/phone_handoff.py
 ```
 
-Check the last ten seconds, visible stops and the time to return to the prompt. Record the helper's outgoing traffic, resizes and reconnects. Compare only runs with the same geometry and audience. A delayed return with very little outgoing traffic after Hubble exits would point us further along the delivery path. Keep inline PNG8 if the viewer stutters more or falls behind.
+The [comparison](../tests/phone_handoff.py) runs inline then shared for 30 seconds each. Both use the field, Filtered, 30 Hz, seed 3, scale 0.25, immediate placement and no cap. Add `--reverse` for a second pair in the opposite order. A key or click during a flight cancels the comparison. Use Ctrl-C during the pause. The script holds the report until sampling ends. It saves no logs or traces.
+
+**Watch the last ten seconds and how promptly the animation stops.** There are three extra network samples after each flight, even when the picture disappears immediately. Time the disappearance of the image separately from the report. Use [one flight with a longer tail](rex-traffic.md#does-traffic-continue-after-exit) if the animation continues into the second flight.
+
+**Read the two byte counts separately.** PTY upload bytes and shared bytes cover the local handoff. Helper bytes out per fresh image divide the whole helper's outgoing bytes by Hubble's fresh placements, including images a viewer might skip. The flight ends at the first sample after Hubble exits. The report shows the extra fraction of a second counted there and lists the following three samples separately. Compare idle and after traffic before attributing a difference to the flight.
+
+The percentage compares shared to inline in either order. It requires the same helper and connected Tailscale app at the boundaries, no new successful stream request in the log window, stable pane dimensions with no resizes, one upload per fresh image and identical sequences of camera times and source checksums. Missing evidence, unequal sequences or a silent helper prevent a percentage. Other panes and traffic can still affect the result.
+
+We checked the report offline using the six recorded traces above and synthetic network counters. Both pairs of 779 images recovered the programmed difference. The 896 and 898 image runs produced separate results. Remote playback and real paired traffic remain unmeasured.
