@@ -180,9 +180,13 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **Keep whole frames.** In [28 pairs of consecutive camera positions](rendering-decisions.md#can-exact-rectangle-edits-reduce-the-work), changed RGB values reached every 32 × 32 tile. Even 16 × 16 tiles covered 99.57% of the area on average. The 8 × 8 grid still required thousands of separate rectangles per pair.
 
+## 26. Locate the additional Rex CPU · server profiled
+
+**Compression dominates the server when the Mac watches.** The [profile](rex-server-profile.md) found 12,001 of 14,320 running samples in the compressor during the full Rust flight. We saw none there with LuaJIT. An unattached server also had a much smaller CPU difference. The app itself still needs a separate profile. Rex [acknowledged the inline PNG samples](rex-traffic.md#does-rex-refuse-these-pngs) at both phone scales and the Mac reference size.
+
 ## Next comparison
 
-**What does the server do for each replacement?** Check the server with and without the Mac viewer, then profile the heavy path before changing the transfer or reducing the frame rate.
+**Can Hubble compress the same image more cheaply?** Compare raw shared RGB, inline zlib and a compressed shared object. Check exact decoded pixels, ownership and cleanup before timing. Hold the 0.375 field at 60 Hz. Measure all three processes and fresh poses, especially during seconds 25–28. Keep the current automatic selection until a candidate improves combined CPU and preserves motion. A 30 Hz control remains useful for estimating what a lower rate saves at unchanged spatial quality.
 
 ## Follow-up comparisons
 

@@ -653,6 +653,12 @@ set samples (mktemp -d)
 python3 tests/terminal.py --rust --check-trace --check-motion --expect-timer --seconds 30 --sample-areas "$samples/areas.csv" --save-trace "$samples/trace.csv" scene=field seed=3 format=shm seconds=28
 ```
 
+## Where should compression happen?
+
+**Compare the same pixels with compression on either side of the PTY.** The [server profile](rex-server-profile.md) found a 41-point cost in the compressor alone while the Mac app watched the full field. Without an app the server gap between the two savers was only 2.92 points. [PNG refusals](rex-traffic.md#does-rex-refuse-these-pngs) don't explain these results. The original LuaJIT saver already compresses its replacement layers before handing them to Rex.
+
+An inline zlib transfer adds Base64 and many writes. A compressed shared object could avoid that cost if the server forwards the existing stream. Check that Rex accepts and releases the object, that a viewer sees the right pixels, and how much work remains across all three processes. A lower server number alone would be a poor reason to switch.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

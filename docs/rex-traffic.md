@@ -20,6 +20,20 @@ Each shared run handed **1,469,976,552 bytes** of raw pixels to the server. Hubb
 
 The scene changes the trade-off. Between seconds 10 and 19 the stream averaged 28.80 MB/s with shared RGB and 25.01 MB/s with PNG. At seconds 19–20, after the disk faded, shared RGB used **5.83 MB/s** and PNG **7.37 MB/s**. A single average hides both the peak and the reversal. The 43.54 MB/s peak is the mean of two one-second samples on a Unix socket. It cannot establish a bandwidth requirement for an iPad.
 
+## Does Rex refuse these PNGs?
+
+**Rex acknowledged all 27 uploads and all 27 placements.** We replayed the [saved field images](rex-png-acks.csv) with replies enabled on a private Rex server `1.1.0-snapshot.3642`. Each row below covers nine different camera positions. Sizes exclude Base64 and Kitty framing.
+
+| Image | Raster | PNG bytes, smallest to largest |
+| --- | ---: | ---: |
+| Phone, PNG8 at 0.21875 | 260 × 441 | 52,876–78,295 |
+| Phone, PNG8 at 0.25 | 297 × 505 | 64,479–99,187 |
+| Mac, full color at 0.375 | 759 × 444 | 272,346–569,830 |
+
+The [Rex release notes](https://www.superlogical.com/rex/changelog#server-1.0.0) mention oversized PNGs and restrictions on opening files. [Kitty distinguishes image format from transmission medium](https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium). Our [PNG and PNG8 encoder](../rust/src/png.rs) sends the image directly in terminal commands (`t=d,f=100`). There is no file for Rex to open. In the [Mac CPU profile](rex-server-profile.md) Hubble instead sent raw RGB in shared memory (`t=s,f=24`). No PNG went through that path.
+
+To repeat, use the [phone exports](#where-the-phone-images-get-larger) and [desktop exports](rex-profile.md#repeat-the-desktop-scale-comparison). Send one PNG at a time using `a=t,t=d,f=100`, a fresh image ID, chunks of at most 3,072 bytes before Base64 and `q=0` throughout. Require `OK` for that ID, then place the entire image with `a=p,p=1,q=0`, require `OK` for that image and placement, and delete it. The saver normally checks a one-pixel query and suppresses per-frame replies. The test checks the server at these sizes. It doesn't establish a size limit or confirm display on a phone.
+
 ## Would switching during the flight help?
 
 **Keep the startup choice for now.** In the [one-second samples](rex-stream-windows.csv), PNG used fewer bytes from second 9 up to second 18. Shared RGB used fewer in every other interval. Both shared trials agree on the crossover. The opportunity is concentrated in the four seconds around closest approach.

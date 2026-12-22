@@ -4,6 +4,8 @@
 
 **For the full field at 60 Hz, start at 0.375 and detail 2.** To reduce CPU, [try scale 0.333](#does-a-smaller-frame-help-in-the-full-field). To reduce memory, [try detail 0](#does-lower-detail-help-in-the-mac-app). Both comparisons used a dedicated Mac pane. Neither established a consistent improvement in visible motion.
 
+The [server CPU profile](rex-server-profile.md) traces most of the extra work to compression for the viewer. It also compares the same two savers on an unattached server.
+
 ## Does a smaller frame help in the full field?
 
 **Yes, particularly during a close approach.** At 0.333, Hubble and Rex used **4.3% less combined CPU** over 45 seconds and **13.9% less** during the three seconds we picked from the [previous comparison](#did-motion-suffer-when-the-server-was-busiest). Both scales delivered 60 fresh images per second. Small stars and narrow dust lanes looked a little softer in the [unmarked stills](#how-much-of-the-image-changed).
