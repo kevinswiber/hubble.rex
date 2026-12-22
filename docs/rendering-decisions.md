@@ -661,6 +661,24 @@ python3 tests/terminal.py --rust --check-trace --check-motion --expect-timer --s
 
 **Check the new peak.** The server was busiest in second 26 with both shared formats. After moving compression into Hubble, combined CPU peaked in second 18, when Hubble was already preparing two galaxies. The saving over the bright approach was 13.9%. The reduction in peak CPU was 8.2%. Neither result tells us how much energy the machine saved.
 
+## What did moving compression actually save?
+
+**Most of the server saving moved to the saver.** In [six comparable flights](rex-complete.md) Rex saved 32.29 points of a core on the server, Hubble used 24.44 more and the Mac app used 1.53 more. The total saving was 6.32 points of a core, or 5.5% relative to raw Rust. Both orders favored compressed shared memory over raw. The peak moved from second 26 to 18 again.
+
+**Repeat the baseline whenever you change the experiment.** In this series raw Rust used 23.5% more CPU than LuaJIT. In the [earlier comparison](rex-engines.md) the difference was 17.7%. The two series had different LuaJIT memory peaks and process CPU. Subtracting the [shorter marked trial](rex-transfers.md)'s 7% saving from the earlier premium would give the wrong answer. The direct measurement put compressed Rust 16.7% above LuaJIT. Its own process used 3.5 points less. The server and app used about nine and ten points more, respectively.
+
+## Can the sender tell when the window has paused?
+
+**It can miss a whole series of holds.** Around second 11 the [original LuaJIT saver](lua-uploads.md) sent five replacements of 2.84–3.60 MB. During each long interval between observed changes the saver finished two or three placement writes. The simulated terminal took long enough to read the uploads that it looked like a sender scheduling problem. A private Rex server accepted the same kind of uploads quickly. Measuring writes and window changes in the same flight showed that the sender kept up even with the Mac app watching.
+
+Use sender timing to detect work that runs late or writes that block. Inferring a viewer's ability to keep up requires an independent signal. An interval between changes in a captured window can also include missed observations, so keep the [marked pose check](pose-tracking.md) when individual positions matter.
+
+## Is it the same amount of work on screen?
+
+**A common seed and `crowd=1` don't give us matching pictures.** The [field census](field-density.md) found 6,171 distant galaxy centers per Rust frame against 2,731 for LuaJIT on average. In the actual Mac window a larger fraction of the sampled region changed with Rust. Most of the extra changes were only one or two green levels. The comparison with LuaJIT measures what a user gets from switching savers. Use the two Rust transfers to isolate the cost of where we compress.
+
+**Halving the background population helped image size more than CPU.** At 2,693 common camera times it reduced compressed shared bytes by 17.3%. Hubble's CPU fell from 52.9% of a core to 51.4% in a simulated terminal. Painting showed no consistent improvement between orders. During the bright approach the byte saving fell to 7.2%. Keep the fuller picture and offer `crowd` for people who prefer a sparser background. Don't assume changing this setting will cure remote stalls.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

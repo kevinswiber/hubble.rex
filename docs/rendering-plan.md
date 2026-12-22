@@ -188,13 +188,27 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **Keep `format=shm-zlib` opt-in.** [Five Mac trials](rex-transfers.md) held Filtered at 0.375 and 60 Hz. Compressing the shared object cut CPU across all three processes by 7.0% overall and 13.9% during seconds 25–28. The window reader saw all 1,740 camera positions in each shared trial. The saver itself used more CPU, and an inline zlib control cost more overall. The default stays on raw shared RGB when the probe succeeds.
 
+## 28. Compare both Rust transfers with LuaJIT · complete
+
+**Compressing in Hubble narrowed the CPU gap.** In [six unmarked 45-second flights](rex-complete.md), the compressed option saved 5.5% overall against raw Rust and 13.6% over seconds 25–28. Combined CPU peaked in second 18 again. It remained 16.7% above LuaJIT over the full flight. The window reader counted zero gaps over two periods with compressed Rust, one with raw Rust and 39 with LuaJIT. These are two trials per option on one Mac.
+
+## 29. Time the LuaJIT layer replacements · complete
+
+**A sender can stay on time while window changes pause.** In the [paired timing diagnostic](lua-uploads.md), five large uploads each lined up with a gap of 33–43 ms in the Mac window. All 120 placement intervals in those two seconds stayed below 20 ms. The simulated terminal was a slower reader than Rex. Keep the PTY tests for sender behavior and check the receiving window separately.
+
+## 30. Check whether Rust draws a fuller frame · complete
+
+**Keep the visual difference in the comparison.** With the same seed and settings, Rust put [2.26 times as many distant galaxy centers](field-density.md) inside the frame. The Mac reader found about 30% more area changing per update. Reducing `crowd` to 0.5 saved 17.3% of the compressed bytes at common camera times and 2.8% of Hubble's own CPU. This test didn't measure an attached viewer. Keep `crowd=1` for the reference picture.
+
 ## Next comparison
 
-**What is the remaining difference from LuaJIT?** Compare the original saver at `135144e` with the compressed Rust field in the same unmarked 45-second test. Include the raw transfer as a control. Inspect startup, the new peak at second 18, the approach at seconds 25–28 and longer window intervals. The shorter marked comparison can't answer that question. Before changing automatic selection, check a slower host and the stream to a real remote viewer. A 30 Hz control remains useful for estimating what a lower rate saves at unchanged spatial quality.
+**Where does the Mac app spend the extra ten points of CPU?** Profile the viewer separately with LuaJIT and the compressed Rust field. Keep the same pane, seed, scale, unmarked images and power source. Use the raw Rust path as a control. Distinguish image decoding, copying and drawing only where the stacks support it. Include the approach and the recurring LuaJIT holds. Check CPU without the profiler before drawing a conclusion. A 30 Hz control at the same scale would test how much of the cost scales with frame rate.
+
+If the app spends substantial time handling the image data, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 
 ## Follow-up comparisons
 
 1. **Put the updated renderer in front of a viewer.** Run cached, direct, direct, cached in one visible Mac pane with equal warm-ups. Compare `db695c7` with `6eb0cf9` using [the same procedure](rex-profile.md#reproducing-the-viewer-comparison) with shared RGB, `scene=pass`, seed 3, normal speed, 0.375, 60 Hz, adaptation off and `--trace` on both. Check startup, the six former sky refreshes, seconds 10–19, all three CPU rates and long/short window pairs. Only the newer build records camera time. The [short host comparison](rex-profile.md#did-the-motion-fixes-cost-more) covers only the approach. Compare scales separately.
-2. **Identify the remaining holds.** Pair sender and client presentation timestamps if available. The [LuaJIT gaps](rex-engines.md#a-recurring-pause-near-eleven-seconds) recur about 200 ms apart near second 11. Trace layer uploads and crop placements there. An observer can miss changes. A sender can keep writing while a downstream client falls behind.
+2. **Identify the remaining holds.** Pair the [timed layer uploads](lua-uploads.md) with client receipt and presentation timestamps if available. A window observer can miss changes. A sender can keep writing while a downstream client falls behind.
 3. **Watch an adaptive transition.** Repeat the fixed and adaptive slowdown and recovery on the same flight with an attached viewer. Check the displayed steps, time to recover, skipped ticks, wake and resize. Keep the camera speed and sampling fixed.
 4. **Measure what reaches the remote viewer.** The [first iPad and local runs](rex-profile.md#a-remote-ipad-and-a-local-viewer) confirmed good perceived motion and a shared memory handoff on the Mac. Use the [Tailscale diagnostic](rex-traffic.md#measure-a-remote-flight) in the same visible remote pane. Compare timed `auto`, PNG and `auto` flights. Check app count, pane size, resizes, completion, busy seconds and background traffic. Add a paced inline control if the viewer has trouble keeping up. Record viewer CPU and presentation timing separately when available. Keep the same-Mac transfer check separate from iPad results.

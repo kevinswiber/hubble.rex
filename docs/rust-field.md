@@ -58,7 +58,7 @@ The [LuaJIT settings](../README.md#settings) describe the same visual controls. 
 | `through`, `enter`, `gas` | `1`, `0.42`, `1.8` | Passing star density from 0 to 12, entry radius from 0.2 to 0.8 pane heights and gas density from 0 to 20. `through=0` lets galaxies fade without a passage. |
 | `relief`, `detail` | `1`, `2` | Light and shade on dust lanes from 0 to 100. Detail 0, 1 and 2 use 1024, 1280 and 1536 pixels per texture side. |
 | `companions`, `novae` | `1`, `10` | Companion multiplier from 0 to 10 and target flares per minute from 0 to 600. An eligible disk must be available. |
-| `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. |
+| `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. Try `crowd=0.5` for a [sparser sky](field-density.md). |
 | `place_ms` | `0` | Experimental [PNG8 placement timing](#timing-png8-placements). Whole milliseconds after the scheduled tick, at most half a period. Requires `format=png8`, `adaptive=0` and `mbps=0` when enabled. |
 
 Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the [`--mark-poses` diagnostic](pose-tracking.md) are for direct commands. The Lua launcher selects the field and its required Filtered mode.
@@ -150,7 +150,7 @@ In **Choose Screensaver…** select **Hubble HD (phone)** to start the lower-tra
 
 ## What the port costs
 
-**With a viewer attached**, the [full field in Rex](rex-engines.md) used 88 MiB of peak saver memory on average, compared with 381 MiB for the original LuaJIT saver. First sustained motion came after 84 ms versus 515 ms. Counting the Rex server and Mac app brought total CPU to 117% of one core with Rust and 99% with LuaJIT.
+**With one Mac viewer**, the [45-second comparison](rex-complete.md) measured 87–88 MiB of peak memory for the Rust saver and 490 MiB for the original LuaJIT saver, averaged over two runs each. First sustained motion came after 85–88 ms versus 489 ms. Counting the Rex server and Mac app brought total CPU to 115% of one core with raw Rust, 109% with compressed Rust and 93% with LuaJIT. The [earlier comparison](rex-engines.md) saw a smaller LuaJIT memory peak and the same ordering for raw Rust and LuaJIT.
 
 ### What a simulated terminal can measure
 

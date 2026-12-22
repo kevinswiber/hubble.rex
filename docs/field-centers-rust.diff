@@ -1,0 +1,46 @@
+--- a/rust/terminal/src/bin/hubble-hd/field/sky.rs
++++ b/rust/terminal/src/bin/hubble-hd/field/sky.rs
+@@ -149,4 +149,5 @@
+         // positions and angular sizes when the terminal is resized.
+         let latest = (at * 2. / period).floor() as i64;
++        let mut tally = [0u32; 4];
+         for id in latest - 7..=latest {
+             let born = id as f64 * period * 0.5;
+@@ -174,4 +175,10 @@
+                     continue;
+                 }
++                if x >= -0.5 && y >= -0.5 && x < w - 0.5 && y < h - 0.5 {
++                    tally[0] += 1;
++                    tally[1] += u32::from(fade >= 0.5);
++                    tally[2] += u32::from(radius >= 2.);
++                    tally[3] += u32::from(fade >= 0.5 && radius >= 2.);
++                }
+                 let pose = Pose {
+                     center: [x, y],
+@@ -188,4 +195,6 @@
+             }
+         }
++        let [centers, half, big, both] = tally;
++        println!("row,{crowd},{at},{deep},{centers},{half},{big},{both}");
+     }
+
+@@ -282,4 +291,19 @@
+
+     #[test]
++    fn count_background_in_view() {
++        let samples = if std::env::var_os("HUBBLE_SHORT").is_some() { 2 } else { 90 };
++        for crowd in [1., 0.5] {
++            let opts = FieldOptions { crowd, ..FieldOptions::default() };
++            let mut course = Course::new(3, &opts);
++            let mut sky = Sky::new(3, &opts);
++            for step in 0..samples {
++                let t = 0.25 + 0.5 * f64::from(step);
++                course.advance(t, &opts);
++                sky.draw(&mut Raster::new([759, 444]), &course, t, &opts);
++            }
++        }
++    }
++
++    #[test]
+     fn reusing_slots_does_not_change_the_sky_after_resizing_or_skipping() {
+         let options = FieldOptions::default();

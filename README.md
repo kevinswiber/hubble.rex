@@ -17,7 +17,7 @@ The [Rust field](docs/rust-field.md) paints all 17 kinds on a changing course. I
 
 None of this is a photograph. The program paints every galaxy itself. The project isn't affiliated with NASA, ESA, or STScI.
 
-**Choosing an HD saver?** In a [Mac comparison with the original LuaJIT saver](docs/rex-engines.md), Rust started moving sooner, used 77% less peak saver memory and had fewer long gaps between window changes. At 60 Hz it used 17.7% more CPU when we counted Hubble, the Rex server and the Mac app together.
+**Choosing an HD saver?** In [six Mac flights at 60 Hz](docs/rex-complete.md), Rust showed a [denser sky](docs/field-density.md), started moving about 0.4 seconds sooner than the original LuaJIT saver and used about 80% less peak saver memory. We saw fewer long gaps between window changes. Counting Hubble, the Rex server and the Mac app, Rust used 23.5% more CPU with raw shared images and 16.7% more with compressed ones.
 
 ## Requirements
 
@@ -235,7 +235,7 @@ The `hubble` saver has no settings. The numbers at the top of [savers/hubble.lua
 - **There is no saver named "hubble-hd".** Set the [`rust` or `luajit` option](#options) to the program's path and reload your Rex config.
 - **The saver opens and closes at once.** Run its command by hand in a Rex pane to see what it says. **List Screensavers** in the command palette shows the command.
 - **It is slow, and says so when it ends.** It found no zlib. On Windows, install Git for Windows or put a `zlib1.dll` beside `luajit.exe`.
-- **The Rex server uses a lot of CPU.** With the Rust field on a Mac, try [`format=shm-zlib`](docs/rex-transfers.md). Hubble does the compression. This saved 7.0% across the saver, server and Mac app at the same resolution and 60 Hz in one comparison. It takes more CPU in Hubble itself.
+- **The Rex server uses a lot of CPU.** With the Rust field on a Mac, try [`format=shm-zlib`](docs/rex-transfers.md). Hubble does the compression. In the [45-second tests](docs/rex-complete.md), this cut server CPU by 65% and total CPU by 5.5% at the same resolution and 60 Hz. It takes more CPU in Hubble itself.
 - **The saver uses too much of the processor.** To keep the Rust field at 60 Hz, try `scale=0.333`. In a [Mac comparison](docs/rex-profile.md#does-a-smaller-frame-help-in-the-full-field) that saved 4.3% CPU across Hubble and Rex. Try `fps=30` to paint fewer frames. The [adaptive setting](docs/rust-field.md#rate-and-transfer) can slow down when Hubble struggles to keep up, but it can't see CPU use inside Rex. With LuaJIT, try `detail=1` or `detail=0`.
 - **It uses too much memory.** In the Rust field, try `detail=0`. In a [Mac comparison](docs/rex-profile.md#does-lower-detail-help-in-the-mac-app), Hubble's peak fell from 87 to 50 MiB. CPU across Hubble and Rex fell only 1.7%. Keep the default `detail=2` for finer stars.
 

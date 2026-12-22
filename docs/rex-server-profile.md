@@ -6,6 +6,8 @@ The [original saver](https://github.com/kevinswiber/hubble.rex/blob/135144e/hubb
 
 **We tested a change based on this profile.** In [five matched Mac flights](rex-transfers.md), sending compressed RGB through shared memory brought server CPU down from 49.0% to 17.2% of a core. Hubble took on much of that work. The net saving across Hubble and Rex was 7.0% at the same scale and frame rate.
 
+The [longer comparison with LuaJIT](rex-complete.md) reproduced the server saving. It also put the remaining Mac app difference at about ten points of a core. A [separate check of the LuaJIT uploads](lua-uploads.md) found short bursts of server activity near eleven seconds without any compressor samples in that interval.
+
 ## What the profiler saw
 
 One server-only Xcode Time Profiler recording covered both programs in the same foreground pane. Each running sample had a weight of 1 ms. Server and app CPU below come from separate process counters. The last column divides the compressor's sample weight by the length of the interval. All percentages of CPU use one core as 100%.

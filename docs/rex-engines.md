@@ -4,7 +4,9 @@
 
 ![Mean CPU rose from 99.4% to 117.0% of a core with Rust. The saver’s peak memory fell from 381 to 88 MiB and first sustained motion came after 84 ms instead of 515 ms.](rex-engines.svg)
 
-These are two complete savers at their usual quality. Both run at normal speed with seed 3. They generate different galaxies, move the camera differently and send images differently. This comparison can't isolate the cost of either language. The [earlier Rust comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) used a fixed fly-through.
+These are two complete savers at their usual quality. Both run at normal speed with seed 3. They generate different galaxies, move the camera differently and send images differently. The Rust field put [more than twice as many distant galaxy centers in view](field-density.md). This comparison can't isolate the cost of either language. The [earlier Rust comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) used a fixed fly-through.
+
+For a direct comparison that also includes `format=shm-zlib`, see the [six-flight follow-up](rex-complete.md). It uses a new LuaJIT baseline and repeats the raw Rust control.
 
 ## Where the CPU went
 
@@ -66,7 +68,7 @@ The [previous comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app
 | 1 | 11.074, 11.290, 11.490, 11.694, 12.958 |
 | 4 | 11.125, 11.340, 11.544, 11.744, 12.960 |
 
-Those two seconds averaged just 77.28% combined CPU with LuaJIT. A long gap can happen outside the busiest part of the flight. The original Lua script has no per-frame trace. Timing layer uploads and placements alongside the window would help locate the delay.
+Those two seconds averaged just 77.28% combined CPU with LuaJIT. A long gap can happen outside the busiest part of the flight. A [follow-up with timed writes](lua-uploads.md) found that the original saver kept placing crops on schedule while the window paused near five large layer uploads.
 
 ## Reproduce the comparison
 
