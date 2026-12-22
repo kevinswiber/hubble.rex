@@ -93,6 +93,12 @@ Omit `format=png8` for full color. A [smaller 0.1875 raster](rex-profile.md#did-
 
 For the lower-traffic choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.
 
+If the connection still struggles, try an [explicit upload budget](rendering-decisions.md#pacing-between-ticks). This spaces Hubble's uploads to Rex. A 20 Mb/s budget gave 27.4 new images/s in a simulated terminal. We haven't tested that cap on the phone. Leave `mbps=0` for the original phone settings.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 mbps=20 seconds=30 --stats
+```
+
 ### Timing PNG8 placements
 
 **Leave `place_ms` off unless you want to test it.** An upload can take 2 ms on one tick and 12 ms on the next. Even at a steady 30 Hz, Hubble then sends the two placement commands about 43 ms apart. If the following upload takes 2 ms, the next interval shrinks to about 23 ms.

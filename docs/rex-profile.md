@@ -715,7 +715,7 @@ python3 tests/flight_profile.py $trace --gaps-above 50
 
 The [one-pane comparison](rust-field.md#compare-placement-times-in-one-pane) applies this split to the longest gap over 50 ms between **fresh images**. A resize that reuses an image counts as a batch for `--gaps-above`, but still leaves the comparison waiting for the next fresh image. The two reports agree when every batch places a new image, as in the [90-second example](#ninety-seconds-at-the-phone-settings).
 
-The raw CSV appends `scheduled_us`, `wake_us`, `expired_ticks` and `shm_waits`. The first two are timestamps. The counters are cumulative. A late wake can follow input handling, resizing, previous work or scheduling delay. The split alone cannot pick a cause.
+The raw CSV appends `scheduled_us`, `wake_us`, `expired_ticks` and `shm_waits`. The first two are timestamps. The counters are cumulative. For [capped Filtered uploads](rendering-decisions.md#pacing-between-ticks), `wake_us` includes the deliberate wait for the byte budget, so a large offset can be intentional. A late wake can follow input handling, resizing, previous work or scheduling delay. The split alone cannot pick a cause.
 
 **Check with a known hold.** In the simulated terminal below, the reader waited 90 ms before releasing the second image. The longest gap lasted 116.638 ms. Five ticks waited for release and zero deadlines expired. The closing tick took 0.078 ms. By contrast, the [45-second field trial](rust-field.md#same-flight-with-smaller-maps) recorded two expired deadlines and no shared-image waits in its longest gap. Both had short closing ticks.
 

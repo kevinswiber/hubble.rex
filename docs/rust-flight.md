@@ -114,6 +114,8 @@ rust/target/release/hubble-hd mode=filtered scene=pass format=png scale=0.375 fp
 
 Watch `rate_changes` for the number of transitions and `skipped_ticks` for the updates deliberately omitted by this policy. An odd number of transitions means Hubble finished at half rate. Keep `adaptive=0` for fixed-rate comparisons. A slow connection may still need an explicit `mbps` upload budget. The saver has no feedback about the client's display, battery or link speed. See the [thresholds and recovery test](rendering-decisions.md#when-should-the-rate-change).
 
+With a positive `mbps` setting, Filtered can [wake between ticks](rendering-decisions.md#pacing-between-ticks). It spaces upload starts using the size of the previous Kitty transfer, including inline encoding. Large images can still take longer than one frame. The limit applies to Hubble's local writes. Measure the remote connection separately.
+
 ## Which motion changes?
 
 At 2560 × 1440 and half scale, all modes paint 1032 × 580 sky samples.

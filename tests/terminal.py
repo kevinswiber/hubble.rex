@@ -620,6 +620,21 @@ elif not options.timing_only:
                     if place_ms and row["skies"] > (rows[i-1]["skies"] if i else 0):
                         if row["elapsed_us"] < row["scheduled_us"] + 1000 * place_ms:
                             problems.append(f"early placement at tick {row['ticks']}")
+                if composite and mbps > 0:
+                    # A timer-limited flight could pass the aggregate check
+                    # despite a burst. Charge even a cancelled partial upload.
+                    total = earliest = 0
+                    for row in rows:
+                        size = row["upload_bytes"] - total
+                        if not size:
+                            continue
+                        # Trace times truncate to microseconds and the byte
+                        # charge rounds to the nearest nanosecond.
+                        if row["wake_us"] + 1.001 < earliest:
+                            problems.append(f"upload before budget at tick {row['ticks']}")
+                            break
+                        earliest = row["wake_us"] + 8 * size / max(1, mbps)
+                        total = row["upload_bytes"]
                 if not place_ms and counts.get("place_wait_us", 0):
                     problems.append("waited for placement without a delay")
                 if options.resize_before_place:

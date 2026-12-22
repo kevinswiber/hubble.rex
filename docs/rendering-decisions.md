@@ -142,7 +142,7 @@ cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd qu
 
 Two Hubble frames can reach the terminal 16.7 ms apart yet represent 102 ms of motion. In a short pseudo-terminal run at `bd9bf46`, the painter spent about 100 ms preparing its first frame. The clock kept running. The first two completed updates sampled camera times 0.098 and 102.010 ms. Even after that jump the camera steps varied from 8.545 to 23.700 ms. Wake-up delays changed how far the stars traveled on each tick.
 
-**Use the scheduled tick for an unpaced Filtered pose.** The [terminal clock](../rust/terminal/src/lib.rs) exposes the last tick's nominal time. The [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) starts at pose zero, anchors motion at the first completed composite and prepares the next pose one period ahead. Missing a whole tick still advances the camera. A key, a slow reader or an upload deadline uses actual elapsed time. A positive `mbps` setting keeps the existing transfer-paced path. A resize that aborts the first upload must discard the following speculative frame even if the original pane dimensions return immediately.
+**Use the scheduled tick for an unpaced Filtered pose.** The [terminal clock](../rust/terminal/src/lib.rs) exposes the last tick's nominal time. The [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) starts at pose zero, anchors motion at the first completed composite and prepares the next pose one period ahead. Missing a whole tick still advances the camera. A key, a slow reader or an upload deadline uses actual elapsed time. A positive `mbps` setting follows the [upload budget](#pacing-between-ticks). A resize that aborts the first upload must discard the following speculative frame even if the original pane dimensions return immediately.
 
 The same 4.3-second check on the updated build sent 240 frames, with all 239 steps between 16.666 and 16.667 ms. The original run sent 241. The harness counts startup and dismissal in its time limit. These are timestamps of the poses Hubble sampled. They do not establish when the client showed them.
 
@@ -738,6 +738,44 @@ We saved each trace and the [reader's](../tests/shm_reader.py) existing decoded 
 | Add the original bytes directly when the tint and intensity are exactly one | 3.000 ms |
 
 On the same M4 Max on AC, all six release test processes matched [all 180 reference checksums](field-poses.csv) and prepared the same eight galaxies. The table averages the four drawing layers together over the 180 poses. The first alternative let the compiler inline more of the sampler. That alone didn't make the draw cheaper. The third passed an additional check of both sides of the 1/256-pixel boundaries, but removed very little work on this machine.
+
+## Pacing between ticks
+
+**Let Filtered send when its byte budget opens.** At 30 Hz an image has 33⅓ ms. Sending 90,000 bytes at 20 Mb/s costs 36 ms. Checking only on ticks made the sender wait about 66⅔ ms for the next upload. This case is common. At that budget, 192 of the 240 [smaller phone images](phone-scale.csv) cost between one and two ticks.
+
+The [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) takes the later of the next frame target and the previous upload's actual wake time plus its byte cost. It prepares one image for the expected camera time and can wake between ticks. Input, resize and the flight timer still interrupt the wait. The normal `mbps=0` path stays on the original clock. Dense and Hybrid still check their budget on ticks.
+
+### What the extra updates cost
+
+We ran the control at `53489a1`, the revised build twice, then the control again on a plugged-in M4 Max with macOS 27.2.1. Each fresh process had 30 seconds in a simulated 1219×2070 pane. It sent a 260×441 PNG8 image at each update with a 30 Hz ceiling and a 20 Mb/s budget. Both orders improved by over 31% in updates per second.
+
+| Sender measurement | Check on ticks | Wake when due |
+| --- | ---: | ---: |
+| New images/s | 20.74 | 27.40 |
+| Mean of the two p95 completion intervals | 67.74 ms | 44.63 ms |
+| Intervals over 50 ms | 554 of 1,240 | 5 of 1,639 |
+| Longest interval | 80.13 ms | 63.06 ms |
+| Mean of the two p95 errors in camera step | 22.65 ms | 2.82 ms |
+| Hubble CPU, percent of one core | 31.89 | 35.08 |
+| Kitty image uploads, Mb/s | 14.15 | 19.14 |
+
+The difference grew as the images got larger. In the final ten seconds the control completed 150 images in each run. The revised build completed 242 in each. The extra images cost 3.2 percentage points of one core and about 5 Mb/s of the unused allowance. No interval was shorter than half a period. The revised runs reported 12 and 18 expired ticks. A wait near a tick boundary can end in the next slot. None of those 30 crossings coincided with a completion gap over 50 ms.
+
+**This measures Hubble writing to a local terminal.** Rex can send different bytes to each viewer. The phone comparisons above used no cap, so this change cannot explain those pauses. Check playback and [measure the link](rex-traffic.md#measure-a-remote-flight) before recommending a limit.
+
+### Repeat the sender check
+
+Use a release build of each version and the current [reader](../tests/terminal.py). Use a fresh directory for each leg. The check decodes each PNG8 image and compares its checksum to that sender's trace. All 2,883 matched. Different camera times across builds give different images.
+
+```fish
+set dir (mktemp -d)
+python3 tests/terminal.py --rust --check-trace --save-trace "$dir/flight.csv" \
+    --pane 53x46x23x45 --check-motion --expect-timer --seconds 31.5 -- \
+    scene=field format=png8 seed=3 mode=filtered speed=1 detail=2 \
+    fps=30 scale=0.21875 mbps=20 adaptive=0 seconds=30
+```
+
+The [four runs](field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
 
 ## What to record next
 

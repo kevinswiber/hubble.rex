@@ -224,6 +224,10 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 The [timing report](pose-tracking.md#how-long-did-one-pose-repeat) now tracks gaps in the reader's own samples. [In 34 of 35 long intervals near the checks](rex-stored.md#were-the-missing-readings-specific-to-these-checks), no sample arrived for over two periods. In the same bands across 13 earlier flights we found zero long intervals. These tests used different settings. Verify the effect by changing only the check schedule.
 
+## 37. Pace Filtered uploads between ticks · sender check complete
+
+With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-between-ticks) raised the simulated phone sender from 20.7 to 27.4 images/s at the same scale and quality. That consumed more of the budget and 3.2 more percentage points of one CPU core. Leave pacing off by default. For a remote comparison, hold the pane, viewer, scale and encoding fixed, then compare uncapped PNG8 with the 20 Mb/s cap. Measure both actual traffic and how promptly the display stops.
+
 ## Next comparison
 
 **Separate timing artifacts from playback.** [Most gaps over two periods](rex-stored.md#did-the-measurement-affect-the-gaps) in the last series began near a periodic window and client check. Record the actual check times and offset their schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.

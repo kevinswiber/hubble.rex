@@ -41,7 +41,7 @@ impl Visible {
 #[derive(Default)]
 struct Display {
     visible: [Option<Visible>; 2],
-    next_upload: f64,
+    next_upload: Duration,
     batch: Vec<u8>,
 }
 
@@ -192,6 +192,45 @@ fn next_pose(first: Option<Duration>, slot: Duration, period: Duration, ready: b
     }
 }
 
+// A late wake during a budget wait can exhaust the current slot.
+// Let the clock skip expired slots before admitting another upload.
+fn upload_target(
+    slot: Duration,
+    period: Duration,
+    wake: Duration,
+    due: Duration,
+) -> Option<Duration> {
+    (wake < slot + period).then_some(slot.max(due))
+}
+
+// Charge from actual admission, but measure the frame ceiling from
+// the target so small wake delays don't accumulate on a fast link.
+fn next_composite(
+    target: Duration,
+    period: Duration,
+    wake: Duration,
+    charge: Duration,
+) -> Duration {
+    (target + period).max(wake + charge)
+}
+
+/// Start painting one tick before the tick containing the upload.
+/// A slow write can have passed that point already. In that case
+/// advance the camera to at least the time it finished.
+fn paced_pose(
+    first: Option<Duration>,
+    slot: Duration,
+    period: Duration,
+    now: Duration,
+    upload: Duration,
+) -> Option<Duration> {
+    if upload >= slot + 2 * period && upload > now + period {
+        return None;
+    }
+    let target = upload.max(slot + period).max(now);
+    Some(first.map_or(Duration::ZERO, |start| target - start))
+}
+
 /// A complete filtered frame is the only source of motion. If the painter
 /// narrowly missed this tick, wait on the channel instead of losing a whole
 /// period. Preserve input responsiveness and leave the next tick alone.
@@ -338,6 +377,7 @@ pub fn run(
     let mut spare = Vec::new();
     let mut clock = Clock::new(config.fps)?;
     let on_grid = config.mode == Mode::Filtered && config.mbps == 0.;
+    let paced = config.mode == Mode::Filtered && config.mbps > 0.;
     let mut first_pose = None;
     let mut cadence = config.adaptive.then(|| Cadence::new(clock.period()));
     let mut viewport = clock.current().1.pixels;
@@ -382,16 +422,36 @@ pub fn run(
         if closing.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
+        let slot = clock.scheduled();
+        let period = clock.period();
+        // If the budget opens inside this tick, wake at the deadline
+        // instead of spending another whole period on the previous image.
+        // A resize interrupts the wait and goes through the stale check.
+        let (elapsed, screen) = if paced
+            && (busy || pending.is_some())
+            && elapsed < display.next_upload
+            && display.next_upload < slot + period
+            && config
+                .duration
+                .is_none_or(|limit| display.next_upload < limit)
+        {
+            if clock.wait_until(display.next_upload)?.is_none() {
+                break;
+            }
+            clock.current()
+        } else {
+            (elapsed, screen)
+        };
         // Check before waiting for shared data or skipping an adaptive tick.
         // Follow the normal wake path to release images and restore the TTY.
         if config.duration.is_some_and(|limit| elapsed >= limit) {
             stats.limit_reached = true;
             break;
         }
-        let now = elapsed.as_secs_f64();
-        let tick = 1. / f64::from(config.fps);
+        let Some(target) = upload_target(slot, period, elapsed, display.next_upload) else {
+            continue;
+        };
         stats.ticks += 1;
-        let slot = clock.scheduled();
         if let Some(timing) = &mut summary {
             timing.tick(stats.ticks, slot, clock.period());
         }
@@ -467,7 +527,7 @@ pub fn run(
                 pending = Some(result?);
             } else if let Some(rate) = &mut cadence
                 && stats.batches > 0
-                && now >= display.next_upload
+                && elapsed >= target
             {
                 stats.rate_changes += u64::from(rate.observe(elapsed, None));
             }
@@ -490,7 +550,7 @@ pub fn run(
         });
         let mut upload = None;
         let mut transfer = Duration::ZERO;
-        if now >= display.next_upload
+        if elapsed >= target
             && let Some(mut item) = pending.take()
         {
             if item.sent == 0 {
@@ -543,8 +603,14 @@ pub fn run(
                 delivery = delivery.place_at(deadline, &mut clock, out, &mut stats)?;
             }
             if config.mbps > 0. {
-                display.next_upload =
-                    now + 8. * (stats.bytes - before) as f64 / (config.mbps * 1e6);
+                let charge = Duration::from_secs_f64(
+                    8. * (stats.bytes - before) as f64 / (config.mbps * 1e6),
+                );
+                display.next_upload = if paced {
+                    next_composite(target, period, elapsed, charge)
+                } else {
+                    elapsed + charge
+                };
             }
             match delivery {
                 Delivery::Show(item) => {
@@ -586,8 +652,7 @@ pub fn run(
         // Recheck after a slow write. Paint during the last tick of a pacing
         // delay, but enforce the actual deadline before sending the result.
         let (elapsed, Screen { cells, pixels }) = clock.current();
-        let now = elapsed.as_secs_f64();
-        let at = now * config.speed;
+        let at = elapsed.as_secs_f64() * config.speed;
         // Only completed replacements change the sampled pose. A crop
         // placement can move either layer without adding any new pixels.
         if let Some(item) = &upload {
@@ -595,7 +660,7 @@ pub fn run(
                 Layer::Sky => stats.skies += 1,
                 Layer::Spiral | Layer::Overlay => stats.spirals += 1,
                 Layer::Composite => {
-                    first_pose.get_or_insert(slot);
+                    first_pose.get_or_insert(target);
                     stats.skies += 1;
                     stats.spirals += u64::from(config.scene != SceneKind::Stars);
                     stats.pose_us = (item.request.at * 1e6).round() as u64;
@@ -616,11 +681,27 @@ pub fn run(
         }
         // Startup or a discarded resize job can leave the one-frame
         // pipeline empty. Use the same timeline when filling it again.
-        if !busy
-            && pending.is_none()
-            && now + tick >= display.next_upload
-            && let Some(request) = display.request(config, following.unwrap_or(at), pixels)
-        {
+        if busy || pending.is_some() {
+            continue;
+        }
+        let when = if paced {
+            let Some(pose) = paced_pose(
+                first_pose,
+                slot,
+                period,
+                clock.current().0,
+                display.next_upload,
+            ) else {
+                continue;
+            };
+            pose.as_secs_f64() * config.speed
+        } else {
+            if elapsed + period < display.next_upload {
+                continue;
+            }
+            following.unwrap_or(at)
+        };
+        if let Some(request) = display.request(config, when, pixels) {
             submit(request, &mut spare)?;
             busy = true;
         }
@@ -682,6 +763,74 @@ mod tests {
             next_pose(Some(first), first + period * 5, period, false),
             6 * period
         );
+    }
+
+    #[test]
+    fn budget_opens_inside_a_tick_without_a_burst_when_images_shrink() {
+        let ms = Duration::from_millis;
+        let period = ms(40);
+        let first = Some(ms(80));
+        assert_eq!(paced_pose(None, ms(0), period, ms(0), ms(0)), Some(ms(0)));
+        // 45 ms worth of data, sent 1 ms after the 80 ms tick.
+        let target = upload_target(ms(80), period, ms(81), ms(0)).unwrap();
+        let due = next_composite(target, period, ms(81), ms(45));
+        assert_eq!(due, ms(126));
+        assert_eq!(paced_pose(first, ms(80), period, ms(88), due), Some(ms(46)));
+        // The next image is much smaller. Retain the shifted frame
+        // ceiling, without accumulating 2 ms of wake jitter per update.
+        let target = upload_target(ms(120), period, ms(128), due).unwrap();
+        let due = next_composite(target, period, ms(128), ms(10));
+        assert_eq!(due, ms(166));
+        assert_eq!(
+            paced_pose(first, ms(120), period, ms(134), due),
+            Some(ms(86))
+        );
+    }
+
+    #[test]
+    fn oversleep_skips_expired_slots_before_charging_a_small_image() {
+        let ms = Duration::from_millis;
+        let period = ms(40);
+        let due = ms(126);
+        assert_eq!(upload_target(ms(120), period, ms(160), due), None);
+        assert_eq!(upload_target(ms(120), period, ms(245), due), None);
+        let target = upload_target(ms(240), period, ms(245), due).unwrap();
+        assert_eq!(next_composite(target, period, ms(245), ms(5)), ms(280));
+        assert_eq!(next_composite(target, period, ms(245), ms(48)), ms(293));
+    }
+
+    #[test]
+    fn a_cancelled_first_upload_can_delay_the_origin_inside_a_tick() {
+        let ms = Duration::from_millis;
+        let period = ms(40);
+        // A partial transfer before the resize still cost bytes.
+        let first = upload_target(ms(80), period, ms(111), ms(110)).unwrap();
+        assert_eq!(first, ms(110));
+        let due = next_composite(first, period, ms(111), ms(5));
+        assert_eq!(
+            paced_pose(Some(first), ms(80), period, ms(114), due),
+            Some(period)
+        );
+    }
+
+    #[test]
+    fn defer_the_paint_until_needed_and_catch_up_after_a_slow_write() {
+        let ms = Duration::from_millis;
+        let period = ms(40);
+        let first = Some(ms(40));
+        let due = ms(160);
+        // 160 belongs to the next period after [120, 160).
+        assert_eq!(paced_pose(first, ms(80), period, ms(89), due), None);
+        assert_eq!(
+            paced_pose(first, ms(120), period, ms(122), due),
+            Some(ms(120))
+        );
+        assert_eq!(
+            paced_pose(first, ms(80), period, ms(211), due),
+            Some(ms(171))
+        );
+        // A resize during an outstanding upload keeps the first pose at zero.
+        assert_eq!(paced_pose(None, ms(120), period, ms(122), due), Some(ms(0)));
     }
 
     #[test]
