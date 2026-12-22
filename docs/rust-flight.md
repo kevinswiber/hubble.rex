@@ -107,6 +107,8 @@ After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-lat
 
 ### Adapt to a slow machine or reader
 
+For `scene=field`, [`adaptive=crowd`](field-pressure.md) can reduce the number of distant galaxies first. The [`--stats` counters](field-pressure.md#what-can-the-saver-actually-detect) separate painting delays, long writes and over-budget uploads even with adaptation off. An explicit `mbps` limit can trigger the fade by itself. Only sustained trouble doing the work or waiting on the reader can trigger half rate.
+
 Add `adaptive=1` to any Filtered flight. The saver can halve the update rate under sustained pressure and return to the requested rate after recovery. At 60 Hz that means 30 Hz while struggling. The camera keeps its speed, sampling resolution and fractional motion. Keyboard, mouse, resize and shared object checks keep the original clock.
 
 ```fish

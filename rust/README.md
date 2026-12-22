@@ -45,6 +45,8 @@ After `tick`, use `Clock::scheduled()` for a pose that follows the intended cade
 
 For a saver that repaints the whole image, `Cadence::new(clock.period())` can [adapt to sustained pressure](../docs/rendering-decisions.md#when-should-the-rate-change). Call `due` on each tick to decide whether to update the frame. Use `observe` to report actual work or a missed deadline and `reset_samples` on resize. Keep servicing input and cleanup while omitting a frame. This controller uses elapsed durations and needs no Rex APIs.
 
+If the scene can do less work, chain `with_lighter_frames(fade_duration)` on the controller. Call `observe_budgeted(elapsed, work, charge)` instead of `observe`. Pass the longer overlapping stage as `Some(duration)` or `None` for a missed result. The charge is the transfer time at the configured byte rate, or `Duration::ZERO` without a cap. `Adjustment::Work` starts a transition. Sample `reduction(elapsed)` for every new image, from 0 to 1 of the optional work to omit. The scene decides what can disappear. [Hubble fades a stable subset of distant galaxies](../docs/field-pressure.md#how-the-transition-works). `Adjustment::Rate` changes the interval.
+
 If the saver also paces uploads, use `Cadence::interval()` after `observe`. Schedule the next upload at the later of the previous target plus that interval and the time the bytes allow. Allow the painter the whole frame interval, which is two input ticks at half rate. Calling `due` as a second gate can [turn a two-tick wait into four](../docs/rendering-decisions.md#when-the-rate-and-byte-limits-overlap).
 
 ```rust

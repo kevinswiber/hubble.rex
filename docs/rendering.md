@@ -126,14 +126,15 @@ The [Rex 1.1 preview](https://www.superlogical.com/rex/changelog?platform=server
 
 ## Can a saver adjust while it runs?
 
-The Lua saver skips missed ticks and reads `fps`, `scale`, `detail` and `mbps` at launch. The Rust flight can also [halve the Filtered update rate under load](rust-flight.md#adapt-to-a-slow-machine-or-reader). Its optional controller measures the local producer. Automatic changes to resolution and power policy remain proposals.
+The Lua saver skips missed ticks and reads `fps`, `scale`, `detail` and `mbps` at launch. The Rust flight can also [halve the Filtered update rate under load](rust-flight.md#adapt-to-a-slow-machine-or-reader). The Rust field can [fade half the distant galaxies first](field-pressure.md). Its optional controller measures local work and reader delays, and can use a byte budget supplied by the user. Automatic changes to resolution and power policy remain proposals.
 
 When [several devices share a pane](rendering-decisions.md#can-one-pane-adapt-to-three-viewers), Rex reports attachments, reconnections and the applied size. None identifies which screen is struggling. Keep a single explicit profile for that pane.
 
 | Signal on the rendering host | First adjustment to try |
 | --- | --- |
-| Painting or encoding repeatedly runs late | Paint fewer samples on the next sheet replacement. Keep the crop grid and camera clock steady to avoid bringing back [half-scale jitter](#how-half-scale-affects-motion). |
-| Writes repeatedly block | Send fresh images less often and pace their bytes. Keep moving the images already on screen. A slow write alone can't identify a slow network. |
+| Painting or encoding repeatedly runs late | In the Rust field, try `adaptive=crowd`. For a sheet renderer, paint fewer samples on the next replacement. Keep the crop grid and camera clock steady to avoid bringing back [half-scale jitter](#how-half-scale-affects-motion). |
+| Writes repeatedly block | Try smaller compressed images or send fewer updates. A slow write alone can't identify a slow network. |
+| Inline images repeatedly exceed the configured upload budget | Try reducing background density while keeping the same grid. Keep pacing the actual bytes even when fewer objects are visible. |
 | The host switches to battery or enables an energy saver | Offer a lower frame cap and less frequent repaints to reduce wakeups and CPU work. Measure power use before claiming savings. |
 
 Keep adjustment optional. Measure painting, encoding and blocked writes separately, excluding deliberate waits. Step down after sustained pressure and recover more slowly, within the user's limits. Plugging back in should lift only the battery cap. A slow writer may still need pacing. A remote viewer's battery state and actual display rate would require feedback from that viewer.

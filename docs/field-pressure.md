@@ -1,0 +1,105 @@
+# Can Hubble fade distant galaxies before slowing down?
+
+**Yes, when the pressure reaches the sender.** Try `adaptive=crowd` in the [Rust field](rust-field.md#run-it). It leaves the camera, resolution, foreground stars, large galaxies and palette alone. It fades out a repeatable half of the distant galaxies, then halves the target update rate if work still falls behind. Recovery restores motion first.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 adaptive=crowd --stats
+```
+
+The [Rex launcher](rust-field.md#in-rex) accepts `settings = { fps = 30, scale = 0.21875, format = "png8", adaptive = "crowd" }`. Use the module and binary from the same checkout. Omit the seed for a different course on each launch. Keep `adaptive=0` for fixed comparisons or `adaptive=1` if you prefer to lower the rate first. All three options affect everyone viewing the pane.
+
+## What can the saver actually detect?
+
+| Signal in `--stats` | What happened on the rendering host | What to try |
+| --- | --- | --- |
+| `worker_misses` | A frame was due and the painting thread still had no result after any grace period. | Check the host load and the time spent drawing and encoding. |
+| `worker_over` | Painting plus encoding one image took at least a full target period. | Try fewer distant galaxies. During close encounters the large foreground can still dominate. |
+| `write_over` | Sending one image took at least a full period. This includes time blocked on a terminal write. | Smaller compressed images or fewer writes may help. A busy host can also stretch elapsed write times. |
+| `shm_waits` | A shared image was still held when the next check ran. | Check the local terminal reader. With raw shared pixels, fewer objects don't reduce the size of that buffer. |
+| `budget_over` | At the requested `mbps`, this upload costs more than one target period. | Smaller frames can help even if writes return immediately. The budget is a user estimate. |
+
+These are counts. At 30 Hz the target period is 33⅓ ms, even while half rate is active. The two worker counters, `write_over` and `budget_over` start after the first batch and apply to Filtered composites. They work even with adaptation off. Multiple counters can describe the same image. A missed job can also arrive later and contribute its full cost. Keep deliberate pacing waits separate.
+
+**A fast write doesn't certify a smooth client.** Rex's [October preview notes](https://www.superlogical.com/rex/changelog#mac-0.1.0-preview.11) described applying terminal backpressure when **all** connected clients had queued output. Under that policy, a fast Mac can hide a struggling phone. We haven't verified that rule on the current server. The [server API](https://www.superlogical.com/rex/docs/reference/api#clientlist) and [events](https://www.superlogical.com/rex/docs/reference/events#session-events) expose attachments and ownership. We found no per-viewer queue age or presentation feedback there. A Kitty upload reply says the terminal accepted an image.
+
+The [live iPad comparison](tablet-motion.md#what-changed-on-the-ipad) illustrates the blind spot. There was jitter in the middle of the larger flight without a single sender interval over 50 ms in that stretch. The smaller flight looked smoother with worse sender timing. Hubble can't infer a remote viewer's capacity from its own timing, the app name, pane dimensions or the whole Tailscale helper's traffic.
+
+For a known constraint, add `mbps=15` to the command above to try a 15 Mb/s **terminal upload** budget. Replace 15 with the limit you want to test. This spaces inline Kitty transfers and can trigger a density change before the terminal blocks. Rex may compress, transform or duplicate data on the way to viewers. This setting cannot guarantee a network rate. Leave it at zero without a reason to cap uploads.
+
+## How the transition works
+
+1. The [controller](../rust/terminal/src/cadence.rs) samples the longer of paint plus encode and transfer because those stages overlap. A missing required frame or held shared image counts as late. A cap that would stretch an upload beyond one period also qualifies for the first reduction.
+2. Two consecutive windows with at least 25% late samples trigger a reduction. Each window spans at least 500 ms and contains at least three samples. A one-off spike or resize alone doesn't trigger a change. Resizes clear the evidence without discarding the current reduction.
+3. Over one second of wall time, fade the extra galaxies to zero and stop drawing them. Keep the same seeded positions in each [population](../rust/terminal/src/bin/hubble-hd/field/sky.rs). Each group keeps the same first members as a fixed flight with half the requested `crowd`. Even during a resize the held image keeps its fade until a replacement is placed.
+4. Collect fresh evidence after the fade. Two more bad windows of actual work or waits permit half rate. The byte limiter already handles large uploads, so a charge alone cannot also cut the rate in half. With `crowd=0` there is nothing to fade and the rate policy runs directly.
+5. To restore full rate, eight consecutive windows need at least 90% of samples at or below 75% of the original period. To restore the full background, eight windows at full target rate need at least 90% of samples within 60% of the period for both work and any byte charge. The extra margin leaves room for the returning galaxies. Fade them back over one second.
+
+`crowd_changes` counts requested transitions in either direction. `crowd_fade` describes the last placed image. Zero means full density, 1000 means the optional half has vanished, and intermediate values are thousandths of that fade. A decision can precede its first visible effect by a frame or two. `rate_changes` counts switches into or out of the half-rate target. `skipped_ticks` counts deliberate rate skips. Use `fresh_hz` for actual sender cadence.
+
+## What we measured
+
+On 22 December 2026, a private pseudo-terminal on an M4 Max Mac on AC power ran the release build with macOS 27.2.1 and Rust 1.100.0. Each flight used a 1600 × 2160 pane, a 291 × 394 raster, Filtered PNG8, 30 Hz, scale 0.21875, seed 3, speed 1, detail 2 and immediate placement. The reader decoded PNGs and checked each placed image against the renderer's checksum. These are single runs. **No Rex server, network or iPad took part.**
+
+### Fewer stars or fewer galaxies?
+
+| Fixed setting | 898 uploads | Saving | Hubble CPU |
+| --- | ---: | ---: | ---: |
+| Original `crowd=1 stars=5` | 74.18 MB | — | 42.23% |
+| `crowd=0.5` | 58.84 MB | 20.67% | 39.90% |
+| `stars=0` | 74.09 MB | 0.12% | 41.61% |
+
+The [898 positions](field-pressure-poses.csv) matched across all three runs. The sparser background took fewer bytes at every one. It saved 26.5% over the opening ten camera seconds, 22.8% over the next ten and 14.6% over the last ten. During seconds 23–27 it saved just 10.8%. The five foreground stars had little impact on size. `through` controls a different population during close passages and stayed fixed.
+
+### Does a slow reader trigger the right change?
+
+We limited a test terminal to about 14 Mb/s for five seconds and let it read freely for seven. Hubble had no configured upload cap. Compare seconds 2.5–5, after the first transition, while the reader was still slow.
+
+| In order | Fresh images | Sender rate | Mean upload | Hubble CPU | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `adaptive=1` | 38 | 15.06 Hz | 70.41 kB | 24.28% | 73.20 ms |
+| `adaptive=crowd` | 75 | 30.00 Hz | 51.89 kB | 34.35% | 36.14 ms |
+
+The rate-only controller stepped down at 1.22 s and stayed there through the 12-second timer. The second run began thinning at 1.22 s, stayed at full target rate and began restoring density at 11.00 s. The timer caught the last bit of the fade. Keeping motion cost more CPU and **more total traffic** in this window, 3.89 versus 2.68 MB. Smaller frames made room for more updates.
+
+At **6 Mb/s**, Hubble started fading at 1.33 s and halved the rate at 3.47 s. The reader limit lifted at 5 s. Hubble restored the rate at 10.14 s and started restoring density at 14.54 s. The final frame was back at full density. The earlier diagnostic rounded one nearly complete fade to zero one frame early. The current counter reserves endpoints for exact values.
+
+### Can a budget help before the reader blocks?
+
+With the reader unrestricted and `mbps=15` set on Hubble, the new policy started fading at 1.15 s. Neither policy selected half rate. Both allowed the upload budget to stretch the spacing.
+
+| 30-second run | Fresh images | Sender rate | Uploads | Hubble CPU | Sender rate in seconds 23–27 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rate only | 674 | 22.49 Hz | 54.59 MB | 29.72% | 17.52 Hz |
+| Fade first | 804 | 26.85 Hz | 52.09 MB | 36.09% | 19.63 Hz |
+
+That is 130 more updates for 2.50 MB fewer terminal bytes. The busiest stretch still missed the target. The two runs sampled different camera positions, so compare the whole flights here. In a separate 2.25-second exit check the new mode registered 44 over-budget uploads and zero over-period writes. In a resize and click test with a slow reader, it registered 29 over-period writes and zero over-budget uploads. The terminal closed 16 ms after dismissal.
+
+### What changes during the fade?
+
+We captured two four-second runs with `adaptive=crowd`. One reader ran freely. The other read at 14 Mb/s for the first three seconds. Of 118 and 113 placed images, 113 had matching camera times. The transition included 29 intermediate images. At the first step, 0.1% of the optional brightness was gone and the PNG8 bytes were still identical. Rounding can hide a small change. To compare images, align `pose_us` and inspect the same location in the frame. Comparing by arrival order would move the camera when a position was skipped.
+
+## Reproduce the measurements
+
+[Build the release binary](rust-field.md#run-it) first. Run these from the checkout. The tests create private terminals, write new CSV traces into a temporary directory and run for about three minutes in total. `--read-mbps` slows the test reader. `mbps` sets Hubble's own budget. Vary them separately.
+
+```fish
+set scratch (mktemp -d)
+set runner python3 tests/terminal.py --rust --expect-timer --check-trace --check-motion --pane 80x54x20x40
+set field scene=field mode=filtered fps=30 speed=1 seed=3 detail=2 scale=0.21875 format=png8
+for variation in crowd=1 crowd=0.5 stars=0
+    $runner --seconds 31 --save-trace "$scratch/$variation.csv" $field $variation adaptive=0 seconds=30
+end
+for policy in 1 crowd
+    $runner --seconds 13 --read-mbps 14 --resume-after 5 --save-trace "$scratch/reader-$policy.csv" $field adaptive=$policy seconds=12
+    python3 tests/flight_profile.py "$scratch/reader-$policy.csv" --check-poses 30 1 --window 2.5 5
+end
+$runner --seconds 17 --read-mbps 6 --resume-after 5 --save-trace "$scratch/stress.csv" $field adaptive=crowd seconds=16
+for policy in 1 crowd
+    $runner --seconds 31 --save-trace "$scratch/cap-$policy.csv" $field adaptive=$policy mbps=15 seconds=30
+    python3 tests/flight_profile.py "$scratch/cap-$policy.csv" --check-pacing 30 1 15 --window 23 27
+end
+```
+
+The [run and window table](field-pressure.csv) uses decimal bytes for the Kitty uploads associated with fresh images. `fresh_hz` divides the number of intervals by the time between first and last fresh placement. CPU is the change in CPU time divided by elapsed time between the first and last trace ticks, as a percentage of one core. Full runs include the final timer tick. Subsets use elapsed seconds including the start and excluding the end. Both ends of each gap must fall inside. `gt50ms` includes intentional half-rate intervals. Transition times, skipped ticks and expired ticks are reported only for whole runs. `--trace` records the density transitions and fade. Use `--stats` separately for pressure counts.
+
+The fixed trials used the renderer at `871a6c6` and reused the full-density [tablet baseline](tablet-scale.csv) for scale 0.21875. Join its bytes and checksums with the [density comparison](field-pressure-poses.csv) by `pose_us`. The slow-reader runs used the development build before the counter and rounding changes. The budget comparison and four-second captures used the release build of `783b33a`. Scheduling on another host can change which frames make it through.

@@ -872,6 +872,14 @@ These are single runs of the [offline profile](rust-field.md#reproduce-the-check
 
 **Try a smaller image before adding placement delay.** In [both orders in a local terminal](tablet-motion.md#can-the-next-image-arrive-before-placement), waiting up to 16 ms at the iPad size improved p95 interval error by about half a millisecond and added about 14 ms to mean placement time. The same upload still has to arrive. At the smaller scale the cost of the [busiest second](tablet-motion.md#how-much-room-does-a-smaller-image-buy) fell from 32.70 to 25.99 megabits. A queue can empty by the end of a flight even if it built up earlier. Check the busiest stretch and the actual viewer before drawing conclusions from a quiet terminal after exit.
 
+## Can we keep motion by drawing fewer things?
+
+**Keep the five bright stars.** Removing them saved 0.12% of the PNG8 upload bytes. Halving the distant galaxies [saved 20.7% at the same 898 camera positions](field-pressure.md#fewer-stars-or-fewer-galaxies). The saving fell to 10.8% in the busy passage. Avoid relying on one fixed estimate.
+
+**Offer `adaptive=crowd` in the Rust field.** The [slow reader and upload cap tests](field-pressure.md#what-we-measured) support a gradual change to density before dropping the rate. Keep the rate-only option when saving CPU matters more. Track actual work and the requested byte budget separately so a slow connection estimate alone can't trigger a second rate cut.
+
+**Keep viewer feedback separate.** On the [iPad](tablet-motion.md#what-changed-on-the-ipad), the smoother flight had worse sender timing. A renderer that always meets deadlines can still overload a viewer. Use a deliberate upload budget when the local signals are quiet and a viewer needs help. There's no per-viewer control inside a shared pane.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
