@@ -17,6 +17,8 @@ The [Rust field](docs/rust-field.md) paints all 17 kinds on a changing course. I
 
 None of this is a photograph. The program paints every galaxy itself. The project isn't affiliated with NASA, ESA, or STScI.
 
+**Choosing an HD saver?** In a [Mac comparison with the original LuaJIT saver](docs/rex-engines.md), Rust started moving sooner, used 77% less peak saver memory and had fewer long gaps between window changes. At 60 Hz it used 17.7% more CPU when we counted Hubble, the Rex server and the Mac app together.
+
 ## Requirements
 
 For **Rust**, build `hubble-hd` with Rust, Cargo and a C compiler. The resulting binary needs a terminal with Kitty graphics. It runs without LuaJIT, FFI or a separate encoder library. The [field guide](docs/rust-field.md) covers setup and platform limits.

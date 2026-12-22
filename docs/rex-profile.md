@@ -1,5 +1,7 @@
 # Where does the time go in Rex?
 
+**[The full Rust field and the original LuaJIT saver](rex-engines.md)** both averaged about 60 changes per second in the Mac window. The Rust saver used 54% less CPU, but the Rex server and app more than offset that saving. Combined CPU rose 17.7%. Rust started moving sooner and had fewer long gaps.
+
 **For the full field at 60 Hz, start at 0.375 and detail 2.** To reduce CPU, [try scale 0.333](#does-a-smaller-frame-help-in-the-full-field). To reduce memory, [try detail 0](#does-lower-detail-help-in-the-mac-app). Both comparisons used a dedicated Mac pane. Neither established a consistent improvement in visible motion.
 
 ## Does a smaller frame help in the full field?
@@ -395,6 +397,8 @@ The **8.00 GB** measures local pixel transfers from Hubble to the Rex server. In
 Both runs had five more ticks than batches. **Startup is the likely explanation.** All four [earlier isolated flights](#checking-the-new-camera-clock) showed the same difference and placed their first image on tick 6. These two manual runs predate the [new exit summary](rust-flight.md#read-the-exit-summary), so we cannot confirm their first tick. They recorded no paint waits, edits or rate changes. With adaptation off, `skipped_ticks=0` tells us nothing about missed deadlines. Neither version measures which updates the iPad displayed.
 
 ## Original LuaJIT and Rust in the Mac app
+
+This comparison used a fixed Rust fly-through. See the [full-field comparison](rex-engines.md) for the complete screensaver.
 
 **The Mac app used substantial CPU with both savers.** It averaged 31.0% of one core with LuaJIT and 36.8% with Rust. The server averaged 8.2% and 46.3% respectively. Together the two Rex processes used 39.2% with LuaJIT and 83.1% with Rust.
 

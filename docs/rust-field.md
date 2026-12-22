@@ -149,6 +149,10 @@ In **Choose Screensaver…** select **Hubble HD (phone)** to start the lower-tra
 
 ## What the port costs
 
+**With a viewer attached**, the [full field in Rex](rex-engines.md) used 88 MiB of peak saver memory on average, compared with 381 MiB for the original LuaJIT saver. First sustained motion came after 84 ms versus 515 ms. Counting the Rex server and Mac app brought total CPU to 117% of one core with Rust and 99% with LuaJIT.
+
+### What a simulated terminal can measure
+
 The fixed pass missed two costs. A full field continuously paints new large galaxies, and its sky contains small galaxies with their own textures. Measure the field before deciding what to trade for smoothness.
 
 On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Max, macOS 27.2.1) ran the [test terminal](../tests/terminal.py) once per scene for 45 seconds after short checks of both scenes. Fixed pass first. Both used 2916 × 1705 pixels, 759 × 444 samples, seed 3, speed 1, Filtered, 60 Hz, automatic transfer with shared memory selected, no byte limit and no adaptation.

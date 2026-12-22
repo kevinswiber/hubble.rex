@@ -622,8 +622,14 @@ The Rex server and app used about three quarters of the measured CPU. The server
 
 **Check the whole flight before choosing a peak.** In second 26, the busiest second at 0.375, combined CPU fell 15.1%. The smaller frame shifted the peak to second 18, when Hubble prepares two galaxies. Comparing each setting's highest second gives a 7.0% saving. Even the busiest stretch produced little [sender pressure](rex-profile.md#what-happened-to-the-frame-timing). A lower fixed scale can save CPU while the adaptive controller sees no reason to slow down.
 
+## What did replacing LuaJIT buy?
+
+**Choose Rust for the standalone executable, memory, startup and motion.** In the [same Mac pane](rex-engines.md), mean peak saver memory fell from 381 to 88 MiB and the first sustained window changes came about 431 ms sooner. Across the two runs per saver the window reader found 36 gaps over two 60 Hz periods with the original LuaJIT saver and none with Rust. This measures one Mac window. The [phone recording](pose-tracking.md#what-reached-the-iphone-recording) shows why a different viewer needs a separate check.
+
+**Count the server and app.** At 60 Hz Rust saved 31.14 percentage points of a core in the saver and cost 48.74 more in Rex. Combined CPU rose in both orders. [Timing just the first ten seconds](rex-engines.md#ten-seconds-would-have-reversed-the-answer) would have favored Rust in both orders. Hubble paints every camera position at fractional coordinates and hands Rex a complete image. The original usually places a new crop of an existing layer. Compare how much image data really changes before building a more complicated update path.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
 
-In the [original LuaJIT comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app), the fixed Rust pass used 34.5 percentage points less of a core, while Rex used 43.9 points more. Most of that increase was in the server. That comparison predates the full field. A claim about savings over LuaJIT still needs a fresh LuaJIT baseline alongside the full field on the same Rex version. A remote connection needs its own link measurements.
+Keep the original LuaJIT script pinned to `135144e`. This branch also changes the Lua saver. A remote connection needs its own link measurements.
