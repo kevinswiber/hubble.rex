@@ -13,7 +13,14 @@ def field_palette():
     return (Path(__file__).resolve().parents[1] / "rust/terminal/src/bin/hubble-hd/palette.rgb").read_bytes()
 
 
-def decode_png(data, *, indexed, probe=False, sizes=None):
+def compact_palette():
+    raw = (Path(__file__).resolve().parents[1] / "rust/terminal/src/bin/hubble-hd/palette-compact.bin").read_bytes()
+    if len(raw) != 256 + 120 * 3 or set(raw[:256]) != set(range(120)):
+        raise ValueError("invalid compact palette")
+    return raw[256:]
+
+
+def decode_png(data, *, indexed, probe=False, sizes=None, expected_palette=None):
     """Read the same PNG layout from a decoded inline transfer or a shared mapping."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("invalid PNG signature")
@@ -38,8 +45,12 @@ def decode_png(data, *, indexed, probe=False, sizes=None):
     if (probe and size != (1, 1)) or (not probe and sizes is not None and size not in sizes):
         raise ValueError(f"unexpected PNG sample dimensions {size}")
     palette = parts[1] if indexed else None
-    if indexed and palette != (bytes(3) if probe else field_palette()):
-        raise ValueError("unexpected PNG8 palette")
+    if indexed:
+        expected = field_palette() if expected_palette is None else expected_palette
+        if probe:
+            expected = bytes(3)
+        if palette != expected or not 3 <= len(palette) <= 768 or len(palette) % 3:
+            raise ValueError("unexpected PNG8 palette")
 
     stride = 1 + width * {2: 3, 3: 1, 6: 4}[color]
     decoded = stride * height
@@ -52,7 +63,14 @@ def decode_png(data, *, indexed, probe=False, sizes=None):
     if probe and (color != (3 if indexed else 2) or any(rows[1:])):
         raise ValueError("expected a black PNG probe")
     indices = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride)) if indexed else None
+    if indexed and len(palette) < 768 and max(indices) >= len(palette) // 3:
+        raise ValueError("index outside PNG8 palette")
     return size, palette, indices
+
+
+def marker_green(palette, indices):
+    """decode_png already checked the indices. bytes.translate needs all 256 slots."""
+    return indices.translate(palette[1::3].ljust(256, b"\0"))
 
 
 class IndexedImages:

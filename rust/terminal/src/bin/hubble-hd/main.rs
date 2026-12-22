@@ -50,7 +50,7 @@ fn main() -> ExitCode {
     match result {
         Ok((stats, format)) => {
             if let Some(summary) = summary {
-                stats.report(format, &summary, config.seed)
+                stats.report(format, &summary, &config)
             }
             // A diagnostic on the same failed stream could panic.
             if config.trace && trace.write(io::stderr().lock()).is_err() {

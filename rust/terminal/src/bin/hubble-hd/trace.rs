@@ -229,7 +229,12 @@ impl Stats {
         self.expired_ticks = expired_ticks(self.ticks, slot, period);
     }
 
-    pub fn report(&self, format: crate::config::Format, summary: &Summary, seed: u64) {
+    pub fn report(
+        &self,
+        format: crate::config::Format,
+        summary: &Summary,
+        config: &crate::config::Config,
+    ) {
         let elapsed = summary.start.elapsed();
         let cpu = cpu_time(false).saturating_sub(summary.cpu_start);
         let cpu_field = if cfg!(any(target_os = "macos", target_os = "linux")) && !elapsed.is_zero()
@@ -277,7 +282,7 @@ impl Stats {
                 "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
                 "gap_work_ms={:.3} gap_write_ms={:.3} gap_next_ms={} ",
                 "gap_resizes={} gap_shm_waits={} expired_ticks={} shm_waits={} {}",
-                "pane_px={}x{} resizes={} limit_reached={} seed={} format={}"
+                "pane_px={}x{} resizes={} limit_reached={} seed={} {}format={}"
             ),
             self.ticks,
             self.batches,
@@ -326,7 +331,12 @@ impl Stats {
             summary.initial_pixels[1],
             self.resizes,
             u8::from(self.limit_reached),
-            seed,
+            config.seed,
+            if config.compact_palette {
+                "palette=compact "
+            } else {
+                ""
+            },
             format.name()
         );
     }

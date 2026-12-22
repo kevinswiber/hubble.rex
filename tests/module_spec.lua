@@ -143,6 +143,27 @@ test("Rust starts the field without a LuaJIT or its script", function()
   eq(table.concat(rust.savers()["hubble-hd"].command, " "), "luajit " .. rust.script)
 end)
 
+test("only inline Rust PNG8 accepts a palette", function()
+  local rust = rust_module(binary)
+  for _, name in ipairs({ "standard", "compact" }) do
+    rust.setup({ rust = binary, settings = { palette = name, format = "png8" } })
+    eq(table.concat(rust.savers()["hubble-hd"].command, " ", 2), "scene=field format=png8 palette=" .. name)
+  end
+  for _, bad in ipairs({
+    { palette = "compact" },
+    { palette = "compact", format = "auto" },
+    { palette = "standard", format = "png" },
+    { palette = "other", format = "png8" },
+  }) do
+    raises(function()
+      rust.setup({ rust = binary, settings = bad })
+    end, "palette")
+  end
+  raises(function()
+    hubble.setup({ luajit = "luajit", settings = { palette = "compact" } })
+  end, "palette is not a setting")
+end)
+
 test("only fixed rate Rust PNG8 accepts a placement delay", function()
   local rust = rust_module(binary)
   local function check(settings)

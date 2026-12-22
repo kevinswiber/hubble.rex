@@ -884,6 +884,10 @@ These are single runs of the [offline profile](rust-field.md#reproduce-the-check
 
 **Keep the smaller image even when the background is lighter.** At scale 0.25, half density [saved 2.1% across the course](field-density.md#can-the-lighter-sky-pay-for-more-pixels) over the smaller full sky. It used 12.6% more during the busy stretch. A mean alone would have suggested we could afford the larger raster.
 
+**Favor steady motion on the iPad.** The [long run](tablet-focus.md) looked smooth despite eight sender intervals over 50 ms. The viewer preferred steady motion even though fine features looked blurred. Two forms of sharpening increased edge contrast but moved the changes between frames further from the larger reference. Keep the smaller original for this viewer.
+
+**Protect the brightest colors before reducing the palette.** At 0.25 the [120-color trial](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image) kept the bright PNG8 entries exact and used 3.6% fewer terminal bytes than the smaller 256-color sky. The sender maintained 30 Hz in a test terminal. Choose it explicitly with `format=png8 palette=compact`. More decoded pixels and coarser shading remain concerns on the tablet.
+
 **Check how far the camera moved during a sender interval.** With a slow test reader, the unpaced clock sometimes advanced two poses in a 36 ms gap at 30 Hz. A [timing replay](field-pressure.md#can-the-camera-jump-when-the-sender-looks-steady) reduced the problem under steady pressure but made a rapid catch-up worse. Keep checking recovery separately. The capped viewer comparison already used a different clock.
 
 **Keep viewer feedback separate.** On the [iPad](tablet-motion.md#what-changed-on-the-ipad), the smoother flight had worse sender timing. A renderer that always meets deadlines can still overload a viewer. Use a deliberate upload budget when the local signals are quiet and a viewer needs help. There's no per-viewer control inside a shared pane.

@@ -83,7 +83,7 @@ luajit hubble.rex/hubble-hd.lua speed=2 wander=0 only=pair,ring
 
 ### Over a slower connection
 
-For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start with 30 Hz and PNG8 at scale 0.25. On [the iPad](docs/rust-field.md#viewing-from-an-ipad), scale 0.21875 looked smoother with similar detail. PNG8 trades some color precision and host CPU for lower traffic. Omit `format=png8` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
+For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start with 30 Hz and PNG8 at scale 0.25. PNG8 trades some color precision and host CPU for lower traffic. Omit `format=png8` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field fps=30 scale=0.25 format=png8
@@ -91,7 +91,7 @@ For the [Rust field on a phone](docs/rust-field.md#viewing-from-a-phone), start 
 
 If playback stalls, try `scale=0.21875`. In an [iPhone comparison](docs/rendering-decisions.md#which-scale-should-we-use-on-the-phone) both scales looked smooth. The smaller image used about a fifth fewer upload bytes per matched frame. Keep 0.25 for sharper detail.
 
-For a [less crowded sky](docs/field-density.md#how-does-density-change-the-tablet-image), add `crowd=0.5`. At the iPad size this saved another 20.7% of the terminal upload bytes at the same resolution. It keeps the foreground stars and the large galaxies.
+For [smooth motion on the iPad](docs/rust-field.md#viewing-from-an-ipad), use `fps=30 scale=0.21875 format=png8 crowd=0.5`. The viewer reported smooth playback for over four minutes, with some softness in small stars and edges. The [lighter background](docs/field-density.md#how-does-density-change-the-tablet-image) saved 20.7% of terminal upload bytes at the same resolution. It keeps the foreground stars and the large galaxies.
 
 The Rust field can [fade distant galaxies before lowering the frame rate](docs/field-pressure.md). Add `adaptive=crowd --stats` to try it. This responds to sustained trouble drawing or sending frames, or to an explicit upload budget. A slow viewer can still fall behind without a signal reaching Hubble. Adaptation is off by default.
 

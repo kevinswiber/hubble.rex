@@ -8,7 +8,7 @@ import re
 import time
 import zlib
 
-from png8_reader import decode_png
+from png8_reader import decode_png, marker_green
 
 
 class Reader:
@@ -76,7 +76,7 @@ class Reader:
                         if not query:
                             self.frames[name] = self.indexed_images.upload(name, size, palette, indices)
                             if self.marks is not None:
-                                self.marks[name] = indices.translate(palette[1::3])
+                                self.marks[name] = marker_green(palette, indices)
                     else:
                         pixels = view
                         if self.compressed:

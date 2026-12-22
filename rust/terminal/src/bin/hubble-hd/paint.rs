@@ -73,7 +73,11 @@ impl Painter {
             } else {
                 Encoder::default()
             },
-            palette: matches!(config.format, Format::Png8 | Format::ShmPng8).then(Palette::new),
+            palette: match config.format {
+                Format::Png8 if config.compact_palette => Some(Palette::compact()),
+                Format::Png8 | Format::ShmPng8 => Some(Palette::new()),
+                _ => None,
+            },
             band_limit,
         }
     }
@@ -123,6 +127,7 @@ impl Painter {
                 return Ok((image, paint, cpu));
             }
             if let Some(palette) = &mut self.palette {
+                let colors = palette.colors();
                 let indices = palette.indices(&mut pixels);
                 if self.config.trace {
                     // Compare what decoders see. Kitty IDs and the compressed
@@ -130,7 +135,7 @@ impl Painter {
                     let mut crc = libdeflater::Crc::new();
                     crc.update(&size[0].to_be_bytes());
                     crc.update(&size[1].to_be_bytes());
-                    crc.update(Palette::COLORS.as_flattened());
+                    crc.update(colors.as_flattened());
                     crc.update(indices);
                     png8_crc32 = Some(crc.sum());
                 }
@@ -144,19 +149,13 @@ impl Painter {
                         size[0],
                         size[1],
                         pixels,
-                        Palette::COLORS,
+                        colors,
                     )?;
                     shared = Some(frame);
                     image
                 } else {
-                    self.encoder.upload_indexed_png(
-                        &mut bytes,
-                        id,
-                        size[0],
-                        size[1],
-                        indices,
-                        Palette::COLORS,
-                    )?
+                    self.encoder
+                        .upload_indexed_png(&mut bytes, id, size[0], size[1], indices, colors)?
                 };
                 ends.push_back(bytes.len());
                 return Ok((image, paint, cpu));

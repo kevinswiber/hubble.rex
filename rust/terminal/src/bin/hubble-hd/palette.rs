@@ -3,9 +3,13 @@
 
 // RGB triples in PNG palette order. Rebuild offline with fit_phone_palette.
 const RGB: &[u8; 768] = include_bytes!("palette.rgb");
+// tests/tablet_palette.py writes 256 original-to-compact indices followed
+// by the 120 RGB triples. Training never happens during playback.
+const COMPACT: &[u8; 256 + 120 * 3] = include_bytes!("palette-compact.bin");
 
 pub struct Palette {
     nearest: Vec<u16>,
+    compact: bool,
 }
 
 fn bin_key(pixel: [u8; 3]) -> usize {
@@ -27,6 +31,22 @@ impl Palette {
         // Six bits per channel. Fill only visited bins. 256 marks a miss.
         Self {
             nearest: vec![256; 1 << 18],
+            compact: false,
+        }
+    }
+
+    pub fn compact() -> Self {
+        Self {
+            compact: true,
+            ..Self::new()
+        }
+    }
+
+    pub fn colors(&self) -> &'static [[u8; 3]] {
+        if self.compact {
+            COMPACT[256..].as_chunks::<3>().0
+        } else {
+            Self::COLORS
         }
     }
 
@@ -47,6 +67,11 @@ impl Palette {
                     *entry = i as u16;
                     best = error;
                 }
+            }
+            // Remap once per newly visited bin. Looking up a cached color
+            // costs the same in both modes, even during a close approach.
+            if self.compact {
+                *entry = u16::from(COMPACT[usize::from(*entry)]);
             }
         }
         *entry as u8
@@ -128,6 +153,28 @@ pub fn fit(samples: impl Iterator<Item = [u8; 3]>) -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_indices_keep_the_standard_highlights_even_after_cache_hits() {
+        let mut standard = Palette::new();
+        let mut compact = Palette::compact();
+        assert_eq!(standard.colors(), Palette::COLORS);
+        assert_eq!(compact.colors().len(), 120);
+        let mut seen = [false; 120];
+        for (&index, &old) in COMPACT[..256].iter().zip(Palette::COLORS) {
+            let new = compact.colors()[usize::from(index)];
+            seen[usize::from(index)] = true;
+            if old == [0; 3] || old.map(u16::from).iter().sum::<u16>() >= 576 {
+                assert_eq!(new, old);
+            }
+        }
+        assert!(seen.into_iter().all(|used| used));
+        for &color in Palette::COLORS {
+            let mapped = COMPACT[usize::from(standard.index(color))];
+            assert_eq!(compact.index(color), mapped);
+            assert_eq!(compact.index(color), mapped);
+        }
+    }
 
     #[test]
     fn a_color_stays_the_same_across_frames_and_traversal_orders() {

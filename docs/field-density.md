@@ -89,7 +89,7 @@ The [totals](field-density-tablet.csv) cover about 103 million pixels per settin
 
 Look at the bright core on the left at **2.47 seconds**. Removing some overlapping light leaves more of the structure visible. At other positions, an entire galaxy disappears. Fewer pure-white pixels could help explain the impression of a cleaner sky. They don't measure sharpness, the number of overexposed objects or what a viewer prefers. This is one course.
 
-**The viewer preferred `crowd=0.5` in the still comparison.** That is a firmer preference than the earlier impression during motion. Record the density because the letters shuffle. Use `crowd=0.5` alone to keep that population throughout. Adding `adaptive=crowd` would allow a further reduction to 0.25.
+**The viewer preferred `crowd=0.5` in the still comparison.** The [longer check in motion](tablet-focus.md#the-ipad-run) looked smooth at that setting, with some blur in small details. Record the density because the letters shuffle. Use `crowd=0.5` alone to keep that population throughout. Adding `adaptive=crowd` would allow a further reduction to 0.25.
 
 The midpoint `crowd=0.75` accounts for 86% of the drop in pure-white PNG8 pixels on this seed. It offers less relief at 15 Mb/s and 30 Hz. In the opening ten seconds, 125 of 300 uploads fit at three-quarter density and all 300 fit at half density. During seconds 23–27 none fit, even at half density.
 

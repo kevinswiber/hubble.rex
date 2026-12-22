@@ -107,7 +107,7 @@ end
 
 -- A Rust installation need not include the LuaJIT script. Keep the shared settings and kinds
 -- in step with it in tests/module_spec.lua. Leave defaults and clamping to the executable.
-local RUST = { settings = { only = "text", format = "text" }, kinds = {} }
+local RUST = { settings = { only = "text", format = "text", palette = "text" }, kinds = {} }
 local RUST_NUMBERS = [[
   adaptive companions crowd detail enter fps gas group hold mbps novae pass_far pass_near place_ms
   relief scale seed space speed stars swing through trust turn turn_at wander
@@ -254,6 +254,12 @@ local function setting(can, name, value)
     end
     return can == RUST and rust_number(name, n) or tostring(n)
   end
+  if name == "palette" then
+    if value ~= "standard" and value ~= "compact" then
+      error("hubble: palette must be standard or compact", 0)
+    end
+    return value
+  end
   if name == "format" then
     if not ({ auto = true, shm = true, ["shm-zlib"] = true, png = true, png8 = true, zlib = true })[value] then
       error("hubble: format must be auto, shm, shm-zlib, png, png8 or zlib", 0)
@@ -331,6 +337,9 @@ function M.setup(opts)
   local shared = settings.format == "shm" or settings.format == "shm-zlib"
   if shared and (settings.trust == "1" or tonumber(settings.mbps or 0) ~= 0) then
     error("hubble: format=" .. settings.format .. " requires trust=0 and mbps=0", 0)
+  end
+  if settings.palette and settings.format ~= "png8" then
+    error("hubble: palette requires format=png8", 0)
   end
   if settings.place_ms and settings.place_ms ~= "0" then
     if settings.format ~= "png8" or (settings.adaptive or "0") ~= "0" or tonumber(settings.mbps or 0) ~= 0 then

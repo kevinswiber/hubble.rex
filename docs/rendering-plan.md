@@ -10,7 +10,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
-**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` for the preferred picture with immediate placement. The [moving comparison](tablet-motion.md#what-changed-on-the-ipad) favored the smaller frame for motion, with similar detail. The [still comparison](field-density.md#how-does-density-change-the-tablet-image) favored the lighter sky. The combined fixed settings need a live playback check. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
+**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` with immediate placement, adaptation off and no upload cap. The [combined settings](tablet-focus.md#the-ipad-run) looked smooth for over four minutes. Small stars and edges looked soft. Favor motion when those goals compete. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
 ## 1. Establish the visual reference · complete
 
@@ -288,9 +288,17 @@ The viewer chose `crowd=0.5` with the settings initially hidden. Keep that value
 
 In two [slow-reader traces](field-pressure.md#can-the-camera-jump-when-the-sender-looks-steady), camera steps sometimes doubled while the sender was still finishing images at regular intervals. A correction using the observed wake delay helped the opening in replay but made the worst catch-up bigger after the reader recovered. Measure camera steps against completion intervals before revisiting the controller or the clock.
 
+## 52. Hold the preferred sky through a longer flight · viewer check complete
+
+The [fixed half-density flight](tablet-focus.md) looked smooth through 259 seconds at a reported 29.99 fresh images per second. Keep it as the iPad reference. At 291 × 394, [two sharpening filters](tablet-focus.md#what-happened-when-we-sharpened-the-image) raised peak upload size and made consecutive images change less like the larger reference. Leave both out of the saver.
+
+## 53. Use more pixels with a smaller palette · sender check complete
+
+The [compact palette](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image) preserves the brightest 53 entries of the standard palette. The 333 × 450 compact image used less data than 291 × 394 in every rolling second of the first 898 camera positions. Both reached 30 Hz in a private terminal. Hubble used an additional 1.64 percentage points of one core. Keep `palette=compact` opt-in.
+
 ## Next comparison
 
-**Check the preferred sky in motion.** The [fixed comparison](field-density.md#compare-fixed-populations-in-rex) keeps scale, transfer and rate constant. Compare `crowd=1` with `crowd=0.5` without an upload budget or any density transitions. Watch the opening and busy passage separately. Record perceived motion and time to clear on exit. Use one directly connected app for helper measurements.
+**Keep the smooth run as the control.** Compare small stars and faint gradients [at matching positions](tablet-focus.md#repeat-the-comparisons). Check the larger compact setting on the iPad if the extra detail is worth the color trade. Watch the opening, seconds 23–27 and later passages. Favor the smaller original if motion suffers. Check another seed before drawing broader conclusions. The [fixed comparison](field-density.md#compare-fixed-populations-in-rex) remains available if we need to isolate density.
 
 **Check recovery before changing the thresholds.** The two live pairs held the same byte limit throughout. Neither tested the return to full density. Separate a slow reader that recovers from a standing upload budget. Look for delayed restoration or repeated changes under sustained spare capacity. Compare the timing with fixed `crowd=0.5 adaptive=0` if interruptions recur. A new viewer comparison is most useful when it can locate the interruptions or measure how long the view takes to clear.
 

@@ -2,6 +2,8 @@ use super::*;
 use crate::pass::EXIT;
 use std::{env, path::PathBuf};
 
+mod focus;
+
 /// Keep these projections independent of the time a worker needs for a
 /// portrait. They exercise the same path a slow worker takes at startup.
 fn advance(field: &mut Field, at: f64) {
@@ -180,10 +182,14 @@ fn compare_phone_scales() {
 }
 
 fn indexed_checksum(size: Size, indices: &[u8]) -> u32 {
+    palette_checksum(size, indices, crate::palette::Palette::COLORS)
+}
+
+fn palette_checksum(size: Size, indices: &[u8], colors: &[[u8; 3]]) -> u32 {
     let mut crc = libdeflater::Crc::new();
     crc.update(&size[0].to_be_bytes());
     crc.update(&size[1].to_be_bytes());
-    crc.update(crate::palette::Palette::COLORS.as_flattened());
+    crc.update(colors.as_flattened());
     crc.update(indices);
     crc.sum()
 }

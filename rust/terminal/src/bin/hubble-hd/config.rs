@@ -11,12 +11,14 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     hybrid                      Dense sky, up to 20 spiral poses per simulation second
   format=zlib|png|png8|shm|shm-zlib|shm-png8|auto
                                 Default zlib, row edits always zlib
-    png8                        Indexed PNG with 256 fixed colors (filtered only)
+    png8                        Indexed PNG with a fixed palette (filtered only)
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
     shm-zlib                    Local zlib pixels (same restrictions as shm)
     shm-png8                    Local indexed PNG (same restrictions as shm)
     auto                        Filtered tries shm, PNG, then zlib at startup
                                 mbps skips shm. trust=1 or other modes use zlib.
+  palette=standard|compact      256 colors (default) or 120 with protected highlights
+                                Explicit format=png8 only
   scene=field                   Endless Hubble field (filtered, auto, 0.375, seed=0)
   scene=flight|stars|pass       Study one spiral (default), stars or a fixed pass
   fps=60                        Target ticks per second (1..60)
@@ -199,6 +201,7 @@ pub enum Adaptive {
 pub struct Config {
     pub mode: Mode,
     pub format: Format,
+    pub compact_palette: bool,
     pub scene: SceneKind,
     pub fps: u32,
     pub duration: Option<Duration>,
@@ -229,9 +232,11 @@ impl Config {
         let args: Vec<_> = args.collect();
         let full = args.iter().rev().find_map(|s| s.strip_prefix("scene=")) == Some("field");
         let mut field = FieldOptions::default();
+        let mut palette = None;
         let mut c = Self {
             mode: if full { Mode::Filtered } else { Mode::Dense },
             format: if full { Format::Auto } else { Format::Zlib },
+            compact_palette: false,
             scene: SceneKind::Flight,
             fps: 60,
             duration: None,
@@ -285,6 +290,8 @@ impl Config {
                 ("format", "shm-zlib") => c.format = Format::ShmZlib,
                 ("format", "shm-png8") => c.format = Format::ShmPng8,
                 ("format", "auto") => c.format = Format::Auto,
+                ("palette", "standard" | "compact") => palette = Some(value),
+                ("palette", _) => return Err("palette must be standard or compact".into()),
                 ("scene", "stars") => c.scene = SceneKind::Stars,
                 ("scene", "flight") => c.scene = SceneKind::Flight,
                 ("scene", "pass") => c.scene = SceneKind::Pass,
@@ -344,6 +351,12 @@ impl Config {
         }
         if c.format == Format::Png8 && c.mode != Mode::Filtered {
             return Err("format=png8 requires mode=filtered".into());
+        }
+        if let Some(palette) = palette {
+            if c.format != Format::Png8 {
+                return Err("palette requires format=png8".into());
+            }
+            c.compact_palette = palette == "compact";
         }
         if !c.place_delay.is_zero() {
             if c.format != Format::Png8 || c.adaptive != Adaptive::Off || c.mbps > 0. {
@@ -545,6 +558,36 @@ mod tests {
         for mode in ["mode=dense", "mode=retained", "mode=hybrid"] {
             assert!(Config::parse([mode, "format=png8"].into_iter()).is_err());
         }
+    }
+
+    #[test]
+    fn a_smaller_palette_only_changes_explicit_inline_png8() {
+        let parse = |args: &[&str]| Config::parse(args.iter().copied());
+        let field = ["scene=field", "format=png8"];
+        assert!(!parse(&field).unwrap().compact_palette);
+        let compact = parse(&["palette=compact", "scene=field", "format=png8"]).unwrap();
+        assert!(compact.compact_palette);
+        assert_eq!(compact.scale, 0.375);
+        assert_eq!(compact.fps, 60);
+        assert!(
+            !parse(&[
+                "scene=field",
+                "format=png8",
+                "palette=compact",
+                "palette=standard"
+            ])
+            .unwrap()
+            .compact_palette
+        );
+        for arg in [
+            "format=auto",
+            "format=png",
+            "format=shm-png8",
+            "format=zlib",
+        ] {
+            assert!(parse(&["scene=field", "palette=compact", arg]).is_err());
+        }
+        assert!(parse(&["scene=field", "format=png8", "palette=invalid"]).is_err());
     }
 
     #[test]
