@@ -616,6 +616,12 @@ The [90-second local check](rex-profile.md#ninety-seconds-at-the-phone-settings)
 
 The Rex server and app used about three quarters of the measured CPU. The server peaked eight seconds after Hubble in every flight. Lowering detail left that peak nearly unchanged and saved just 1.7% across the three processes. Changing the number of pixels per frame is a better next test for reducing the work Rex does. Keep detail fixed during a flight so small stars stay in place.
 
+## Should the desktop field use a smaller frame?
+
+**Offer 0.333 for lower CPU at 60 Hz. Keep 0.375 as the quality reference.** In [four foreground flights](rex-profile.md#does-a-smaller-frame-help-in-the-full-field), the smaller frame saved 4.3% across Hubble and Rex, less than the 7.4% in the earlier fixed pass. The server accounted for 78% of the net saving. App CPU actually rose slightly in both orders. Both scales reached every measured camera position. The smaller image softened fine features in the [unmarked comparison](rex-profile.md#how-much-of-the-image-changed).
+
+**Check the whole flight before choosing a peak.** In second 26, the busiest second at 0.375, combined CPU fell 15.1%. The smaller frame shifted the peak to second 18, when Hubble prepares two galaxies. Comparing each setting's highest second gives a 7.0% saving. Even the busiest stretch produced little [sender pressure](rex-profile.md#what-happened-to-the-frame-timing). A lower fixed scale can save CPU while the adaptive controller sees no reason to slow down.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

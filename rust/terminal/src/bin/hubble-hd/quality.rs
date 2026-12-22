@@ -6,14 +6,22 @@ use crate::{
     scene::Scene,
 };
 
-const PANE: Size = [2916, 1705];
+pub(crate) const PANE: Size = [2916, 1705];
 
 fn size(scale: f64) -> Size {
     samples(grid(PANE, 1.), scale)
 }
 
-/// Compare both rasters at the same normalized pixel centers. This models
+/// Compare rasters at the same normalized pixel centers. This models
 /// bilinear enlargement, without assuming a particular terminal uses it.
+pub(crate) fn pane_sample(view: &Raster<3>, [w, h]: Size, x: u32, y: u32) -> [u8; 3] {
+    let [cols, rows] = view.size;
+    view.sample(
+        (x as f32 + 0.5) * cols as f32 / w as f32 - 0.5,
+        (y as f32 + 0.5) * rows as f32 / h as f32 - 0.5,
+    )
+}
+
 #[test]
 #[ignore = "manual release-mode comparison at full pane resolution"]
 fn compare_filtered_scales() {
@@ -27,13 +35,7 @@ fn compare_filtered_scales() {
         let mut green = [0_u64; 2];
         for y in 0..h {
             for x in 0..w {
-                let [lhs, rhs] = frames.each_ref().map(|view| {
-                    let [cols, rows] = view.size;
-                    view.sample(
-                        (x as f32 + 0.5) * cols as f32 / w as f32 - 0.5,
-                        (y as f32 + 0.5) * rows as f32 / h as f32 - 0.5,
-                    )
-                });
+                let [lhs, rhs] = frames.each_ref().map(|view| pane_sample(view, PANE, x, y));
                 green[0] += u64::from(lhs[1]);
                 green[1] += u64::from(rhs[1]);
                 for (l, r) in lhs.into_iter().zip(rhs) {

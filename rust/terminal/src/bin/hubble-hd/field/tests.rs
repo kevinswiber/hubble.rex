@@ -21,7 +21,7 @@ fn change(a: &Raster<3>, b: &Raster<3>) -> u64 {
 
 const PHONE_POSES: [u32; 9] = [0, 24, 43, 50, 94, 136, 168, 220, 239];
 
-fn prepare_phone(field: &mut Field, at: f64) {
+fn prepare_at(field: &mut Field, at: f64) {
     advance(field, at);
     while let Some(job) = field.request(at) {
         let (seed, portrait) = job.paint();
@@ -48,7 +48,7 @@ fn phone_samples() -> impl Iterator<Item = (u32, Raster<3>, Raster<3>)> {
     let mut field = Field::new(3, FieldOptions::default());
     (0..240).filter_map(move |quarter| {
         let at = f64::from(quarter) / 4.;
-        prepare_phone(&mut field, at);
+        prepare_at(&mut field, at);
         if !PHONE_POSES.contains(&quarter) {
             return None;
         }
@@ -160,7 +160,7 @@ fn compare_phone_scales() {
     println!("\ncamera_s,bytes_0.25,bytes_0.21875");
     for quarter in 0..240 {
         let at = f64::from(quarter) / 4.;
-        prepare_phone(&mut field, at);
+        prepare_at(&mut field, at);
         let [reference, smaller] = sizes.map(|[w, h]| {
             let mut pixels = field.render([w, h], at).pixels.into_flattened();
             let ids = palette.indices(&mut pixels);
@@ -176,6 +176,92 @@ fn compare_phone_scales() {
             upload.len()
         });
         println!("{at:.2},{reference},{smaller}");
+    }
+}
+
+/// Compare both the image and the signed change to the next image.
+/// A dimmer star and a star that flickers have different effects here.
+fn scale_errors(pane: Size, now: &[Raster<3>; 2], next: &[Raster<3>; 2]) -> [f64; 5] {
+    use crate::quality::pane_sample;
+    let [w, h] = pane;
+    let mut squares = [0_u64; 4];
+    let mut over = 0_u64;
+    for y in 0..h {
+        for x in 0..w {
+            let pixel = |view: &Raster<3>| pane_sample(view, pane, x, y).map(i32::from);
+            let [a, b] = now.each_ref().map(pixel);
+            let [c, d] = next.each_ref().map(pixel);
+            for i in 0..3 {
+                let error = a[i] - b[i];
+                let left = c[i] - a[i];
+                let right = d[i] - b[i];
+                over += u64::from(error.abs() > 8);
+                for (sum, value) in squares.iter_mut().zip([error, left, right, left - right]) {
+                    *sum += u64::from(value.unsigned_abs()).pow(2);
+                }
+            }
+        }
+    }
+    let n = f64::from(w) * f64::from(h) * 3.;
+    let [image, left, right, motion] = squares.map(|sum| (sum as f64 / n).sqrt());
+    [image, 100. * over as f64 / n, left, right, motion]
+}
+
+#[test]
+fn scale_errors_distinguish_fixed_offsets_from_opposite_motion() {
+    let flat = |w, level| Raster {
+        size: [w, 2],
+        pixels: vec![[level; 3]; w as usize * 2],
+    };
+    let a = [flat(3, 10), flat(2, 18)];
+    let b = [flat(3, 14), flat(2, 22)];
+    let c = [flat(3, 10), flat(2, 26)];
+    assert_eq!(scale_errors([8, 5], &a, &b), [8., 0., 4., 4., 0.]);
+    assert_eq!(scale_errors([8, 5], &c, &b), [16., 100., 4., 4., 8.]);
+}
+
+/// Complete portraits synchronously so both sizes use the same textures.
+#[test]
+#[ignore = "manual fixed-pose and 60 Hz step comparison of desktop scales"]
+fn compare_desktop_scales() {
+    use crate::{
+        camera::{grid, samples},
+        quality::PANE,
+    };
+    use kitty_graphics::Encoder;
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let sizes = [0.375, 0.333].map(|scale| samples(grid(PANE, 1.), scale));
+    assert_eq!(sizes, [[759, 444], [674, 394]]);
+    let mut field = Field::new(3, FieldOptions::default());
+    let mut encoder = Encoder::default();
+    println!(
+        "\ncamera_s,rms_channel,abs_gt_8_pct,rms_step_375,rms_step_333,rms_step_difference,crc_375,crc_333"
+    );
+    for quarter in 0..180 {
+        let at = f64::from(quarter) / 4.;
+        prepare_at(&mut field, at);
+        if !matches!(quarter, 24 | 43 | 72 | 94 | 100 | 104 | 108 | 136 | 168) {
+            continue;
+        }
+        let now = sizes.map(|size| field.render(size, at));
+        let after = at + 1. / 60.;
+        advance(&mut field, after);
+        let next = sizes.map(|size| field.render(size, after));
+        let [rms, pct, a, b, diff] = scale_errors(PANE, &now, &next);
+        let [left, right] = now
+            .each_ref()
+            .map(|view| libdeflater::crc32(view.pixels.as_flattened()));
+        println!("{at:.2},{rms:.3},{pct:.3},{a:.3},{b:.3},{diff:.3},{left:08x},{right:08x}");
+        if let Some(dir) = &frames {
+            for view in now {
+                let [w, h] = view.size;
+                let mut upload = Vec::new();
+                encoder
+                    .upload_png(&mut upload, 2, w, h, view.pixels.as_flattened())
+                    .unwrap();
+                save_upload(dir.join(format!("{w}-{at:.2}.png")), &upload);
+            }
+        }
     }
 }
 

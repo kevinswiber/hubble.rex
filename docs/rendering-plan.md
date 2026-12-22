@@ -6,6 +6,8 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
+**On a Mac**, keep 0.375 for fine stars. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
+
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
 ## 1. Establish the visual reference · complete
@@ -166,11 +168,15 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 **Keep detail 2 as the local reference.** In [four 45-second flights](rex-profile.md#does-lower-detail-help-in-the-mac-app) with equal warm-ups and order 2, 0, 0, 2, detail 0 cut Hubble's mean peak memory by 43%. Combined CPU fell 1.7%. Hubble sent all 10,800 images and the Mac window reader matched 10,799. Neither detail level consistently improved the spacing of window readings. The [decision log](rendering-decisions.md#does-texture-detail-reduce-desktop-cpu) explains where the CPU savings showed up.
 
+## 23. Keep 60 Hz with fewer pixels · complete
+
+**Offer 0.333 as a lower CPU option.** With detail 2 and scales 0.375, 0.333, 0.333, 0.375 in one Mac pane, combined CPU fell in both orders. The [full field](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) saved 4.3% on average and 13.9% during the [previously identified busy stretch](rex-profile.md#did-motion-suffer-when-the-server-was-busiest). The smaller frame shifted the peak from second 26 to 18. Both scales delivered every measured pose. Keep 0.375 for quality given the [differences in the fine detail](rendering-decisions.md#should-the-desktop-field-use-a-smaller-frame).
+
 ## Next comparison
 
-**Does a smaller frame reduce Rex CPU in the full field?** In the measured 2916 × 1705 pane, scale 0.333 would send 674 × 394 pixels instead of 759 × 444 at 0.375. That cuts raw shared RGB by 21.2% per frame, from 1,010,988 to 796,668 bytes. The [7.4% CPU saving in the fixed pass](rex-profile.md#fewer-pixels-at-60-hz) may differ in the field.
+**What does replacing LuaJIT cost with the complete Rust field?** The [earlier comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) used a fixed Rust fly-through. Before recommending an engine on performance grounds, compare the original LuaJIT saver with the full Rust field on the same Rex version. Keep the installed plugin unchanged.
 
-For the next foreground session, use [the same procedure](rex-profile.md#reproduce-the-mac-detail-comparison) at detail 2 and 60 Hz with scales 0.375, 0.333, 0.333, 0.375. Check each process during the [busiest three seconds](rex-profile.md#did-motion-suffer-when-the-server-was-busiest). Count long and short window intervals and missed positions across the full flight. Compare unmarked images at the bright approach. Keep 0.375 unless the smaller frame saves combined CPU in both orders and preserves acceptable motion and detail. Measure remote traffic separately.
+Use one dedicated Mac pane with equal warm-ups, 45-second samples and order LuaJIT, Rust, Rust, LuaJIT. Compare `luajit hubble-hd.lua seed=3` with `hubble-hd scene=field seed=3 --stats`. Both target 60 Hz and normal speed. Keep each engine's usual quality. Use the [same window change threshold](rex-profile.md#reproducing-the-viewer-comparison) on both unmarked flights and dismiss each with a key after sampling. Record CPU and peak memory separately for each process. Report startup separately from the intervals between changes in seconds 1–45. The two engines draw different galaxies, so camera positions and image checksums cannot be paired across them.
 
 ## Follow-up comparisons
 

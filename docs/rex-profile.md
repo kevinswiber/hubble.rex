@@ -1,6 +1,62 @@
 # Where does the time go in Rex?
 
-**For the full field, keep detail 2 for image quality.** In the [Mac detail comparison](#does-lower-detail-help-in-the-mac-app), detail 0 saved 43% of Hubble's peak memory. CPU across Hubble and Rex fell 1.7%. The window timings favored a different setting in each pair.
+**For the full field at 60 Hz, start at 0.375 and detail 2.** To reduce CPU, [try scale 0.333](#does-a-smaller-frame-help-in-the-full-field). To reduce memory, [try detail 0](#does-lower-detail-help-in-the-mac-app). Both comparisons used a dedicated Mac pane. Neither established a consistent improvement in visible motion.
+
+## Does a smaller frame help in the full field?
+
+**Yes, particularly during a close approach.** At 0.333, Hubble and Rex used **4.3% less combined CPU** over 45 seconds and **13.9% less** during the three seconds we picked from the [previous comparison](#did-motion-suffer-when-the-server-was-busiest). Both scales delivered 60 fresh images per second. Small stars and narrow dust lanes looked a little softer in the [unmarked stills](#how-much-of-the-image-changed).
+
+| Run | Scale | Hubble CPU | Server CPU | App CPU | Combined | Combined at 25–28 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.375 | 26.57% | 48.97% | 39.32% | 114.86% | 150.14% |
+| 2 | 0.333 | 25.31% | 45.33% | 40.21% | 110.85% | 130.78% |
+| 3 | 0.333 | 24.86% | 45.29% | 38.62% | 108.77% | 128.10% |
+| 4 | 0.375 | 27.07% | 49.37% | 38.20% | 114.64% | 150.55% |
+
+One core is 100%. In the [run totals](rex-scale.csv), combined CPU fell from 114.75% to 109.81% on average. The relative saving was 3.5% in the first pair and 5.1% in reverse order. Hubble saved 1.74 percentage points of a core and the Rex server saved 3.86. The app used 0.65 points more. Its CPU rose slightly in both pairs. Mean peak memory for the saver barely changed, from 89.29 to 86.88 MiB.
+
+![The combined CPU peak fell from 163.9% at second 26 to 152.4% at second 18. The lines come closest around the texture preparation peak.](rex-scale.svg)
+
+**The busiest second moved.** At 0.375, the combined peak coincided with the server peak in second 26. At 0.333, CPU in that second fell 15.1%. But the earlier burst in second 18, when Hubble prepares two galaxies, now cost more than the close approach. Comparing each run's own peak gives a **7.0% reduction**. The server alone still peaked in second 26 every time.
+
+From 25 up to 28 seconds, server CPU went from 70.63% to 56.60% and Hubble went from 43.45% to 35.77%. Those three seconds accounted for 0.629 of the 2.228 CPU seconds saved on average. In the [one-second measurements](rex-scale-cpu.csv), sum `sum_pct × span_us / 100000000` for seconds 25, 26 and 27 in each run, then compare the means. Repeat for all 45 seconds. The first ten seconds alone showed just a 2.8% reduction in combined CPU.
+
+### What happened to the frame timing?
+
+The Mac reader identified all 10,800 camera positions in the measured ranges, with no unreadable samples between them. Hubble never went over 25 ms between placements. Each scale had four gaps above 30 ms in the window readings. At 0.333 the 95th percentile improved in both orders, while the count above 25 ms rose by three in the first pair and fell by 42 in the second.
+
+| Run | Scale | Sender max | Window p95 | Window max | Over 25 ms | Under 12.5 ms | Long then short |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.375 | 20.110 ms | 24.405 ms | 33.774 ms | 66 | 188 | 11 |
+| 2 | 0.333 | 22.256 ms | 23.699 ms | 34.583 ms | 69 | 166 | 24 |
+| 3 | 0.333 | 18.916 ms | 23.868 ms | 33.301 ms | 72 | 183 | 17 |
+| 4 | 0.375 | 20.673 ms | 24.923 ms | 39.405 ms | 114 | 291 | 36 |
+
+Of the 360 intervals per scale ending on poses 1,500 through 1,679, 11 exceeded 25 ms at 0.375 and 10 at 0.333. None exceeded 30 ms there. Across the full flights, the [largest increase in observed time relative to the sender](pose-tracking.md#read-the-comparison) stayed below 26 ms. Window sampling can introduce variation and cannot establish physical display timing.
+
+**Would the rate controller have responded?** Keeping these timings, it would have stayed at 60 Hz. The [sender](../rust/terminal/src/bin/hubble-hd/present.rs) checks the longer of painting plus encoding and the overlapping transfer. After each first placement there were 2,699 consecutive updates with no skipped ticks or shared memory waits. Only one sample reached the 16.67 ms budget. Run 1, pose 1,580 took 20.011 ms to prepare. The image arrived during the short wait allowed for shared memory. The gap was 20.110 ms at the sender and 9.300 ms at the reader. The [controller](../rust/terminal/src/cadence.rs) needs sustained pressure over two windows. It can't see the extra CPU that Rex uses downstream. We ran with adaptation off.
+
+### How much of the image changed?
+
+The [nine unmarked pairs](field-desktop.csv) use the same fully prepared galaxies, with a second pair one 60 Hz step later at each position. Bilinear enlargement to the same pane models how the two sizes might look. The real viewer can scale differently. All nine reference images matched the earlier [detail 2 checksums](field-poses.csv) in the `final2` rows.
+
+At 25 seconds, the largest difference among these samples, 2.74% of red, green and blue values differed by more than eight levels out of 255. The root mean square difference was 3.20 levels. At six seconds the corresponding values were 1.77% and 2.56 levels. Check the thin dust lanes and small points of light around the spiral before trading resolution for CPU.
+
+The smaller raster also changed less between adjacent frames at all nine positions. At 25 seconds, root mean square change fell from 4.585 to 4.123 levels. Less fine detail can reduce this number. It doesn't establish less jitter. `rms_step_difference` compares the signed changes in corresponding channels, so two stars brightening and fading in opposite directions still register a difference.
+
+### Repeat the desktop scale comparison
+
+On 21 December 2026 we used the [Mac detail procedure](#reproduce-the-mac-detail-comparison) with the same host, Rex versions, release executable and 2916 × 1705 pane. We kept detail 2, seed 3, normal speed, Filtered, 60 Hz and shared RGB. The frames went from 759 × 444 to 674 × 394, reducing local shared memory from 1,010,988 to 796,668 bytes per image. That 21.2% reduction gives no measure of client or network traffic.
+
+Run scales 0.375, 0.333, 0.333, 0.375 with the same warm-up before each. In these runs the CPU samples began 13–20 ms after launch. The observer used 4.1–4.2% of a core, excluded from the totals. The [matched data](rex-scale-poses.csv) cover poses 0 through 2,699. Each row adds the original trace tick and per-update differences of the cumulative paint, encode, write and paint wait counters to the [pose export](pose-tracking.md#export-the-matched-poses). For the pressure check, skip pose 0 and compare `max(paint_us + encode_us, write_us)` to the period.
+
+For the [separate image check](../rust/terminal/src/bin/hubble-hd/field/tests.rs), run from the repository root. The optional directory receives 18 PNGs at the original resolutions. The numbers in their names are image width and camera time.
+
+```fish
+set frames (mktemp -d)
+env HUBBLE_PROFILE_FRAMES="$frames" cargo test --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::compare_desktop_scales -- --exact --ignored --nocapture
+echo "$frames"
+```
 
 ## Earlier fly-through measurements
 
