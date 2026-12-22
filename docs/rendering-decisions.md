@@ -724,6 +724,21 @@ python3 tests/terminal.py --rust --check-trace --check-motion --expect-timer --s
 
 We saved each trace and the [reader's](../tests/shm_reader.py) existing decoded RGB checksums in upload order after exit. All uploads were placed once. Both image checksums and compressed lengths matched at all 1,676 shared camera positions. The control skipped one position near 9.5 s. Its longest sender interval was 33.410 ms against 22.355 ms with reuse. The p95 absolute interval error went from 1.903 to 1.981 ms. Hubble used 53.88% then 52.89% of one core between first and last trace rows. A single pair gives little evidence about rare stalls. Neither the Rex server nor a viewer ran in that test.
 
+## Four sampling changes we left out
+
+**Keep the existing texture sampler.** In the [fixed camera test](rust-field.md#reproduce-the-checks) at `8e11b23`, the two controls cost 3.012 and 3.038 ms of drawing CPU per pose. We wanted at least a 3% reduction before repeating a candidate in both orders. Even the fastest option saved at most 1.25% against these two controls. We stopped before the longer timing test.
+
+| Trial in run order | Drawing CPU per pose |
+| --- | ---: |
+| Current sampler | 3.012 ms |
+| Move the clamped edge path into a separate function | 3.145 ms |
+| Always sample a full cell when possible, selecting the last pixel with weight 256 | 3.297 ms |
+| Derive the coarser texture coordinates from the finer ones in fixed point | 3.040 ms |
+| Current sampler again | 3.038 ms |
+| Add the original bytes directly when the tint and intensity are exactly one | 3.000 ms |
+
+On the same M4 Max on AC, all six release test processes matched [all 180 reference checksums](field-poses.csv) and prepared the same eight galaxies. The table averages the four drawing layers together over the 180 poses. The first alternative let the compiler inline more of the sampler. That alone didn't make the draw cheaper. The third passed an additional check of both sides of the 1/256-pixel boundaries, but removed very little work on this machine.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
