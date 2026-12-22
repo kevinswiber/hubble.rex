@@ -1,7 +1,7 @@
 //! A terminal and a clock for command screensavers. The application owns the
 //! scene and all image IDs. Only the foreground thread writes to the terminal.
 mod cadence;
-pub use cadence::Cadence;
+pub use cadence::{Adjustment, Cadence};
 use crossterm::{
     cursor::{Hide, Show},
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, MouseEventKind},

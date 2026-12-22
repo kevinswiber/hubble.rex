@@ -20,12 +20,12 @@ fn profile_filtered_paint() {
         let size = samples(grid([2916, 1705], 1.), scale);
         for (name, kind) in [("stars", SceneKind::Stars), ("pass", SceneKind::Pass)] {
             let mut scene = Scene::new(3, kind);
-            black_box(scene.filtered(size, 7.));
+            black_box(scene.filtered(size, 7., 0.));
             for i in 0..96 {
                 let at = 0.125 + 0.25 * f64::from(i);
                 let start = Instant::now();
                 let cpu = thread_cpu(true);
-                let image = black_box(scene.filtered(size, at));
+                let image = black_box(scene.filtered(size, at, 0.));
                 let cpu_ns = (thread_cpu(true) - cpu).as_nanos();
                 let wall_ns = start.elapsed().as_nanos();
                 let rgb = image.pixels.as_flattened();
@@ -70,6 +70,7 @@ fn shared_indexed_png_matches_inline_after_reuse_and_resize() {
             id: 2,
             viewport,
             layer: Layer::Composite,
+            crowd_fade: 0.,
             initial: i == 0,
         };
         let [direct, local] = painters
@@ -117,6 +118,7 @@ fn compare_pixels(scene: &str) {
             id: 2,
             viewport: [2916, 1705],
             layer: Layer::Composite,
+            crowd_fade: 0.,
             initial: false,
         };
         let [png, raw, compressed, stored] = painters
@@ -284,7 +286,7 @@ fn compare_frame_costs() {
         // Paint each input only once. The second is the same spiral as
         // a transparent layer, before adding the cost of the retained sky.
         let start = Instant::now();
-        let frame = scene.filtered(size, at);
+        let frame = scene.filtered(size, at, 0.);
         painting[0] += start.elapsed().as_secs_f64();
         let start = Instant::now();
         let overlay = scene.foreground(size, at);

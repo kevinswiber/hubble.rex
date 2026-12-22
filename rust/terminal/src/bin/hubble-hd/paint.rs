@@ -35,6 +35,8 @@ pub struct Request {
     pub viewport: Size,
     pub id: u32,
     pub initial: bool,
+    /// Fraction of optional background light to omit for this pose.
+    pub crowd_fade: f32,
 }
 
 pub struct Upload {
@@ -85,6 +87,7 @@ impl Painter {
             viewport,
             id,
             initial,
+            crowd_fade,
         } = request;
         let normal = grid(viewport, if layer == Layer::Spiral { 0.85 } else { 1. });
         let source = samples(normal, self.config.scale);
@@ -234,7 +237,7 @@ impl Painter {
                 encode(galaxy.pixels.into_flattened())?
             }
             Layer::Composite => {
-                let mut view = self.scene.filtered(source, at);
+                let mut view = self.scene.filtered(source, at, crowd_fade);
                 if self.config.mark_poses {
                     mark_pose(&mut view, at, self.config.fps, self.config.speed);
                 }

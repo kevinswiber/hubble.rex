@@ -94,6 +94,7 @@ impl Cohort {
 pub(super) struct Sky {
     small: Vec<Mipmaps>,
     cohorts: [[Option<Cohort>; 8]; 2],
+    pub(super) crowd_fade: f32,
     pub ball: Mipmaps,
     pub nova: Mipmaps,
     pub veil: Vec<Raster<4>>,
@@ -118,6 +119,7 @@ impl Sky {
             seed,
             small,
             cohorts: Default::default(),
+            crowd_fade: 0.,
             ball: Mipmaps::new(catalog::light::ball(128)),
             nova: Mipmaps::new(catalog::light::nova(128)),
             veil: (0..count)
@@ -144,7 +146,16 @@ impl Sky {
         } else {
             (11., 326., self.seed ^ 0x25ab)
         };
-        let count = (amount * crowd * std::f32::consts::LN_2).round() as u32;
+        let population = amount * crowd * std::f32::consts::LN_2;
+        let count = population.round() as u32;
+        // Birth order is seeded and independent of population size. Keep
+        // the same prefix as a fixed half-density flight and fade the rest
+        // in place. Never rebuild a cohort or change its random sequence.
+        let keep = if self.crowd_fade == 0. {
+            count as usize
+        } else {
+            (population * 0.5).round() as usize
+        };
         // Stagger births every half doubling. Choose the same relative
         // positions and angular sizes when the terminal is resized.
         let latest = (at * 2. / period).floor() as i64;
@@ -163,28 +174,38 @@ impl Sky {
                 *slot = Some(Cohort::new(id, seed, count, deep));
             }
             let scale = motion.zoom * h / if deep { 1184. } else { 1058. };
-            for galaxy in &self.cohorts[layer][index].as_ref().unwrap().members {
-                let [x, y] = motion.project(galaxy.pose.center, view.size);
-                let radius = scale * galaxy.pose.radius;
-                if x < -radius - 5.
-                    || y < -radius - 5.
-                    || x > w + radius + 5.
-                    || y > h + radius + 5.
-                {
+            let (fixed, extra) = self.cohorts[layer][index]
+                .as_ref()
+                .unwrap()
+                .members
+                .split_at(keep);
+            for (galaxies, gain) in [(fixed, fade), (extra, fade * (1. - self.crowd_fade))] {
+                if gain == 0. {
                     continue;
                 }
-                let pose = Pose {
-                    center: [x, y],
-                    radius,
-                    ..galaxy.pose
-                };
-                self.small(
-                    view,
-                    pose,
-                    galaxy.kind,
-                    galaxy.color,
-                    fade * galaxy.brightness,
-                );
+                for galaxy in galaxies {
+                    let [x, y] = motion.project(galaxy.pose.center, view.size);
+                    let radius = scale * galaxy.pose.radius;
+                    if x < -radius - 5.
+                        || y < -radius - 5.
+                        || x > w + radius + 5.
+                        || y > h + radius + 5.
+                    {
+                        continue;
+                    }
+                    let pose = Pose {
+                        center: [x, y],
+                        radius,
+                        ..galaxy.pose
+                    };
+                    self.small(
+                        view,
+                        pose,
+                        galaxy.kind,
+                        galaxy.color,
+                        gain * galaxy.brightness,
+                    );
+                }
             }
         }
     }
@@ -279,6 +300,39 @@ fn star(view: &mut Raster<3>, [cx, cy]: [f32; 2], reach: f32, color: Color, fade
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fade_reaches_the_fixed_subset_and_restores_the_same_sky() {
+        let options = FieldOptions::default();
+        let mut course = Course::new(3, &options);
+        let mut full = Sky::new(3, &options);
+        let half = FieldOptions {
+            crowd: options.crowd / 2.,
+            ..options
+        };
+        let mut sparse = Sky::new(3, &half);
+        for (at, size) in [(0., [291, 394]), (26.25, [200, 112]), (96., [291, 394])] {
+            course.advance(at, &options);
+            let mut reference = Raster::new(size);
+            sparse.draw(&mut reference, &course, at, &half);
+            let [before, middle, low, after] = [0., 0.5, 1., 0.].map(|reduction| {
+                full.crowd_fade = reduction;
+                let mut image = Raster::new(size);
+                full.draw(&mut image, &course, at, &options);
+                image.pixels
+            });
+            assert!(before == after && low == reference.pixels);
+            assert!(before != middle && middle != low);
+            for ((hi, mid), lo) in before
+                .as_flattened()
+                .iter()
+                .zip(middle.as_flattened())
+                .zip(low.as_flattened())
+            {
+                assert!(hi >= mid && mid >= lo);
+            }
+        }
+    }
 
     #[test]
     fn reusing_slots_does_not_change_the_sky_after_resizing_or_skipping() {

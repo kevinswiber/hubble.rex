@@ -45,7 +45,8 @@ impl Field {
         }
     }
 
-    pub fn draw(&mut self, size: Size, at: f64) -> Raster<3> {
+    pub fn draw(&mut self, size: Size, at: f64, crowd_fade: f32) -> Raster<3> {
+        self.sky.crowd_fade = crowd_fade;
         self.course.advance(at, &self.options);
         self.journey.advance(at, &self.options);
         self.prepare(at);

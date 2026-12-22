@@ -244,6 +244,9 @@ local function setting(can, name, value)
   if can == RUST and name == "seed" then
     return rust_seed(value)
   end
+  if can == RUST and name == "adaptive" and value == "crowd" then
+    return value
+  end
   if kind == "number" then
     local n = tonumber(value)
     if not n or n ~= n or math.abs(n) == math.huge then
@@ -330,7 +333,7 @@ function M.setup(opts)
     error("hubble: format=" .. settings.format .. " requires trust=0 and mbps=0", 0)
   end
   if settings.place_ms and settings.place_ms ~= "0" then
-    if settings.format ~= "png8" or settings.adaptive == "1" or tonumber(settings.mbps or 0) ~= 0 then
+    if settings.format ~= "png8" or (settings.adaptive or "0") ~= "0" or tonumber(settings.mbps or 0) ~= 0 then
       error("hubble: place_ms requires format=png8, adaptive=0 and mbps=0", 0)
     end
     if tonumber(settings.place_ms) * tonumber(settings.fps or 60) > 500 then

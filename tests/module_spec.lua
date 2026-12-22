@@ -135,6 +135,8 @@ test("Rust starts the field without a LuaJIT or its script", function()
     "scene=field adaptive=1 format=auto fps=24 only=grand,pair scale=0.375 seed=18446744073709551615 trust=0"
   )
   eq(rust.luajit(), nil)
+  rust.setup({ rust = binary, settings = { adaptive = "crowd", mbps = 16 } })
+  eq(table.concat(rust.savers()["hubble-hd"].command, " ", 2), "scene=field adaptive=crowd mbps=16")
   rust.setup({ luajit = "luajit" })
   eq(table.concat(rust.savers()["hubble-hd"].command, " "), "luajit " .. rust.script)
 end)
@@ -151,6 +153,7 @@ test("only fixed rate Rust PNG8 accepts a placement delay", function()
   for _, bad in ipairs({
     { place_ms = 1 },
     { format = "png8", place_ms = 8, adaptive = 1 },
+    { format = "png8", place_ms = 8, adaptive = "crowd" },
     { format = "png8", place_ms = 8, mbps = 20 },
     { format = "png8", place_ms = 9 },
     { format = "png8", fps = 30, place_ms = 17 },

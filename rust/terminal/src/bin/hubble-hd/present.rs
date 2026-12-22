@@ -1,12 +1,12 @@
 use crate::{
     camera::{DEEP_SECONDS, NEAR_SECONDS, Size, crop, span},
-    config::{Config, Format, Mode, SceneKind},
+    config::{Adaptive, Config, Format, Mode, SceneKind},
     paint::{Layer, Painter, Request, Upload},
     scene::sky_time,
     trace::{Stats, Summary, Trace, thread_cpu},
 };
 use kitty_graphics::{Image, shared::Lease};
-use saver_terminal::{Cadence, Clock, Screen};
+use saver_terminal::{Adjustment, Cadence, Clock, Screen};
 use std::{
     io::{self, Write},
     sync::mpsc::{self, RecvTimeoutError, TryRecvError},
@@ -112,6 +112,7 @@ impl Display {
             viewport,
             id,
             initial: self.visible[0].is_none(),
+            crowd_fade: 0.,
         })
     }
 
@@ -240,6 +241,20 @@ fn paced_pose(
     }
     let target = upload.max(next_tick).max(now);
     Some(first.map_or(Duration::ZERO, |start| target - start))
+}
+
+fn feedback(
+    rate: &mut Cadence,
+    stats: &mut Stats,
+    elapsed: Duration,
+    work: Option<Duration>,
+    charge: Duration,
+) {
+    match rate.observe_budgeted(elapsed, work, charge) {
+        Adjustment::None => {}
+        Adjustment::Rate => stats.rate_changes += 1,
+        Adjustment::Work => stats.crowd_changes += 1,
+    }
 }
 
 /// A complete filtered frame is the only source of motion. If the painter
@@ -395,7 +410,13 @@ pub fn run(
     let on_grid = config.mode == Mode::Filtered && config.mbps == 0.;
     let paced = config.mode == Mode::Filtered && config.mbps > 0.;
     let mut first_pose = None;
-    let mut cadence = config.adaptive.then(|| Cadence::new(clock.period()));
+    let mut cadence = match config.adaptive {
+        Adaptive::Off => None,
+        Adaptive::Crowd if matches!(config.scene, SceneKind::Field(opt) if opt.crowd > 0.) => {
+            Some(Cadence::new(clock.period()).with_lighter_frames(Duration::from_secs(1)))
+        }
+        Adaptive::Rate | Adaptive::Crowd => Some(Cadence::new(clock.period())),
+    };
     let mut viewport = clock.current().1.pixels;
     if let Some(timing) = &mut summary {
         timing.initial_pixels = viewport;
@@ -418,7 +439,7 @@ pub fn run(
         // have time. Consume the old result before submitting another job.
         // Late changes still go through the usual stale-frame check.
         if on_grid
-            && !config.adaptive
+            && config.adaptive == Adaptive::Off
             && busy
             && first_pose.is_some()
             && missed_releases == 0
@@ -503,7 +524,7 @@ pub fn run(
                         timing.shm_waits = stats.shm_waits;
                     }
                     if let Some(rate) = &mut cadence {
-                        stats.rate_changes += u64::from(rate.observe(elapsed, None));
+                        feedback(rate, &mut stats, elapsed, None, Duration::ZERO);
                     }
                     if config.trace {
                         trace.record(elapsed, screen, stats, clock.resizes());
@@ -545,11 +566,11 @@ pub fn run(
             if let Some(result) = take_frame(&ready, grace, &mut stats)? {
                 busy = false;
                 pending = Some(result?);
-            } else if let Some(rate) = &mut cadence
-                && stats.batches > 0
-                && elapsed >= target
-            {
-                stats.rate_changes += u64::from(rate.observe(elapsed, None));
+            } else if config.mode == Mode::Filtered && stats.batches > 0 && elapsed >= target {
+                stats.worker_misses += 1;
+                if let Some(rate) = &mut cadence {
+                    feedback(rate, &mut stats, elapsed, None, Duration::ZERO);
+                }
             }
         }
         if let Some(stale) = pending.take_if(|v| {
@@ -588,6 +609,7 @@ pub fn run(
                         id,
                         at,
                         initial: false,
+                        crowd_fade: cadence.as_ref().map_or(0., |rate| rate.reduction(elapsed)),
                         ..item.request
                     },
                     &mut spare,
@@ -622,8 +644,9 @@ pub fn run(
                 let deadline = slot + config.place_delay;
                 delivery = delivery.place_at(deadline, &mut clock, out, &mut stats)?;
             }
+            let mut charge = Duration::ZERO;
             if config.mbps > 0. {
-                let charge = Duration::from_secs_f64(
+                charge = Duration::from_secs_f64(
                     8. * (stats.bytes - before) as f64 / (config.mbps * 1e6),
                 );
                 display.next_upload = if paced {
@@ -634,14 +657,22 @@ pub fn run(
             }
             match delivery {
                 Delivery::Show(item) => {
-                    if let Some(rate) = &mut cadence
-                        && stats.batches > 0
-                    {
+                    if item.request.layer == Layer::Composite && stats.batches > 0 {
                         let worker = item.paint + item.encode;
-                        let changed = rate.observe(clock.current().0, Some(worker.max(transfer)));
-                        stats.rate_changes += u64::from(changed);
-                        if paced {
-                            display.next_adaptive_frame = target + rate.interval();
+                        stats.worker_over += u64::from(worker >= period);
+                        stats.write_over += u64::from(transfer >= period);
+                        stats.budget_over += u64::from(charge > period);
+                        if let Some(rate) = &mut cadence {
+                            feedback(
+                                rate,
+                                &mut stats,
+                                clock.current().0,
+                                Some(worker.max(transfer)),
+                                charge,
+                            );
+                            if paced {
+                                display.next_adaptive_frame = target + rate.interval();
+                            }
                         }
                     }
                     upload = Some(item);
@@ -688,6 +719,7 @@ pub fn run(
                     stats.spirals += u64::from(config.scene != SceneKind::Stars);
                     stats.pose_us = (item.request.at * 1e6).round() as u64;
                     stats.png8_crc32 = item.png8_crc32;
+                    stats.placed_fade(item.request.crowd_fade);
                 }
             }
         }
@@ -724,7 +756,8 @@ pub fn run(
             }
             following.unwrap_or(at)
         };
-        if let Some(request) = display.request(config, when, pixels) {
+        if let Some(mut request) = display.request(config, when, pixels) {
+            request.crowd_fade = cadence.as_ref().map_or(0., |rate| rate.reduction(elapsed));
             submit(request, &mut spare)?;
             busy = true;
         }

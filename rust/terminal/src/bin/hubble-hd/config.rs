@@ -22,6 +22,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   fps=60                        Target ticks per second (1..60)
   seconds=24.3                  Optional run time after probes (default unlimited)
   adaptive=0                    1 permits half-rate updates under load (filtered)
+    adaptive=crowd              First fade half the distant galaxies (field only)
   place_ms=0                    Earliest placement after a tick, in whole ms
                                 PNG8, fixed rate, mbps=0, up to half a period
   scale=0.5                     Painting resolution (field 0.125..1, others 0.25..1)
@@ -187,6 +188,13 @@ pub enum SceneKind {
     Field(FieldOptions),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adaptive {
+    Off,
+    Rate,
+    Crowd,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
     pub mode: Mode,
@@ -194,7 +202,7 @@ pub struct Config {
     pub scene: SceneKind,
     pub fps: u32,
     pub duration: Option<Duration>,
-    pub adaptive: bool,
+    pub adaptive: Adaptive,
     pub place_delay: Duration,
     pub scale: f64,
     pub speed: f64,
@@ -227,7 +235,7 @@ impl Config {
             scene: SceneKind::Flight,
             fps: 60,
             duration: None,
-            adaptive: false,
+            adaptive: Adaptive::Off,
             place_delay: Duration::ZERO,
             scale: if full { 0.375 } else { 0.5 },
             speed: 1.,
@@ -282,7 +290,9 @@ impl Config {
                 ("scene", "pass") => c.scene = SceneKind::Pass,
                 ("scene", "field") => c.scene = SceneKind::Field(field),
                 ("trust", "0" | "1") => c.trust = value == "1",
-                ("adaptive", "0" | "1") => c.adaptive = value == "1",
+                ("adaptive", "0") => c.adaptive = Adaptive::Off,
+                ("adaptive", "1") => c.adaptive = Adaptive::Rate,
+                ("adaptive", "crowd") => c.adaptive = Adaptive::Crowd,
                 ("place_ms", _) => {
                     c.place_delay = Duration::from_millis(value.parse().map_err(|_| invalid())?);
                 }
@@ -324,14 +334,19 @@ impl Config {
                 c.seed = ((nanos as u64) ^ (u64::from(std::process::id()) << 32)).max(1);
             }
         }
-        if (full || c.scene == SceneKind::Pass || c.adaptive) && c.mode != Mode::Filtered {
-            return Err("scene=field, scene=pass and adaptive=1 each require mode=filtered".into());
+        if c.adaptive == Adaptive::Crowd && !full {
+            return Err("adaptive=crowd requires scene=field".into());
+        }
+        if (full || c.scene == SceneKind::Pass || c.adaptive != Adaptive::Off)
+            && c.mode != Mode::Filtered
+        {
+            return Err("scene=field, scene=pass and adaptation each require mode=filtered".into());
         }
         if c.format == Format::Png8 && c.mode != Mode::Filtered {
             return Err("format=png8 requires mode=filtered".into());
         }
         if !c.place_delay.is_zero() {
-            if c.format != Format::Png8 || c.adaptive || c.mbps > 0. {
+            if c.format != Format::Png8 || c.adaptive != Adaptive::Off || c.mbps > 0. {
                 return Err("place_ms requires format=png8, adaptive=0 and mbps=0".into());
             }
             if c.place_delay.as_millis() > u128::from(500 / c.fps) {
@@ -377,6 +392,7 @@ mod tests {
             "place_ms=2.5",
             "place_ms=-1",
             "adaptive=1",
+            "adaptive=crowd",
             "mbps=1",
             "format=auto",
             "format=shm-png8",
@@ -400,7 +416,7 @@ mod tests {
         let c = Config::parse(std::iter::empty()).unwrap();
         assert_eq!((c.mode, c.scale, c.fps, c.seed), (Mode::Dense, 0.5, 60, 3));
         assert_eq!(c.scene, SceneKind::Flight);
-        assert!(!c.trust && !c.stats && !c.trace && !c.adaptive);
+        assert!(!c.trust && !c.stats && !c.trace && c.adaptive == Adaptive::Off);
         assert_eq!(c.format, Format::Zlib);
         assert_eq!(c.mbps, 0.);
         assert_eq!(c.duration, None);
@@ -410,6 +426,16 @@ mod tests {
             (Mode::Retained, 1., SceneKind::Stars)
         );
         assert!(Config::parse(["scene=pass", "mode=filtered"].into_iter()).is_ok());
+    }
+
+    #[test]
+    fn adaptive_crowd_is_field_only_and_obeys_the_last_setting() {
+        let parse = |last| Config::parse(["adaptive=crowd", "scene=field", last].into_iter());
+        assert_eq!(parse("mbps=16").unwrap().adaptive, Adaptive::Crowd);
+        assert_eq!(parse("adaptive=1").unwrap().adaptive, Adaptive::Rate);
+        assert_eq!(parse("adaptive=0").unwrap().adaptive, Adaptive::Off);
+        assert!(parse("scene=pass").is_err());
+        assert!(Config::parse(["mode=filtered", "adaptive=crowd"].into_iter()).is_err());
     }
 
     #[test]

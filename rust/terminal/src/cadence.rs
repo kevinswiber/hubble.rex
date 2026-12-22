@@ -1,5 +1,5 @@
 //! Optional producer feedback. Keep sampling the input clock at full rate
-//! while reducing the number of frames a saver paints and sends.
+//! while reducing the cost of a frame or how often the saver sends one.
 use std::time::Duration;
 
 /// A two-rate controller for complete frames. The supplied period is the
@@ -8,8 +8,23 @@ pub struct Cadence {
     period: Duration,
     last_slot: Option<u128>,
     half: bool,
-    streak: u8,
+    relief: Option<Relief>,
+    streak: i8,
     window: Window,
+}
+
+struct Relief {
+    fade: Duration,
+    since: Option<Duration>,
+    active: bool,
+}
+
+/// A change in the requested workload. A lighter frame keeps its deadline.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Adjustment {
+    None,
+    Work,
+    Rate,
 }
 
 #[derive(Default)]
@@ -28,9 +43,35 @@ impl Cadence {
             period,
             last_slot: None,
             half: false,
+            relief: None,
             streak: 0,
             window: Window::default(),
         }
+    }
+
+    /// First ask the saver to reduce work per frame. Give the transition
+    /// time to finish before collecting evidence for the next decision.
+    pub fn with_lighter_frames(mut self, fade: Duration) -> Self {
+        assert!(!fade.is_zero());
+        self.relief = Some(Relief {
+            fade,
+            since: None,
+            active: false,
+        });
+        self
+    }
+
+    /// Fraction of the optional work to omit, from zero to one. Use the
+    /// input clock so the transition is independent of animation speed.
+    pub fn reduction(&self, elapsed: Duration) -> f32 {
+        let Some(r) = &self.relief else { return 0. };
+        let Some(start) = r.since else { return 0. };
+        let t = elapsed
+            .saturating_sub(start)
+            .div_duration_f32(r.fade)
+            .min(1.);
+        let fade = t * t * (3. - 2. * t);
+        if r.active { fade } else { 1. - fade }
     }
 
     /// Start fresh after a resize. Permit an immediate paint at the new size
@@ -66,29 +107,66 @@ impl Cadence {
     /// frame or reader is late. Omit intentional pacing waits. Returns true
     /// exactly once for each rate change.
     pub fn observe(&mut self, elapsed: Duration, work: Option<Duration>) -> bool {
+        self.observe_budgeted(elapsed, work, Duration::ZERO) == Adjustment::Rate
+    }
+
+    /// Charge is the upload time at a user-supplied byte rate. It may
+    /// justify lighter frames, but the pacer already limits those uploads.
+    /// Never halve the rate on a voluntary byte charge alone.
+    pub fn observe_budgeted(
+        &mut self,
+        elapsed: Duration,
+        work: Option<Duration>,
+        charge: Duration,
+    ) -> Adjustment {
+        if let Some(r) = &self.relief
+            && r.since.is_some_and(|t| elapsed.saturating_sub(t) < r.fade)
+        {
+            return Adjustment::None;
+        }
+        let can_lighten = self.relief.as_ref().is_some_and(|r| !r.active);
+        let can_restore = self.relief.as_ref().is_some_and(|r| r.active) && !self.half;
         let w = &mut self.window;
         let start = *w.start.get_or_insert(elapsed);
         w.samples += 1;
-        w.late += u32::from(work.is_none_or(|d| d >= self.period));
-        w.spare += u32::from(work.is_some_and(|d| d <= self.period * 3 / 4));
+        w.late += u32::from(
+            work.is_none_or(|d| d >= self.period) || (can_lighten && charge > self.period),
+        );
+        // Restoring detail makes each frame more expensive. Require extra
+        // headroom in both stages to avoid cycling around the byte limit.
+        let spare = if can_restore {
+            self.period * 3 / 5
+        } else {
+            self.period * 3 / 4
+        };
+        w.spare += u32::from(work.is_some_and(|d| d <= spare) && (!can_restore || charge <= spare));
         if w.samples < 3 || elapsed.saturating_sub(start) < Duration::from_millis(500) {
-            return false;
+            return Adjustment::None;
         }
         // Drop after two windows with at least 25% missed deadlines.
         // Recover after eight with at least 90% of samples comfortably in budget.
-        let (qualifies, required) = if self.half {
-            (w.spare * 10 >= w.samples * 9, 8)
+        self.streak = if !self.half && w.late * 4 >= w.samples {
+            self.streak.max(0) + 1
+        } else if (self.half || can_restore) && w.spare * 10 >= w.samples * 9 {
+            self.streak.min(0) - 1
         } else {
-            (w.late * 4 >= w.samples, 2)
+            0
         };
         self.window = Window::default();
-        self.streak = if qualifies { self.streak + 1 } else { 0 };
-        if self.streak < required {
-            return false;
+        let reduce = self.streak == 2;
+        if !reduce && self.streak != -8 {
+            return Adjustment::None;
         }
-        self.half = !self.half;
         self.streak = 0;
-        true
+        if let Some(r) = &mut self.relief
+            && (can_lighten && reduce || can_restore && !reduce)
+        {
+            r.active = reduce;
+            r.since = Some(elapsed);
+            return Adjustment::Work;
+        }
+        self.half = reduce;
+        Adjustment::Rate
     }
 }
 
@@ -98,6 +176,85 @@ mod tests {
 
     const TICK: Duration = Duration::from_millis(16);
     const FAST: Option<Duration> = Some(Duration::from_millis(9));
+
+    fn window(
+        c: &mut Cadence,
+        start_ms: u64,
+        work: Option<Duration>,
+        charge_ms: u64,
+    ) -> Adjustment {
+        let sample = |c: &mut Cadence, offset| {
+            c.observe_budgeted(
+                Duration::from_millis(start_ms + offset),
+                work,
+                Duration::from_millis(charge_ms),
+            )
+        };
+        assert_eq!(sample(c, 0), Adjustment::None);
+        assert_eq!(sample(c, 250), Adjustment::None);
+        sample(c, 500)
+    }
+
+    #[test]
+    fn reduce_work_then_rate_and_restore_in_reverse_order() {
+        let mut c = Cadence::new(TICK).with_lighter_frames(Duration::from_secs(1));
+        let ms = Duration::from_millis;
+        assert_eq!(window(&mut c, 0, None, 0), Adjustment::None);
+        c.reset_samples();
+        assert_eq!(window(&mut c, 600, None, 0), Adjustment::None);
+        assert_eq!(window(&mut c, 1200, None, 0), Adjustment::Work);
+        assert_eq!(c.interval(), TICK);
+        assert_eq!(c.reduction(ms(1700)), 0.);
+        assert_eq!(c.reduction(ms(2200)), 0.5);
+        assert_eq!(c.reduction(ms(2700)), 1.);
+        assert_eq!(window(&mut c, 1800, None, 0), Adjustment::None);
+        assert_eq!(window(&mut c, 2700, Some(TICK), 0), Adjustment::None);
+        assert_eq!(window(&mut c, 3300, Some(TICK), 0), Adjustment::Rate);
+        assert_eq!(c.interval(), TICK * 2);
+        c.reset_samples();
+        assert_eq!(c.reduction(ms(3950)), 1.);
+        for i in 0..16 {
+            let expected = match i {
+                7 => Adjustment::Rate,
+                15 => Adjustment::Work,
+                _ => Adjustment::None,
+            };
+            assert_eq!(window(&mut c, 4000 + 600 * i, FAST, 0), expected);
+            assert_eq!(c.interval(), if i < 7 { TICK * 2 } else { TICK });
+        }
+        assert_eq!(c.reduction(ms(13500)), 1.);
+        assert_eq!(c.reduction(ms(14000)), 0.5);
+        assert_eq!(c.reduction(ms(14500)), 0.);
+    }
+
+    #[test]
+    fn costly_uploads_justify_lighter_frames_without_reducing_rate_twice() {
+        let mut c = Cadence::new(TICK).with_lighter_frames(Duration::from_secs(1));
+        let mut rate_only = Cadence::new(TICK);
+        for i in 0..32 {
+            // A charge of 11 ms fits, but leaves too little room to
+            // restore the original density. Only the last eight qualify.
+            let charge = match i {
+                0..16 => 30,
+                16..24 => 11,
+                _ => 9,
+            };
+            let change = window(&mut c, i * 600, FAST, charge);
+            assert_eq!(
+                change,
+                if i == 1 || i == 31 {
+                    Adjustment::Work
+                } else {
+                    Adjustment::None
+                }
+            );
+            assert_eq!(
+                window(&mut rate_only, i * 600, FAST, charge),
+                Adjustment::None
+            );
+            assert_eq!(c.interval(), TICK);
+        }
+    }
 
     #[test]
     fn drop_after_persistent_pressure_and_recover_more_slowly() {

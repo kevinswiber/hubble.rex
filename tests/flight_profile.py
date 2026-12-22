@@ -21,6 +21,13 @@ def read_trace(source):
         current = {key: int(value) for key, value in row.items()}
         if current["ticks"] != len(rows) + 1:
             raise ValueError("missing or duplicate tick")
+        if "crowd_fade" in current:
+            fade = current["crowd_fade"]
+            if not 0 <= fade <= 1000:
+                raise ValueError("invalid crowd fade")
+            if current["skies"] == (rows[-1]["skies"] if rows else 0):
+                if fade != (rows[-1]["crowd_fade"] if rows else 0):
+                    raise ValueError("crowd fade changed without a fresh image")
         if "png8_crc32" in current:
             crc = current["png8_crc32"]
             if not -1 <= crc < 2**32:
@@ -35,7 +42,7 @@ def read_trace(source):
                 raise ValueError(f"wake precedes previous completion at tick {current['ticks']}")
         if rows:
             for key in current:
-                if key not in ("width", "height", "png8_crc32") and current[key] < rows[-1][key]:
+                if key not in ("width", "height", "png8_crc32", "crowd_fade") and current[key] < rows[-1][key]:
                     raise ValueError(f"{key} decreased at tick {current['ticks']}")
         rows.append(current)
     if len(rows) < 2:
@@ -244,6 +251,9 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None, check_pacing=Non
     if "rate_changes" in first:
         result["rate_changes"] = delta("rate_changes")
         result["skipped_ticks"] = delta("skipped_ticks")
+    if "crowd_changes" in first:
+        result["crowd_changes"] = delta("crowd_changes")
+        result["max_crowd_fade"] = max(r["crowd_fade"] for r in ticks)
     fresh_hz = None
     if "pose_us" in first and rows[-1]["pose_us"] > 0:
         fresh = fresh_rows(rows, start, end)

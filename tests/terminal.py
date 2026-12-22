@@ -142,6 +142,7 @@ parser.add_argument("--sample-areas", metavar="PATH",
                     help="compare the first two RGB images per 60 uploads in memory and save area counts to a new CSV")
 parser.add_argument("--check-marks", metavar="POSE_WATCH", help="verify marked shared RGB or PNG8 images with the offline reader")
 parser.add_argument("--expect-rate-changes", type=int, help="check the number of adaptive rate transitions in a trace")
+parser.add_argument("--expect-crowd-changes", type=int, help="check the number of density transitions in a trace")
 parser.add_argument("--window", type=float, nargs=2, action="append", default=[], metavar=("START", "END"),
                     help="also report rates between these seconds with --timing-only (repeatable)")
 parser.add_argument("--read-mbps", type=float, help="slow the PTY reader to roughly this many megabits per second")
@@ -213,9 +214,13 @@ if options.no_png and (not probe_png or options.timing_only):
 if options.check_trace and (not options.rust or options.no_graphics or png_error or options.timing_only
                             or options.stats or options.seconds * fps >= 3600):
     parser.error("--check-trace requires a short --rust payload check without --stats")
-if options.expect_rate_changes is not None and (not options.check_trace or settings.get("adaptive") != "1"
+adaptive = settings.get("adaptive", "0")
+if options.expect_rate_changes is not None and (not options.check_trace or adaptive not in ("1", "crowd")
                                                 or options.expect_rate_changes < 0):
-    parser.error("--expect-rate-changes requires --check-trace, adaptive=1 and a nonnegative count")
+    parser.error("--expect-rate-changes needs --check-trace, adaptation and a nonnegative count")
+if options.expect_crowd_changes is not None and (not options.check_trace or adaptive != "crowd"
+                                                 or options.expect_crowd_changes < 0):
+    parser.error("--expect-crowd-changes needs --check-trace, adaptive=crowd and a nonnegative count")
 if options.window and (not options.timing_only or any(not 0 <= a < b <= options.seconds for a, b in options.window)):
     parser.error("--window needs --timing-only and 0 <= START < END <= --seconds")
 COLUMNS, ROWS, CELL_WIDTH, CELL_HEIGHT = (int(number) for number in options.pane.split("x"))
@@ -635,7 +640,15 @@ elif not options.timing_only:
                             print(f"matched {len(slots)} marked placements to their trace")
                 except ValueError as error:
                     problems.append(str(error))
-            if settings.get("adaptive") == "1":
+            if adaptive == "crowd":
+                changes = [b["elapsed_us"] / 1e6 for a, b in zip(rows, rows[1:])
+                           if a["crowd_changes"] != b["crowd_changes"]]
+                print(f"density changes at {changes} s, maximum fade {result['max_crowd_fade']}/1000")
+                if options.expect_crowd_changes is not None and len(changes) != options.expect_crowd_changes:
+                    problems.append(f"expected {options.expect_crowd_changes} density changes")
+            elif counts.get("crowd_changes") or result.get("max_crowd_fade"):
+                problems.append("changed density without adaptive=crowd")
+            if adaptive in ("1", "crowd"):
                 transitions = [b["elapsed_us"] / 1e6 for a, b in zip(rows, rows[1:])
                                if a["rate_changes"] != b["rate_changes"]]
                 print(f"adaptive changes at {transitions} s, skipped {counts['skipped_ticks']} ticks")
@@ -646,7 +659,7 @@ elif not options.timing_only:
                             and transitions[1] - transitions[0] >= 4 and counts['skipped_ticks'] > 0):
                         problems.append("expected sustained pressure, half-rate frames and a slow recovery")
             elif counts["rate_changes"] or counts["skipped_ticks"]:
-                problems.append("changed rate without adaptive=1")
+                problems.append("changed rate without adaptation")
             if len(frames) > 1:
                 # The read containing the end of a synchronized update. A
                 # single read can complete several batches, including resizes.

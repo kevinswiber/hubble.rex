@@ -134,10 +134,10 @@ impl Scene {
     /// Project each star at the requested time. Zooming a cached sky
     /// changes its sampling grid every 10% of growth, making the stars
     /// snap back to sharp points together on the replacement frame.
-    pub fn filtered(&mut self, size: Size, at: f64) -> Raster<3> {
+    pub fn filtered(&mut self, size: Size, at: f64, crowd_fade: f32) -> Raster<3> {
         let sky = || stars(size, self.seed, at, Mode::Filtered);
         match &mut self.foreground {
-            Foreground::Field(field) => field.draw(size, at),
+            Foreground::Field(field) => field.draw(size, at, crowd_fade),
             Foreground::Empty => sky(),
             Foreground::Spiral(disk) => {
                 let mut view = sky();
@@ -340,7 +340,7 @@ mod tests {
         // At this time a bright seed 3 star crosses 16 samples beyond the
         // right edge. Its halo still reaches row 222 in the last column.
         let mut sky = Scene::new(3, SceneKind::Stars);
-        let mut red = |at| sky.filtered([1024, 1240], at).pixels[222 * 1024 + 1023][0];
+        let mut red = |at| sky.filtered([1024, 1240], at, 0.).pixels[222 * 1024 + 1023][0];
         let before = red(11.4315);
         let after = red(11.4325);
         assert!(
@@ -369,7 +369,7 @@ mod tests {
             let disk = flight.foreground(size, t);
             assert!(disk.pixels.iter().any(|px| px[3] != 0));
             assert!(previous != disk.pixels);
-            let mut sky = background.filtered(size, t);
+            let mut sky = background.filtered(size, t, 0.);
             for (dst, src) in sky.pixels.iter_mut().zip(&disk.pixels) {
                 let opacity = u32::from(src[3]);
                 for i in 0..3 {
@@ -378,7 +378,7 @@ mod tests {
                             / 255) as u8;
                 }
             }
-            assert!(sky.pixels == flight.filtered(size, t).pixels);
+            assert!(sky.pixels == flight.filtered(size, t, 0.).pixels);
             previous = disk.pixels;
         }
     }
@@ -387,11 +387,11 @@ mod tests {
     fn stars_are_stable_and_time_addressable() {
         let mut scene = Scene::new(3, SceneKind::Stars);
         let size = [176, 100];
-        let first = scene.filtered(size, 0.);
+        let first = scene.filtered(size, 0., 0.);
         assert_eq!(first.pixels, stars(size, 3, 0., Mode::Filtered).pixels);
-        let next = scene.filtered(size, 1. / 60.);
+        let next = scene.filtered(size, 1. / 60., 0.);
         assert_ne!(next.pixels, first.pixels);
-        scene.filtered(size, 5.);
-        assert_eq!(next.pixels, scene.filtered(size, 1. / 60.).pixels);
+        scene.filtered(size, 5., 0.);
+        assert_eq!(next.pixels, scene.filtered(size, 1. / 60., 0.).pixels);
     }
 }

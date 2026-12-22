@@ -46,6 +46,15 @@ pub struct Stats {
     pub paint_waits: u64,
     pub paint_arrivals: u64,
     pub rate_changes: u64,
+    pub crowd_changes: u64,
+    /// Portion of the optional half faded out, in thousandths, at last placement.
+    pub crowd_fade: u16,
+    // Exit diagnostics for complete composites, after startup. The two
+    // stages can overlap and the same frame can exceed several thresholds.
+    pub worker_misses: u64,
+    pub worker_over: u64,
+    pub write_over: u64,
+    pub budget_over: u64,
     pub skipped_ticks: u64,
     /// Simulation time of the most recently placed Filtered composite.
     pub pose_us: u64,
@@ -203,6 +212,17 @@ impl Summary {
 }
 
 impl Stats {
+    /// Reserve the endpoints for exact, reproducible population settings.
+    pub fn placed_fade(&mut self, fade: f32) {
+        self.crowd_fade = if fade == 0. {
+            0
+        } else if fade == 1. {
+            1000
+        } else {
+            ((fade * 1000.).round() as u16).clamp(1, 999)
+        };
+    }
+
     pub fn trace_tick(&mut self, wake: Duration, slot: Duration, period: Duration) {
         self.wake_us = wake.as_micros() as u64;
         self.scheduled_us = slot.as_micros() as u64;
@@ -248,7 +268,9 @@ impl Stats {
             concat!(
                 "ticks={} batches={} uploads={} upload_bytes={} edits={} ",
                 "skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} ",
-                "rate_changes={} skipped_ticks={} paint_ms={:.1} encode_ms={:.1} ",
+                "rate_changes={} skipped_ticks={} crowd_changes={} crowd_fade={} ",
+                "worker_misses={} worker_over={} write_over={} budget_over={} ",
+                "paint_ms={:.1} encode_ms={:.1} ",
                 "write_ms={:.1} max_write_ms={:.1} place_wait_ms={:.1} elapsed_ms={:.1}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
                 "sender_max_ms={:.3} sender_gt25={} target_fps={} sender_late={} ",
@@ -269,6 +291,12 @@ impl Stats {
             self.paint_arrivals,
             self.rate_changes,
             self.skipped_ticks,
+            self.crowd_changes,
+            self.crowd_fade,
+            self.worker_misses,
+            self.worker_over,
+            self.write_over,
+            self.budget_over,
             ms(self.paint),
             ms(self.encode),
             ms(self.write),
@@ -336,7 +364,7 @@ impl Trace {
                 "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,",
                 "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
                 "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
-                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,resizes,limit_reached,png8_crc32"
+                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,crowd_changes,crowd_fade,resizes,limit_reached,png8_crc32"
             )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
@@ -347,7 +375,7 @@ impl Trace {
                     "{},{},{},{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},",
-                    "{},{},{},{},{},{},{},{}"
+                    "{},{},{},{},{},{},{},{},{},{}"
                 ),
                 elapsed.as_micros(),
                 w,
@@ -377,6 +405,8 @@ impl Trace {
                 s.expired_ticks,
                 s.shm_waits,
                 s.place_wait.as_micros(),
+                s.crowd_changes,
+                s.crowd_fade,
                 s.resizes,
                 u8::from(s.limit_reached),
                 s.png8_crc32.map_or(-1, i64::from)
@@ -529,6 +559,21 @@ mod tests {
     }
 
     #[test]
+    fn rounded_fades_never_report_a_false_endpoint() {
+        let mut s = Stats::default();
+        for (fade, expected) in [
+            (0., 0),
+            (0.00001, 1),
+            (0.5, 500),
+            (0.99999, 999),
+            (1., 1000),
+        ] {
+            s.placed_fade(fade);
+            assert_eq!(s.crowd_fade, expected);
+        }
+    }
+
+    #[test]
     fn trace_keeps_first_ticks_and_reports_cumulative_work() {
         let mut trace = Trace::default();
         let screen = Screen {
@@ -545,6 +590,8 @@ mod tests {
                 paint_cpu: Duration::from_micros(i),
                 place_wait: Duration::from_micros(4 * i),
                 pose_us: 100 * i,
+                crowd_changes: 1,
+                crowd_fade: 125,
                 png8_crc32: Some(u32::MAX),
                 ..Stats::default()
             };
@@ -564,13 +611,15 @@ mod tests {
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
         let header = rows.next().unwrap();
-        assert_eq!(header.split(',').count(), 31);
-        assert!(header.ends_with("shm_waits,place_wait_us,resizes,limit_reached,png8_crc32"));
+        assert_eq!(header.split(',').count(), 33);
+        assert!(header.ends_with(
+            "shm_waits,place_wait_us,crowd_changes,crowd_fade,resizes,limit_reached,png8_crc32"
+        ));
         assert!(csv.lines().last().unwrap().ends_with(",1800,0,4294967295"));
         let row = rows
             .nth(1)
             .unwrap()
-            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,0,4294967295")
+            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,125,1,0,4294967295")
             .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());

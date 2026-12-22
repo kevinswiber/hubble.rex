@@ -54,6 +54,14 @@ class FrameAreas(unittest.TestCase):
 
 
 class CameraTime(unittest.TestCase):
+    def test_crowd_fade_can_reverse_only_on_placed_images(self):
+        header = "ticks,skies,crowd_changes,crowd_fade\n"
+        rows = read_trace(StringIO(header + "1,1,1,0\n2,2,1,1000\n3,2,2,1000\n4,3,2,250\n"))
+        self.assertEqual(rows[-1]["crowd_fade"], 250)
+        for bad in ["1,0,1,10", "1,1,1,1001", "1,1,1,20\n2,1,1,15", "1,1,1,0\n2,2,0,0"]:
+            with self.assertRaises(ValueError):
+                read_trace(StringIO(header + bad + "\n"))
+
     def test_round_the_period_before_the_pose(self):
         # 500 * 16,666,667 ns is a half-microsecond tie. By tick 1457,
         # rounding a single 1457/60-second interval is off by one us.
