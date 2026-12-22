@@ -23,7 +23,7 @@ On 22 December 2026 the viewer ran [one pair](rex-ipad-handoff.csv) from an **iP
 | Whole helper bytes out | 102,526,088 | 99,712,017 |
 | Mean / peak Mb/s out | 26.46 / 43.05 | 25.74 / 35.56 |
 
-**The local handoff changed much more than the traffic.** Elapsed write time per image fell from 2.58 to 0.17 ms, a 93.5% reduction. The 95th percentile of the absolute interval error against 33⅓ ms fell by 82.8%. Shared had the only three gaps over 50 ms. Counting late images alone would have favored the flight the viewer found choppy.
+**The local handoff changed much more than the traffic.** Elapsed write time per image fell from 2.58 to 0.17 ms, a 93.5% reduction. The 95th percentile of the absolute interval error against 33⅓ ms fell by 82.8%. Shared had the only three gaps over 50 ms. Counting late images alone would have favored the flight the viewer found choppy. A [60 Hz example](#can-a-viewer-see-uneven-motion-with-zero-late-frames) shows how smaller gaps could matter.
 
 The Mac's Rex Tailscale helper sent 114.2 versus 111.0 kB per fresh image. The first two groups of ten network samples averaged 22.4 and 25.8 Mb/s in both flights. The third averaged 33.8 inline and 31.5 shared. There were no new successful data stream requests in the log window. The flight samples included 0.973 and 0.976 seconds past exit. Each following three-second interval had just 442 bytes out. The CSV keeps the printed precision and uses bytes for all `_in` and `_out` columns.
 
@@ -75,6 +75,30 @@ Each row uses the same 778 intervals from one of the four private Mac flights. V
 Join the [wake and write times](rex-shared-png8-writes.csv) to the [completion times](rex-shared-png8-poses.csv) by `pose_us`. Each `_write_us` here is the time for one tick. For remaining error, subtract each tick's write duration from its completion time, then take successive differences, subtract the target period and rank the absolute errors. **The percentiles cannot be subtracted from one another.** A slow write can compensate for a short wake interval. Earlier writes may already have affected later wakes.
 
 This explains where much of the variation entered those four sender traces. Which intervals reached the iPad remains unknown. The first iPad report had no wake breakdown. [Current reports](rex-profile.md#collect-another-trace) include it for both traffic and visual comparisons.
+
+### Can a viewer see uneven motion with zero late frames?
+
+**Yes, even in a simple model.** Take those three images from Mac run A2. Relative to the first completion, they finished at 0, 46.351 and 66.565 ms. Imagine a display that refreshes exactly 60 times a second and shows the newest available image. Give every image the same travel time. At 30 images a second each image should last two refreshes.
+
+| First refresh after image A arrives | Refresh 1 | 2 | 3 | 4 | 5 | Time on screen for A, then B |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 ms | A | A | A | B | C | 50.0 ms, 16.7 ms |
+| 15 ms | A | A | B | B | C | 33.3 ms, 33.3 ms |
+
+Both cases have identical images and sender intervals. Only the alignment of arrivals with the display clock changes. Neither sender interval exceeded 50 ms.
+
+We checked all 778 intervals in each [Mac trace](rex-shared-png8-poses.csv). For each run, slide the first refresh over one full refresh period, keeping that offset fixed for the whole flight. Count the intervals that take one or three refreshes instead of two. The table shows the average over uniformly distributed start offsets and the range across offsets.
+
+| Run | Mean share of uneven intervals | Fewest to most out of 778 |
+| --- | ---: | ---: |
+| Inline A1 | 9.49% | 0–355 |
+| Shared B1 | 7.02% | 0–402 |
+| Shared B2 | 6.21% | 0–407 |
+| Inline A2 | 10.16% | 0–347 |
+
+To reproduce the mean, take consecutive nonempty timestamps from a single `rex_*_us` column. For each gap of `d` microseconds, compute `min(1, abs(60 * d / 1_000_000 - 2))`. Average those values. The count can change only when a refresh crosses an arrival. For the range, try the distinct offsets `p = (60 * timestamp) % 1_000_000` and zero. At each fixed offset, assign each timestamp to `ceil((60 * timestamp - p) / 1_000_000)` and count successive differences other than two.
+
+**Shared had the better average in both orders. Either transfer could look steadier in a single run.** This model has no network variation, decoding, queues or variable refresh. We chose 60 Hz to illustrate the timing. We have no iPad display timestamps. To test a difference that follows the order, repeat the same transfer twice before changing the renderer.
 
 ## Did the reader get what we sent?
 
