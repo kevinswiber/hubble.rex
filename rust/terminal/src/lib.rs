@@ -321,6 +321,11 @@ impl Clock {
         (self.start.elapsed(), self.screen)
     }
 
+    /// Place a worker's monotonic timestamp on the same timeline as a tick.
+    pub fn elapsed_at(&self, instant: Instant) -> Duration {
+        instant.saturating_duration_since(self.start)
+    }
+
     /// Observed changes to cell or pixel dimensions, including during writes.
     /// The terminal or OS can coalesce resize notifications.
     pub fn resizes(&self) -> u64 {
@@ -399,6 +404,13 @@ mod tests {
             },
             resizes: 0,
         }
+    }
+
+    #[test]
+    fn worker_timestamps_share_the_tick_origin() {
+        let clock = test_clock();
+        assert_eq!(clock.elapsed_at(clock.start), Duration::ZERO);
+        assert_eq!(clock.elapsed_at(clock.start + clock.period), clock.period);
     }
 
     #[test]

@@ -736,6 +736,7 @@ python3 tests/flight_profile.py $trace --gaps-above 50
 | `write_ms`, `place_wait_ms` | Separate parts of `work_ms` on the closing tick. The first covers transfer. The second measures the [optional wait](rust-field.md#timing-png8-placements) before placement, including any late wake. It is blank on traces without `place_wait_us`. |
 | `write_cpu_ms` | Thread CPU spent on the closing tick's transfer. Compare it with `write_ms`, which includes time waiting. |
 | `paint_ms`, `paint_cpu_ms`, `encode_ms`, `encode_cpu_ms` | Elapsed and thread CPU times credited to the worker between the two completions. Jobs count when their uploads start, including uploads later canceled. Work can begin before the gap. Never add it to the elapsed split. |
+| `worker_misses`, `encoded_after_miss_ms` | How many due checks found no new image and, for an isolated miss, [how soon encoding finished](#when-did-encoding-finish-relative-to-the-missed-tick). Older traces leave both blank. |
 
 The [one-pane comparison](rust-field.md#compare-placement-times-in-one-pane) applies this split to the longest gap over 50 ms between **fresh images**. A resize that reuses an image counts as a batch for `--gaps-above`, but still leaves the comparison waiting for the next fresh image. The two reports agree when every batch places a new image, as in the [90-second example](#ninety-seconds-at-the-phone-settings).
 
@@ -746,3 +747,23 @@ The raw CSV appends `scheduled_us`, `wake_us`, `expired_ticks` and `shm_waits`. 
 ```fish
 python3 tests/terminal.py --rust --check-trace --check-motion --pane 128x36x8x16 --seconds 1.55 --shm-reader delay scene=field seed=3 mode=filtered format=auto scale=0.375 fps=60
 ```
+
+### When did encoding finish relative to the missed tick?
+
+**Check the time of the event as well as the amount of work.** A worker can start late or lose time while the OS runs another thread. In the [earlier tablet traces](tablet-resolution.md#did-the-sender-hold-the-rate), the duration alone left us guessing whether a short wait would help.
+
+The [sender](../rust/terminal/src/bin/hubble-hd/present.rs) records `worker_miss_us` just after it checks for a due replacement and gets none, including any wait already allowed. `worker_misses` is cumulative. The [paint thread](../rust/terminal/src/bin/hubble-hd/paint.rs) timestamps the end of encoding. The trace records that instant as `encoded_us` when the composite is placed. Both timestamps use the same animation clock, start at zero and keep their previous value until the corresponding event.
+
+The [gap report](../tests/flight_profile.py) subtracts the missed check time from the next image's encoding time. It requires one intervening tick, one worker miss on that tick, no resize and one fresh composite. A negative result is possible because the worker still has to pass the result to the writer after encoding. A blank means there is no unambiguous pair. The [phone comparison](../tests/phone_handoff.py) counts results from zero through 5 ms for unpaced inline PNG8. The worker can finish inside that window and still deliver too late.
+
+**Private terminal, 22 December 2026.** A short check of the 30 Hz standard tablet setting placed 39 images. A four-second check at 0.5625 and 60 Hz placed 236. Neither had a miss. We then deliberately raised the scale to 1 at 60 Hz on the same 1600 × 2160 pane. The two-second run placed 108 images in 120 ticks, starting at tick 6. All 383 decoded images across the three runs matched their trace checksums. No Rex client participated.
+
+There were seven missed checks at full scale. The final one came on the last tick. Of the [six completed gaps](worker-gaps.csv), four images finished encoding 0.150–1.287 ms after the check. Two took 5.428 and 6.595 ms. The six writes took 3.26–3.53 ms each. A 2 ms wait and a 5 ms wait would cover the same four encoding timestamps. We did not wait in either case. Keep immediate polling until ordinary pane sizes show enough close misses to justify testing a wait. Check the following interval and dismissal latency too.
+
+```fish
+set work (mktemp -d)
+python3 tests/terminal.py --rust --expect-timer --check-motion --check-trace --save-trace "$work/load.csv" --pane 80x54x20x40 --seconds 5 scene=field seed=3 fps=60 scale=1 format=png8 palette=standard crowd=0.5 seconds=2
+python3 tests/flight_profile.py "$work/load.csv" --check-poses 60 1 --gaps-above 25
+```
+
+Scheduling varies by run. Use `--gaps-above 0` to include shorter intervals. Check the last raw row's cumulative count for misses after the final placement.

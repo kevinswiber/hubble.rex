@@ -16,7 +16,7 @@ from typing import Optional
 
 import placement
 import rex_traffic as meter
-from flight_profile import check_deadlines, field_raster, fresh_rows, interval_stats, summarize
+from flight_profile import batch_gaps, check_deadlines, field_raster, fresh_rows, interval_stats, summarize
 
 SCALE = 0.25
 BUDGET_MBPS = 15
@@ -167,6 +167,11 @@ class Run:
                              f"write change {stats['fresh_write_change_p95_ms']:.2f} ms  "
                              f"remaining error {stats['fresh_residual_p95_error_ms']:.2f} ms")
             lines.extend(sender_windows(self.rows))
+            if self.medium == "png8" and last.get("worker_misses") and "encoded_us" in last:
+                delays = [g["encoded_after_miss_ms"] for g in batch_gaps(self.rows, 0)
+                          if g["encoded_after_miss_ms"] is not None]
+                lines.append(f"  Worker misses {last['worker_misses']}  isolated with a following image {len(delays)}  "
+                             f"finished encoding 0–5 ms after the check {sum(0 <= ms <= 5 for ms in delays)}")
         if stats["motion_ahead"] or stats["motion_behind"]:
             lines.append(f"  Camera step differs from sender gap by >½ period  "
                          f"ahead {stats['motion_ahead']}  behind {stats['motion_behind']}\n"

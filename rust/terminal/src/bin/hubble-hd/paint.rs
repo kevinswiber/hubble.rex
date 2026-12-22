@@ -51,6 +51,7 @@ pub struct Upload {
     pub sent: usize,
     pub paint: Duration,
     pub encode: Duration,
+    pub encoded_at: Instant,
     pub paint_cpu: Duration,
     pub encode_cpu: Duration,
 }
@@ -242,6 +243,7 @@ impl Painter {
                 encode(view.pixels.into_flattened())?
             }
         };
+        let encoded_at = Instant::now();
         Ok(Upload {
             request,
             size,
@@ -252,7 +254,8 @@ impl Painter {
             ends,
             sent: 0,
             paint,
-            encode: start.elapsed() - paint,
+            encode: encoded_at.duration_since(start) - paint,
+            encoded_at,
             paint_cpu: cpu.saturating_sub(cpu_start),
             encode_cpu: thread_cpu(self.config.trace).saturating_sub(cpu),
         })

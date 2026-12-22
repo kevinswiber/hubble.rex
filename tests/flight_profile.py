@@ -15,12 +15,31 @@ def field_raster(width, height, scale):
     return tuple(max(2, int(n * scale + 0.5)) for n in grid)
 
 
+def check_worker_clock(row, previous):
+    required = {"worker_misses", "worker_miss_us", "encoded_us", "skies", "wake_us", "elapsed_us"}
+    if not required <= row.keys():
+        raise ValueError("incomplete worker clock")
+    old = previous or {"worker_misses": 0, "worker_miss_us": 0, "encoded_us": 0, "skies": 0}
+    fresh = row["skies"] > old["skies"]
+    if not 0 <= row["encoded_us"] <= row["elapsed_us"]:
+        raise ValueError("encoding time outside the trace clock")
+    if not fresh and row["encoded_us"] != old["encoded_us"]:
+        raise ValueError("encoding time changed without a fresh image")
+    missed = row["worker_misses"] - old["worker_misses"]
+    if missed == 0 and row["worker_miss_us"] == old["worker_miss_us"]:
+        return
+    if missed != 1 or fresh or not row["wake_us"] <= row["worker_miss_us"] <= row["elapsed_us"]:
+        raise ValueError("worker miss outside an empty tick")
+
+
 def read_trace(source):
     rows = []
     for row in csv.DictReader(source):
         current = {key: int(value) for key, value in row.items()}
         if current["ticks"] != len(rows) + 1:
             raise ValueError("missing or duplicate tick")
+        if "worker_miss_us" in current or "encoded_us" in current:
+            check_worker_clock(current, rows[-1] if rows else None)
         if "crowd_fade" in current:
             fade = current["crowd_fade"]
             if not 0 <= fade <= 1000:
@@ -52,7 +71,8 @@ def read_trace(source):
 
 GAP_COLUMNS = ("tick", "end_ms", "gap_ms", "to_wake_ms", "work_ms", "write_ms", "place_wait_ms", "next_ms",
                "wake_offset_ms", "expired_ticks", "empty_ticks", "skipped_ticks", "shm_waits",
-               "paint_cpu_ms", "paint_ms", "encode_ms", "encode_cpu_ms", "write_cpu_ms")
+               "paint_cpu_ms", "paint_ms", "encode_ms", "encode_cpu_ms", "write_cpu_ms",
+               "worker_misses", "encoded_after_miss_ms")
 
 
 def gap_timing(first, previous_tick, last):
@@ -61,6 +81,15 @@ def gap_timing(first, previous_tick, last):
         return (last[key] - since[key]) / 1000 if key in last else None
 
     wake = last.get("wake_us")
+    misses = last["worker_misses"] - first["worker_misses"] if "worker_misses" in last else None
+    # Match exactly one empty tick to its next fresh composite. A resize can
+    # discard that job. Encoding can finish before the channel sees the result.
+    after_miss = None
+    if (misses == 1 and "encoded_us" in last and last["ticks"] == first["ticks"] + 2
+            and previous_tick["worker_misses"] == last["worker_misses"]
+            and last["skies"] == first["skies"] + 1 and last["encoded_us"] > first["encoded_us"]
+            and "resizes" in last and last["resizes"] == first["resizes"]):
+        after_miss = (last["encoded_us"] - previous_tick["worker_miss_us"]) / 1000
     return dict(
         gap_ms=delta_ms("elapsed_us", first),
         to_wake_ms=(wake - first["elapsed_us"]) / 1000 if wake is not None else None,
@@ -76,6 +105,8 @@ def gap_timing(first, previous_tick, last):
         paint_cpu_ms=delta_ms("paint_cpu_us", first),
         encode_ms=delta_ms("encode_us", first),
         encode_cpu_ms=delta_ms("encode_cpu_us", first),
+        worker_misses=misses,
+        encoded_after_miss_ms=after_miss,
     )
 
 

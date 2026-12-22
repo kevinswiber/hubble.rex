@@ -310,11 +310,15 @@ Gradient was the clear pick for the smoother glow in a live iPhone run. In a sep
 
 The same scale gave the tablet more pane pixels per rendered pixel. At 0.2925 the tablet matched the earlier phone ratio. Gradient at that size cost 3.1% more terminal bytes than standard at 0.25, with 37% more pixels. The two [standard sender checks](tablet-resolution.md#did-the-sender-hold-the-rate) each missed one camera position. Neither establishes tablet playback.
 
+## 57. Time a late frame against the missed poll · measured under load
+
+The [trace now pairs a missed check with the end of encoding](rex-profile.md#when-did-encoding-finish-relative-to-the-missed-tick). A brief 60 Hz stress test produced six completed gaps. Four frames finished encoding within 1.3 ms after the poll. Two needed over 5 ms. A seventh miss at exit had no following image. The shorter checks at 0.25 and 0.5625 had no misses. Keep the timing policy unchanged.
+
 ## Next comparison
 
 **Choose a size before another motion test.** Use [three sizes at one palette](tablet-resolution.md#reproduce-the-comparison) on the tablet. Check the smallest stars at normal size first. If the extra detail helps, check that size in motion against the long smooth reference. Watch for a hitch at the opening, on approach at 23–27 seconds and on exit. Keep the smaller size if the sharper one introduces pauses.
 
-**Find out when a late frame became available.** Compare the instant the worker completes a frame with the sender's empty poll. Count arrivals inside 5 ms and check how much time the following write needs. A wait that simply delays the next frame or a dismissal would be a poor trade.
+**Check ordinary loads before adding a wait.** The inline phone report now counts isolated misses with encoding completed within 5 ms. If these recur during visible stutters, compare immediate polling with a bounded 2 ms wait. Check the following gap, camera step and dismissal time. A completion timestamp alone cannot show when the channel delivered the image.
 
 **Check recovery before changing the thresholds.** The two live pairs held the same byte limit throughout. Neither tested the return to full density. Separate a slow reader that recovers from a standing upload budget. Look for delayed restoration or repeated changes under sustained spare capacity. Compare the timing with fixed `crowd=0.5 adaptive=0` if interruptions recur. A new viewer comparison is most useful when it can locate the interruptions or measure how long the view takes to clear.
 

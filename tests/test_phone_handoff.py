@@ -86,6 +86,17 @@ class Handoff(unittest.TestCase):
             pair.compare(reverse, visual, scales, adaptive, density, focus)
         return self.output.getvalue()
 
+    def test_inline_report_only_counts_known_encoding_times_after_a_miss(self):
+        for delta, count in [(-1, 0), (0, 1), (5000, 1), (5001, 0)]:
+            rows = flight()
+            for i, row in enumerate(rows):
+                row.update(skipped_ticks=0, worker_misses=int(i >= 2), worker_miss_us=67000 if i >= 2 else 0,
+                           encoded_us=(0, 32000, 32000, 67000 + delta)[i])
+            text = self.compare(visual=True, flights=[process(rows), process(flight(True))])
+            self.assertIn("Worker misses 1  isolated with a following image 1", text)
+            self.assertIn(f"finished encoding 0–5 ms after the check {count}", text)
+            self.assertEqual(text.count("Worker misses"), 1)
+
     def test_same_order_independent_result_and_unchanged_reference(self):
         for reverse in (False, True):
             text = self.compare(reverse=reverse)

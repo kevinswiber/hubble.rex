@@ -568,6 +568,10 @@ pub fn run(
                 pending = Some(result?);
             } else if config.mode == Mode::Filtered && stats.batches > 0 && elapsed >= target {
                 stats.worker_misses += 1;
+                if config.trace {
+                    // After the empty check, including any existing channel wait.
+                    stats.worker_miss_at = clock.current().0;
+                }
                 if let Some(rate) = &mut cadence {
                     feedback(rate, &mut stats, elapsed, None, Duration::ZERO);
                 }
@@ -719,6 +723,9 @@ pub fn run(
                     stats.spirals += u64::from(config.scene != SceneKind::Stars);
                     stats.pose_us = (item.request.at * 1e6).round() as u64;
                     stats.png8_crc32 = item.png8_crc32;
+                    if config.trace {
+                        stats.encoded_at = clock.elapsed_at(item.encoded_at);
+                    }
                     stats.placed_fade(item.request.crowd_fade);
                 }
             }

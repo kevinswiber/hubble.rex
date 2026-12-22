@@ -234,6 +234,8 @@ Use `--stats` for a whole run of any length. It prints one line after restoring 
 
 For the timing of **each** long update, collect a [short trace](rex-profile.md#split-a-sender-gap) and split each interval at the wake of the tick that ended it. Use `--stats` when you only need the worst gap or expect a longer flight.
 
+If `worker_misses` is nonzero, the [trace can show when encoding finished](rex-profile.md#when-did-encoding-finish-relative-to-the-missed-tick) relative to an empty check. A frame that finishes a fraction of a millisecond late can still wait a full tick. This diagnoses the sender. A viewer can also stall downstream.
+
 | Question | Fields to read |
 | --- | --- |
 | How much time went into startup? | `first_batch_ms` and `elapsed_ms` start just before terminal setup and probes. The first stops at the first completed batch. The second includes dismissal and cleanup. `first_batch_tick` starts at 1. Both first-batch fields are zero if no update completed. |

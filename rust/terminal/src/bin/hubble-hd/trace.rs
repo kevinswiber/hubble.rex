@@ -52,6 +52,10 @@ pub struct Stats {
     // Exit diagnostics for complete composites, after startup. The two
     // stages can overlap and the same frame can exceed several thresholds.
     pub worker_misses: u64,
+    /// Latest due poll that found no frame, and end of encoding for the
+    /// latest placed composite. Both use the trace clock and start at zero.
+    pub worker_miss_at: Duration,
+    pub encoded_at: Duration,
     pub worker_over: u64,
     pub write_over: u64,
     pub budget_over: u64,
@@ -374,7 +378,8 @@ impl Trace {
                 "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,",
                 "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
                 "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
-                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,crowd_changes,crowd_fade,resizes,limit_reached,png8_crc32"
+                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,crowd_changes,crowd_fade,resizes,limit_reached,png8_crc32,",
+                "worker_misses,worker_miss_us,encoded_us"
             )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
@@ -385,7 +390,8 @@ impl Trace {
                     "{},{},{},{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},",
-                    "{},{},{},{},{},{},{},{},{},{}"
+                    "{},{},{},{},{},{},{},{},{},{},",
+                    "{},{},{}"
                 ),
                 elapsed.as_micros(),
                 w,
@@ -419,7 +425,10 @@ impl Trace {
                 s.crowd_fade,
                 s.resizes,
                 u8::from(s.limit_reached),
-                s.png8_crc32.map_or(-1, i64::from)
+                s.png8_crc32.map_or(-1, i64::from),
+                s.worker_misses,
+                s.worker_miss_at.as_micros(),
+                s.encoded_at.as_micros()
             )?;
         }
         out.flush()
@@ -603,6 +612,9 @@ mod tests {
                 crowd_changes: 1,
                 crowd_fade: 125,
                 png8_crc32: Some(u32::MAX),
+                worker_misses: 1,
+                worker_miss_at: Duration::from_micros(10_610),
+                encoded_at: Duration::from_micros(11_250),
                 ..Stats::default()
             };
             let period = Duration::from_millis(10);
@@ -621,15 +633,18 @@ mod tests {
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
         let header = rows.next().unwrap();
-        assert_eq!(header.split(',').count(), 33);
-        assert!(header.ends_with(
-            "shm_waits,place_wait_us,crowd_changes,crowd_fade,resizes,limit_reached,png8_crc32"
-        ));
-        assert!(csv.lines().last().unwrap().ends_with(",1800,0,4294967295"));
+        assert_eq!(header.split(',').count(), 36);
+        assert!(header.ends_with("png8_crc32,worker_misses,worker_miss_us,encoded_us"));
+        assert!(
+            csv.lines()
+                .last()
+                .unwrap()
+                .ends_with(",1800,0,4294967295,1,10610,11250")
+        );
         let row = rows
             .nth(1)
             .unwrap()
-            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,125,1,0,4294967295")
+            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,125,1,0,4294967295,1,10610,11250")
             .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
@@ -656,7 +671,7 @@ mod tests {
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines().skip(1);
-        assert!(rows.next().unwrap().ends_with(",0,0,-1"));
-        assert!(rows.next().unwrap().ends_with(",1,1,-1"));
+        assert!(rows.next().unwrap().ends_with(",0,0,-1,0,0,0"));
+        assert!(rows.next().unwrap().ends_with(",1,1,-1,0,0,0"));
     }
 }

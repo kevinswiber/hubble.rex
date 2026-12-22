@@ -228,6 +228,35 @@ class CappedFlight(unittest.TestCase):
 
 
 class BatchGaps(unittest.TestCase):
+    worker_trace = (
+        "ticks,scheduled_us,wake_us,elapsed_us,batches,skies,expired_ticks,skipped_ticks,shm_waits,"
+        "worker_misses,worker_miss_us,encoded_us,resizes\n"
+        "1,0,50,250,1,1,0,0,0,0,0,45,0\n"
+        "2,30000,30002,30009,1,1,0,0,0,1,30005,45,0\n"
+        "3,60000,60200,61000,2,2,0,0,0,1,30005,31250,0\n"
+    )
+
+    def test_signed_end_of_encoding_relative_to_the_missed_poll(self):
+        for end, delay in [(31250, 1.245), (30005, 0), (30000, -.005)]:
+            rows = read_trace(StringIO(self.worker_trace.replace("31250", str(end))))
+            gap, = batch_gaps(rows, 50)
+            self.assertEqual((gap["worker_misses"], gap["encoded_after_miss_ms"]), (1, delay))
+
+    def test_ambiguous_poll_and_frame_pairs_have_no_delay_estimate(self):
+        twice = self.worker_trace.replace("3,60000,60200,61000,2,2,0,0,0,1,30005,31250,0",
+                                         "3,60000,60200,61000,1,1,0,0,0,2,60201,45,0\n"
+                                         "4,90000,90002,91000,2,2,0,0,0,2,60201,67000,0")
+        for text in (twice, self.worker_trace.replace("31250,0", "31250,1"),
+                     self.worker_trace.replace("1,30005", "0,0")):
+            gap, = batch_gaps(read_trace(StringIO(text)), 50)
+            self.assertIsNone(gap["encoded_after_miss_ms"])
+
+    def test_inconsistent_worker_clock_is_rejected(self):
+        for orig, changed in [("30005,45", "30001,45"), ("31250", "61001"), ("30005,45", "30005,70"),
+                              ("1,30005,31250", "1,30006,31250"), ("1,30005,45", "2,30005,45")]:
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "worker|encoding"):
+                read_trace(StringIO(self.worker_trace.replace(orig, changed)))
+
     def test_late_wake_and_long_transfer_have_different_splits(self):
         rows = read_trace(StringIO(
             "ticks,scheduled_us,wake_us,elapsed_us,batches,expired_ticks,skipped_ticks,shm_waits,write_us,paint_cpu_us\n"
@@ -240,6 +269,8 @@ class BatchGaps(unittest.TestCase):
             "7,90000,91000,93000,4,3,1,1,21220,9500\n"
         ))
         late, write, held = batch_gaps(rows, 0)
+        self.assertIsNone(late["worker_misses"])
+        self.assertIsNone(late["encoded_after_miss_ms"])
         self.assertEqual((late["gap_ms"], late["to_wake_ms"], late["work_ms"]), (30, 29, 1))
         self.assertEqual((late["expired_ticks"], late["wake_offset_ms"], late["write_ms"]), (2, 1, .12))
         self.assertEqual((write["gap_ms"], write["work_ms"], write["write_ms"]), (30, 21.5, 20))
