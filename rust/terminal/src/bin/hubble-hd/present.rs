@@ -596,6 +596,7 @@ pub fn run(
                     stats.skies += 1;
                     stats.spirals += u64::from(config.scene != SceneKind::Stars);
                     stats.pose_us = (item.request.at * 1e6).round() as u64;
+                    stats.png8_crc32 = item.png8_crc32;
                 }
             }
         }

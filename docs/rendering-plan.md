@@ -146,11 +146,15 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 **Keep the current colors.** At 0.25 the [shadow color experiment](rex-traffic.md#can-we-simplify-only-the-dark-colors) missed the 0.21875 size target with the current encoder on all nine views when it kept nonblack pixels. The most aggressive merge with stronger compression met the combined target at the cost of changing 31% of pixels and still missed three individual views.
 
+## 19. Check which images Hubble sent
+
+**Compare fresh images by camera position and pane size.** In the [local check](rendering-decisions.md#do-repeated-flights-send-the-same-images), two immediate starts and one delayed start agreed on all 43 shared images. That covers the first 1.5 seconds in a simulated terminal. The previous iPhone pairs had no checksums.
+
 ## Next comparison
 
-**Test the second flight itself.** Repeat 0.21875 at 30 Hz with immediate placement twice in the same pane. Compare the pane dimensions and image checksums at shared camera positions. Record which flight looks softer, if either. A mismatch would be a reason to inspect the painter at that pose. Matching checksums still leave the phone's presentation and the viewing conditions unmeasured.
+**Test the second flight itself.** One invocation of [`python3 tests/placement.py --control`](rust-field.md#compare-placement-times-in-one-pane) runs two flights at 0.21875 and 30 Hz with immediate placement in the same pane. Compare the pane dimensions and image checksums at shared camera positions. Record which flight looks softer, if either. A mismatch would be a reason to inspect the painter at that pose. Matching checksums still leave the phone's presentation and the viewing conditions unmeasured.
 
-**Check the sharper setting under the same load.** Run [0.25 for 30 seconds](rex-traffic.md#thirty-seconds-on-the-iphone) in a settled iPhone pane at 30 Hz, seed 3 and PNG8. Compare fine stars and bright shading alongside motion, fresh updates, missed deadlines, write time and traffic. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
+**Check the sharper setting under the same load.** Use `python3 tests/placement.py --scales` to compare [0.21875 and 0.25](rex-traffic.md#thirty-seconds-on-the-iphone) in a settled iPhone pane at 30 Hz, seed 3 and PNG8. Compare fine stars and bright shading alongside motion, fresh updates, missed deadlines and write time. Reverse the order if the second still looks softer. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Measure [network traffic](rex-traffic.md#measure-a-remote-flight) separately on each device.
 
 **Separate a late wake from late painting.** The longest new gap skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. The [gap report](rex-profile.md#split-a-sender-gap) now separates these phases for each interval. In the next comparison, collect traces in both orders on the same power source. Keep the same timing instrumentation in both builds. Check whole deadlines missed, deliberate skips, shared-image waits, painter CPU and write time around each gap. A single run in each build can't tell whether the new code changed the frequency of long holds.
 

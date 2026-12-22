@@ -543,7 +543,15 @@ For the table, select rows where `skies` increases. Compute fresh Hz as the numb
 
 **Keep immediate placement.** No deadlines expired, and the viewer saw no motion benefit from the extra delay. The delay starts after image encoding and upload. It doesn't adjust resolution, color or exposure. A resize can change the [sample grid](../rust/terminal/src/bin/hubble-hd/camera.rs). The availability of detailed portraits and which frames a viewer sees can also vary. We have no display timestamps or traffic samples for these pairs. Sender offset alone can't measure end-to-end delay.
 
-**Investigate the order effect separately.** In the four earlier [simulated runs](#does-a-placement-delay-smooth-the-sender), all 894 camera positions present in every run had identical upload lengths. We joined fresh rows by camera tick and compared the increment in `upload_bytes` on each closing tick. Equal lengths leave the actual image contents unknown. The phone comparisons reported neither the pixel data nor checksums. Repeat the same settings twice and check the images for each shared camera position before attributing the appearance change to the renderer or client.
+**Investigate the order effect separately.** In the four earlier [simulated runs](#does-a-placement-delay-smooth-the-sender), all 894 camera positions present in every run had identical upload lengths. We joined fresh rows by camera tick and compared the increment in `upload_bytes` on each closing tick. Equal lengths leave the actual image contents unknown. The six phone runs above predate the image checksums.
+
+### Do repeated flights send the same images?
+
+We checked the start of seed 3 in a simulated 1219 × 2070 terminal on the Mac. Two 1.5-second runs placed images immediately. A third used an 8 ms offset. At 0.21875, 30 Hz and PNG8, **all 43 shared camera positions had matching checksums across the three runs.** The [independent decoder](rex-profile.md#collect-another-trace) agreed with the Rust trace on all 129 placements. The images were 260 × 441 pixels. These short tests exercised the comparison itself. They ended before the bright close approach and tell us nothing about which images the iPhone displayed.
+
+Three checks covered other cases. At 0.25 the decoder matched all 43 images at 297 × 505. Resizing before a delayed placement at 4 Hz and `place_ms=100` left six uploads but only five new images. All five matched, and the discarded upload contributed no checksum. A full-color PNG run correctly reported no indexed checksums.
+
+The [control](rust-field.md#compare-placement-times-in-one-pane) repeats immediate placement twice for 30 seconds each. A mismatch at the same camera position and pane size would give us a specific image to investigate. If the second flight still looks softer with matching checksums, check unpaired frames and changes to the pane first. Presentation timing, scaling and viewing conditions remain open questions.
 
 ## What to record next
 

@@ -8,12 +8,26 @@ import sys
 from pathlib import Path
 
 
+def field_raster(width, height, scale):
+    """The Rust field caps its even grid before rounding the scaled raster."""
+    limit = min(1, math.sqrt(2_400_000 / (width * height)))
+    grid = (2 * max(1, int(n * limit / 2)) for n in (width, height))
+    return tuple(max(2, int(n * scale + 0.5)) for n in grid)
+
+
 def read_trace(source):
     rows = []
     for row in csv.DictReader(source):
         current = {key: int(value) for key, value in row.items()}
         if current["ticks"] != len(rows) + 1:
             raise ValueError("missing or duplicate tick")
+        if "png8_crc32" in current:
+            crc = current["png8_crc32"]
+            if not -1 <= crc < 2**32:
+                raise ValueError("invalid PNG8 checksum")
+            if current["skies"] == (rows[-1]["skies"] if rows else 0):
+                if crc != (rows[-1]["png8_crc32"] if rows else -1):
+                    raise ValueError("PNG8 checksum changed without a fresh image")
         if "wake_us" in current:
             if not current["scheduled_us"] <= current["wake_us"] <= current["elapsed_us"]:
                 raise ValueError(f"inconsistent clock at tick {current['ticks']}")
@@ -21,7 +35,7 @@ def read_trace(source):
                 raise ValueError(f"wake precedes previous completion at tick {current['ticks']}")
         if rows:
             for key in current:
-                if key not in ("width", "height") and current[key] < rows[-1][key]:
+                if key not in ("width", "height", "png8_crc32") and current[key] < rows[-1][key]:
                     raise ValueError(f"{key} decreased at tick {current['ticks']}")
         rows.append(current)
     if len(rows) < 2:

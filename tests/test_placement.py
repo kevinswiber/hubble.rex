@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import placement
+from png8_reader import IndexedImages
 
 
 def trace(delay, width=1219):
@@ -23,6 +24,7 @@ def trace(delay, width=1219):
             upload_bytes=images * 1000, process_cpu_us=i * 5000, paint_cpu_us=0,
             encode_cpu_us=0, write_cpu_us=0, paint_us=0, encode_us=0,
             write_us=1000 * i, place_wait_us=images * delay * 1000,
+            png8_crc32=(-1, 4294967295, 0)[images],
         ))
     return rows
 
@@ -35,28 +37,128 @@ def process(rows):
     return subprocess.CompletedProcess([], 0, stderr=buf.getvalue())
 
 
+class TerminalImages(unittest.TestCase):
+    def test_only_visible_changes_at_one_size_prove_motion(self):
+        images = IndexedImages()
+        palette = bytes(range(256)) * 3
+        images.upload(2, (2, 1), palette, b"ab")
+        images.delete(2)
+        for image in (2, 3):
+            images.upload(image, (2, 1), palette, b"cd")
+            images.place(image)
+            images.delete(image)
+        with self.assertRaisesRegex(ValueError, "different placed images"):
+            images.check_motion()
+        images.upload(2, (1, 2), palette, b"cd")
+        images.place(2)
+        with self.assertRaisesRegex(ValueError, "same size"):
+            images.check_motion()
+        images.upload(3, (2, 1), palette, b"ab")
+        images.place(3)
+        images.check_motion()
+
+    def test_matching_checksums_require_the_column_and_correct_order(self):
+        images = IndexedImages()
+        rows = trace(0)
+        for image in (2, 3):
+            images.upload(image, (1, 1), bytes(range(256)) * 3, bytes([image]))
+            images.place(image)
+        rows[1]["png8_crc32"] = rows[2]["png8_crc32"] = images.placed[0][1]
+        rows[3]["png8_crc32"] = images.placed[1][1]
+        images.check_trace(rows)
+        images.placed.reverse()
+        with self.assertRaisesRegex(ValueError, "checksums differ"):
+            images.check_trace(rows)
+        for row in rows:
+            del row["png8_crc32"]
+        with self.assertRaisesRegex(ValueError, "rebuild"):
+            images.check_trace(rows)
+
+
 class Placement(unittest.TestCase):
     def test_reports_all_fresh_gaps_and_only_the_last_ticks_work(self):
-        result = placement.report(trace(8), 8)
+        result = placement.report(trace(8), 0.21875, 8)
         self.assertIn("2 images  15.000 Hz", result)
         self.assertIn("p95 error 33.333 ms  short 0  late 1", result)
         self.assertIn("mean offset 10.000 ms  longest 66.666 ms", result)
         self.assertIn("write 1.000 ms  placement wait 8.000 ms", result)
         for delay in (0, 8):
             with self.assertRaisesRegex(ValueError, "delay"):
-                placement.report(trace(delay), 8 - delay)
+                placement.report(trace(delay), 0.21875, 8 - delay)
 
-    def test_same_settings_in_both_orders(self):
-        for order in [(0, 8), (8, 0)]:
-            runs = [process(trace(delay)) for delay in order]
-            with patch.object(subprocess, "run", side_effect=runs) as run, redirect_stdout(StringIO()) as output:
-                placement.compare(reverse=order[0] == 8)
-            self.assertEqual(run.call_count, 2)
-            for call, delay in zip(run.call_args_list, order):
-                self.assertEqual(call.args[0], [str(placement.BINARY), *placement.SETTINGS, f"place_ms={delay}", "--trace"])
-                self.assertEqual(call.kwargs, dict(stderr=subprocess.PIPE, text=True))
-            self.assertIn("Stable pane 1219x2070", output.getvalue())
-            self.assertLess(output.getvalue().index(f"place_ms={order[0]}"), output.getvalue().index(f"place_ms={order[1]}"))
+    def test_each_comparison_changes_one_setting_in_both_orders(self):
+        for scales, second in [(False, (0.21875, 8)), (True, (0.25, 0))]:
+            for reverse in (False, True):
+                trials = [(0.21875, 0), second]
+                if reverse:
+                    trials.reverse()
+                runs = [process(trace(delay)) for _, delay in trials]
+                with patch.object(subprocess, "run", side_effect=runs) as run, redirect_stdout(StringIO()) as output:
+                    placement.compare(reverse, scales)
+                self.assertEqual(run.call_count, 2)
+                labels = []
+                for call, (scale, delay) in zip(run.call_args_list, trials):
+                    labels.append(f"scale={scale}  place_ms={delay}")
+                    self.assertEqual(call.args[0], [str(placement.BINARY), *placement.SETTINGS,
+                                                   f"scale={scale}", f"place_ms={delay}", "--trace"])
+                    self.assertEqual(call.kwargs, dict(stderr=subprocess.PIPE, text=True))
+                text = output.getvalue()
+                self.assertIn("Stable pane 1219x2070", text)
+                self.assertLess(text.index(labels[0]), text.index(labels[1]))
+                self.assertEqual("297x505" in text, scales)
+                self.assertEqual("checksums matched at 2/2" in text, not scales)
+
+    def test_control_repeats_the_baseline_and_needs_checksums(self):
+        with patch.object(placement, "flight", return_value=trace(0)) as run, redirect_stdout(StringIO()) as output:
+            placement.compare(control=True)
+        self.assertEqual([a.args for a in run.call_args_list], [(0.21875, 0)] * 2)
+        self.assertIn("checksums matched at 2/2", output.getvalue())
+        old = trace(0)
+        for row in old:
+            del row["png8_crc32"]
+        with patch.object(placement, "flight", return_value=old) as run, redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(ValueError, "rebuild"):
+                placement.compare(control=True)
+        run.assert_called_once()
+
+    def test_skipped_poses_and_wrong_size_are_unpaired(self):
+        a, b = trace(0), trace(8)
+        a[2].update(skies=2, pose_us=33333, png8_crc32=4)
+        a[3]["skies"] = 3
+        result = placement.compare_images(a, b)
+        self.assertIn("matched at 2/2", result)
+        self.assertIn("Unpaired images 1 / 0", result)
+        b[1]["height"] = 2205
+        b[3]["png8_crc32"] = 123
+        result = placement.compare_images(a, b)
+        self.assertIn("matched at 0/1", result)
+        self.assertIn("Unpaired images 2 / 1", result)
+        self.assertIn("First mismatch at camera time 0.067s", result)
+        self.assertIn("No shared", placement.compare_images(a, trace(8, width=900)))
+
+    def test_invalid_or_stale_checksum_cannot_create_a_match(self):
+        for tick, value in [(0, 0), (1, -2), (1, 2**32), (2, 7), (3, -1)]:
+            rows = trace(0)
+            rows[tick]["png8_crc32"] = value
+            with self.subTest(tick=tick, value=value), redirect_stdout(StringIO()):
+                with patch.object(subprocess, "run", return_value=process(rows)) as run:
+                    with self.assertRaisesRegex(ValueError, "checksum"):
+                        placement.compare(control=True)
+                run.assert_called_once()
+
+    def test_counts_fresh_images_per_pane_size_including_a_return_to_the_first(self):
+        rows = trace(8)
+        rows[2].update(height=2205, resizes=1)
+        rows[3].update(resizes=2)
+        with patch.object(placement, "flight", side_effect=[trace(0), rows]), redirect_stdout(StringIO()) as output:
+            placement.compare()
+        immediate, delayed = output.getvalue().split("place_ms=8")
+        self.assertIn("resizes=0", immediate)
+        self.assertIn("1219x2070 -> 260x441 (2 fresh)", immediate)
+        self.assertIn("resizes=2", delayed)
+        self.assertEqual(delayed.count("1219x2070 -> 260x441 (1 fresh)"), 2)
+        self.assertIn("0.077s pane 1219x2205 -> 252x455 (0 fresh)", delayed)
+        self.assertIn("Treat the runs separately", delayed)
 
     def test_dismissing_the_first_flight_stops_the_pair(self):
         rows = trace(0)

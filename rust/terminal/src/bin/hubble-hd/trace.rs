@@ -49,6 +49,8 @@ pub struct Stats {
     pub skipped_ticks: u64,
     /// Simulation time of the most recently placed Filtered composite.
     pub pose_us: u64,
+    /// Follows the same placement as pose_us, including on a resize.
+    pub png8_crc32: Option<u32>,
     // Only --trace records the start and nominal deadline of each tick.
     scheduled_us: u64,
     wake_us: u64,
@@ -334,7 +336,7 @@ impl Trace {
                 "elapsed_us,width,height,ticks,batches,skies,spirals,uploads,upload_bytes,edits,",
                 "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
                 "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
-                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,resizes,limit_reached"
+                "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,resizes,limit_reached,png8_crc32"
             )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
@@ -345,7 +347,7 @@ impl Trace {
                     "{},{},{},{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},",
-                    "{},{},{},{},{},{},{}"
+                    "{},{},{},{},{},{},{},{}"
                 ),
                 elapsed.as_micros(),
                 w,
@@ -376,7 +378,8 @@ impl Trace {
                 s.shm_waits,
                 s.place_wait.as_micros(),
                 s.resizes,
-                u8::from(s.limit_reached)
+                u8::from(s.limit_reached),
+                s.png8_crc32.map_or(-1, i64::from)
             )?;
         }
         out.flush()
@@ -542,6 +545,7 @@ mod tests {
                 paint_cpu: Duration::from_micros(i),
                 place_wait: Duration::from_micros(4 * i),
                 pose_us: 100 * i,
+                png8_crc32: Some(u32::MAX),
                 ..Stats::default()
             };
             let period = Duration::from_millis(10);
@@ -560,13 +564,13 @@ mod tests {
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
         let header = rows.next().unwrap();
-        assert_eq!(header.split(',').count(), 30);
-        assert!(header.ends_with("expired_ticks,shm_waits,place_wait_us,resizes,limit_reached"));
-        assert!(csv.lines().last().unwrap().ends_with(",1800,0"));
+        assert_eq!(header.split(',').count(), 31);
+        assert!(header.ends_with("shm_waits,place_wait_us,resizes,limit_reached,png8_crc32"));
+        assert!(csv.lines().last().unwrap().ends_with(",1800,0,4294967295"));
         let row = rows
             .nth(1)
             .unwrap()
-            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,0")
+            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,0,4294967295")
             .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
@@ -593,7 +597,7 @@ mod tests {
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines().skip(1);
-        assert!(rows.next().unwrap().ends_with(",0,0"));
-        assert!(rows.next().unwrap().ends_with(",1,1"));
+        assert!(rows.next().unwrap().ends_with(",0,0,-1"));
+        assert!(rows.next().unwrap().ends_with(",1,1,-1"));
     }
 }

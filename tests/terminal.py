@@ -22,7 +22,6 @@ import argparse
 import base64
 import bisect
 import fcntl
-import math
 import os
 import pty
 import re
@@ -36,18 +35,14 @@ import termios
 import time
 import zlib
 
+from flight_profile import field_raster
+from png8_reader import IndexedImages
+
 LAYERS = {1: "deep", 2: "middle", 3: "near", 4: "pass", 5: "veil", 6: "through", 9: "stars"}
 GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 FRAME_END = b"\x1b[?2026l"
 LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
 TAIL_SIZE = 2048  # Screen restoration plus the full --stats line.
-
-
-def field_raster(width, height, scale):
-    """The Rust field caps its even grid before rounding the scaled raster."""
-    limit = min(1, math.sqrt(2_400_000 / (width * height)))
-    grid = (2 * max(1, int(n * limit / 2)) for n in (width, height))
-    return tuple(max(2, int(n * scale + 0.5)) for n in grid)
 
 
 def check_gaps(fields, composite, shared, fps):
@@ -382,7 +377,7 @@ elif not options.timing_only:
     rows_edited = {}
     needs_edits = set()
     moved = resized = False
-    palettes, index_frames = set(), set()
+    indexed_images = IndexedImages() if indexed and (options.check_trace or options.check_motion) else None
     marks, samples = {}, bytearray()
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
 
@@ -412,11 +407,11 @@ elif not options.timing_only:
         if indexed:
             if len(parts[1]) != 3 * 256:
                 raise ValueError("expected a full RGB palette")
-            palettes.add(parts[1])
-            index_frames.add(zlib.crc32(rows))
-            if options.check_marks:
-                green = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride))
-                marks[image] = green.translate(parts[1][1::3])
+            if indexed_images:
+                indices = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride))
+                indexed_images.upload(image, (width, height), parts[1], indices)
+                if options.check_marks:
+                    marks[image] = indices.translate(parts[1][1::3])
         return width, height
 
     def finish(keys, chunks):
@@ -526,6 +521,8 @@ elif not options.timing_only:
                     moved = True
             placements[(image, keys["p"])] = keys
             if image in sent:
+                if indexed_images:
+                    indexed_images.place(image)
                 if options.check_marks:
                     # Fit the width, preserving cell shape. Crop or pad below
                     # the mark. Resize-only placements reuse the same number.
@@ -540,6 +537,8 @@ elif not options.timing_only:
                 layer = layers.setdefault(int(keys.get("z", 0)), [0, 0])
                 layer[0], layer[1] = layer[0] + 1, layer[1] + sent.pop(image)
         elif action == "d" and keys["d"] == "I":
+            if indexed_images:
+                indexed_images.delete(int(keys["i"]))
             images.pop(int(keys["i"]), None)
             needs_edits.discard(int(keys["i"]))
             rows_edited.pop(int(keys["i"]), None)
@@ -578,6 +577,14 @@ elif not options.timing_only:
                 rows = read_trace(trace)
             result = summarize(rows)
             counts = rows[-1]
+            if indexed_images:
+                try:
+                    indexed_images.check_trace(rows)
+                    print(f"matched {len(indexed_images.placed)} fresh PNG8 checksums")
+                except ValueError as error:
+                    problems.append(str(error))
+            elif any(r.get("png8_crc32", -1) != -1 for r in rows):
+                problems.append("unexpected PNG8 checksum in a different format")
             if options.expect_timer or "limit_reached" in counts:
                 if counts.get("limit_reached") != int(options.expect_timer) or any(r["limit_reached"] for r in rows[:-1]):
                     problems.append("trace timer outcome does not match the observed exit")
@@ -637,8 +644,11 @@ elif not options.timing_only:
         if images or sent or placements:
             problems.append("the Rust command left images behind")
         if options.check_motion:
-            if indexed and (len(palettes) != 1 or len(index_frames) < 2):
-                problems.append("expected a fixed palette and changing pixels")
+            if indexed_images:
+                try:
+                    indexed_images.check_motion()
+                except ValueError as error:
+                    problems.append(str(error))
             if shared and len(set(reader.frames.values())) < 2:
                 problems.append("identical shared frames")
             if layers.get(max(expected), [0])[0] < 2 or (not composite and not moved):

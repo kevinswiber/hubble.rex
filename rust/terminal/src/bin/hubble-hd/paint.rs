@@ -42,6 +42,7 @@ pub struct Upload {
     pub size: Size,
     pub image: Image,
     pub bytes: Vec<u8>,
+    pub png8_crc32: Option<u32>,
     pub shared: Option<shared::Prepared>,
     // Exclusive ends of independent transfers, including the base image.
     pub ends: VecDeque<usize>,
@@ -93,6 +94,7 @@ impl Painter {
         bytes.clear();
         let mut ends = VecDeque::new();
         let mut shared = None;
+        let mut png8_crc32 = None;
         let mut encode = |mut pixels: Vec<u8>| -> io::Result<_> {
             let paint = start.elapsed();
             let cpu = thread_cpu(self.config.trace);
@@ -105,6 +107,16 @@ impl Painter {
             }
             if let Some(palette) = &mut self.palette {
                 let indices = palette.indices(&mut pixels);
+                if self.config.trace {
+                    // Compare what decoders see. Kitty IDs and the compressed
+                    // stream may differ even when the image is identical.
+                    let mut crc = libdeflater::Crc::new();
+                    crc.update(&size[0].to_be_bytes());
+                    crc.update(&size[1].to_be_bytes());
+                    crc.update(Palette::COLORS.as_flattened());
+                    crc.update(indices);
+                    png8_crc32 = Some(crc.sum());
+                }
                 let image = self.encoder.upload_indexed_png(
                     &mut bytes,
                     id,
@@ -204,6 +216,7 @@ impl Painter {
             size,
             image,
             bytes,
+            png8_crc32,
             shared,
             ends,
             sent: 0,

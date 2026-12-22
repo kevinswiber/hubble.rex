@@ -483,6 +483,10 @@ The saver keeps the first 3,600 ticks in memory, then writes a CSV to standard e
 
 New traces count observed changes to cell or pixel dimensions in `resizes`. The last row includes changes between the final tick and exit. Only a complete trace that ended on the requested timer has `limit_reached=1` on its last row. Dismissed, untimed and truncated traces keep zero. Older CSVs lack both fields. The [one-pane comparison](rust-field.md#compare-placement-times-in-one-pane) checks this marker before launching the second flight, since a dismissal just before the timer can look like a complete run.
 
+With `format=png8 --trace`, `png8_crc32` follows the latest newly placed image. It stays at −1 before the first placement and for other formats. Canceled uploads leave it unchanged, as does fitting the previous image to a new pane. Use increases in `skies` to identify fresh images. Two different camera positions can have the same checksum.
+
+The [painter](../rust/terminal/src/bin/hubble-hd/paint.rs) computes CRC32 over the image width and height as two big-endian 32-bit integers, then the 768 RGB palette bytes and the pixel indices in row order. This excludes PNG filter bytes, compression, Kitty image IDs and framing. Encoding time includes this work only when tracing PNG8. A match is evidence about the source image. Checksums can collide and the trace cannot tell when a viewer saw a frame. The reader still accepts older CSVs without this field.
+
 For an **unpaced Filtered** trace from `6eb0cf9` or later, supply the actual `fps` and `speed` to check the camera clock. The command below uses the trace collected above. Omit the window for a shorter run.
 
 ```fish
@@ -503,11 +507,12 @@ For reproducibility, the CSV's `build` values identify the renderer sources. Use
 - **Delivery.** `batches` counts completed updates. `skies` and `spirals` count newly placed samples of each layer. `upload_bytes` counts image commands including framing, even for partial transfers. This differs from the earlier [whole PTY byte rate](rendering-decisions.md#read-the-measurements). Newer traces record `shared_bytes` separately. Shared image preparation includes choosing a name, and writing includes publishing the raster. The reader reports decimal MB/s.
 - **Other processes.** On this Mac we took cumulative CPU and resident memory samples about every 100 ms via `proc_pid_rusage`, checking process identities throughout. We converted CPU with the Mach timebase and checked against a process clock. For the published CSV, `server_pct` and `app_pct` are sampled rates. Their RSS columns are sampled maxima, and `peak_mib` uses the saver's exit usage. A server can retain memory between trials. Blank cells mean unmeasured. `wake_ms` includes the controller's key command, trace output and exit detection.
 
-To validate the counters against an independent reader, use a short pseudo-terminal check. It compares trace totals with received transfers and placements. The slow case also exercises dismissal during an upload.
+To validate the counters against an independent reader, use a short pseudo-terminal check. It compares trace totals with received transfers and placements. The slow case also exercises dismissal during an upload. For PNG8 it [recomputes each checksum](../tests/png8_reader.py) from the decoded upload and checks the order of fresh placements. Motion requires two different placed images at the same raster size.
 
 ```fish
 python3 tests/terminal.py --rust --check-trace --check-motion --seconds 2 --pane 128x36x8x16 mode=filtered scale=0.375 format=png
 python3 tests/terminal.py --rust --check-trace --seconds 2 --pane 320x80x8x18 --read-mbps 16 mode=filtered scale=0.375 format=png
+python3 tests/terminal.py --rust --check-trace --check-motion --pane 53x46x23x45 --expect-timer --seconds 2.45 scene=field seed=3 mode=filtered fps=30 scale=0.21875 format=png8 place_ms=0 seconds=1.5
 ```
 
 ### Split a sender gap

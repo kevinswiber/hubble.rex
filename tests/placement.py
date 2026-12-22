@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare immediate and delayed PNG8 placement in the pane you are watching.
+"""Compare PNG8 placement times, image scales or identical settings in one pane.
 
-Two 30-second flights use the same camera and scale. A key or click ends the
+Two 30-second flights use the same camera and frame rate. A key or click ends the
 comparison. Hubble records sender times in memory. No Rex logs or recording
 are needed. Watch the motion separately from the numbers.
 """
@@ -9,22 +9,24 @@ are needed. Watch the motion separately from the numbers.
 import argparse
 import csv
 import io
+from itertools import groupby
 from pathlib import Path
 import subprocess
 import sys
 
-from flight_profile import fresh_rows, read_trace, summarize
+from flight_profile import field_raster, fresh_rows, read_trace, summarize
 
 
 BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
-SETTINGS = ("scene=field", "seed=3", "mode=filtered", "format=png8", "scale=0.21875",
+PHONE_SCALE = 0.21875
+SETTINGS = ("scene=field", "seed=3", "mode=filtered", "format=png8",
             "fps=30", "speed=1", "detail=2", "adaptive=0", "mbps=0", "seconds=30")
 
 
-def flight(delay):
+def flight(scale, delay):
     # Leave the terminal attached to the child. Only the small CSV written
     # to standard error on exit goes through a pipe.
-    result = subprocess.run([str(BINARY), *SETTINGS, f"place_ms={delay}", "--trace"],
+    result = subprocess.run([str(BINARY), *SETTINGS, f"scale={scale}", f"place_ms={delay}", "--trace"],
                             stderr=subprocess.PIPE, text=True)
     if result.returncode:
         raise ValueError(result.stderr.strip() or f"Hubble exited with status {result.returncode}")
@@ -34,7 +36,23 @@ def flight(delay):
     return rows
 
 
-def report(rows, delay):
+def pane_history(rows, scale):
+    """A resize can stretch the old placement before any new image arrives."""
+    history = []
+    previous = 0
+    for (width, height), group in groupby(rows, lambda r: (r["width"], r["height"])):
+        samples = list(group)
+        count = samples[-1]["skies"] - previous
+        previous = samples[-1]["skies"]
+        w, h = field_raster(width, height, scale)
+        at = samples[0]["elapsed_us"] / 1e6
+        history.append(f"  {at:.3f}s pane {width}x{height} -> {w}x{h} ({count} fresh)")
+    if len(history) > 5:
+        history[2:-2] = [f"  ... {len(history) - 4} more size changes ..."]
+    return "\n".join(history)
+
+
+def report(rows, scale, delay):
     """Use fresh placements for all intervals, even when a resize reuses an image."""
     fresh = fresh_rows(rows)
     if len(fresh) < 2:
@@ -53,7 +71,10 @@ def report(rows, delay):
     write = (end["write_us"] - previous_tick["write_us"]) / 1000
     wait = (end["place_wait_us"] - previous_tick["place_wait_us"]) / 1000
     return (
-        f"place_ms={delay}  {len(fresh)} images  {hz:.3f} Hz  {summary['process_cpu_pct']:.1f}% CPU\n"
+        f"scale={scale}  place_ms={delay}  resizes={rows[-1]['resizes']}\n"
+        f"{pane_history(rows, scale)}\n"
+        f"  {len(fresh)} images  {hz:.3f} Hz  {summary['process_cpu_pct']:.1f}% CPU  "
+        f"{rows[-1]['upload_bytes'] / 1e6:.2f} MB uploaded\n"
         f"  p95 error {summary['fresh_p95_error_ms']:.3f} ms  short {summary['fresh_short']}  "
         f"late {summary['fresh_late']}  expired {rows[-1]['expired_ticks']}\n"
         f"  mean offset {sum(offsets) / len(offsets) / 1000:.3f} ms  "
@@ -62,13 +83,37 @@ def report(rows, delay):
     )
 
 
-def compare(reverse=False):
+def compare_images(first, second):
+    """Ignore alternating Kitty IDs and join by pose and viewport, never by row number."""
+    def images(rows):
+        return {(r["pose_us"], r["width"], r["height"]): r["png8_crc32"] for r in fresh_rows(rows)}
+
+    a, b = images(first), images(second)
+    shared = a.keys() & b.keys()
+    if not shared:
+        return "No shared camera poses at matching pane sizes."
+    different = [key for key in shared if a[key] != b[key]]
+    result = (f"PNG8 checksums matched at {len(shared) - len(different)}/{len(shared)} shared poses. "
+              f"Unpaired images {len(a) - len(shared)} / {len(b) - len(shared)}.")
+    if different:
+        pose, width, height = min(different)
+        result += f" First mismatch at camera time {pose / 1e6:.3f}s in {width}x{height}."
+    return result
+
+
+def compare(reverse=False, scales=False, control=False):
+    baseline = (PHONE_SCALE, 0)
+    other = (0.25, 0) if scales else (PHONE_SCALE, 8)
+    trials = [baseline, baseline if control else other]
+    if reverse:
+        trials.reverse()
     print("Two 30-second flights. Press a key or click to stop the comparison.", flush=True)
     sizes = set()
     changes = 0
     reports = []
-    for delay in ((8, 0) if reverse else (0, 8)):
-        rows = flight(delay)
+    traces = []
+    for number, (scale, delay) in enumerate(trials, 1):
+        rows = flight(scale, delay)
         if not rows[-1]["limit_reached"]:
             for completed in reports:
                 print(completed)
@@ -76,12 +121,19 @@ def compare(reverse=False):
             return
         sizes.update((r["width"], r["height"]) for r in rows)
         changes += rows[-1]["resizes"]
-        reports.append(report(rows, delay))
+        if control and "png8_crc32" not in rows[-1]:
+            raise ValueError("rebuild hubble-hd to compare PNG8 checksums")
+        if "png8_crc32" in rows[-1] and any(r["png8_crc32"] < 0 for r in fresh_rows(rows)):
+            raise ValueError("missing PNG8 checksum on a fresh image")
+        reports.append(f"{number}. " + report(rows, scale, delay))
+        traces.append(rows)
 
-    print("Sender only. PNG8 at 30 Hz, scale 0.21875, seed 3.")
+    print("Sender only. PNG8 at 30 Hz, seed 3. Pane pixels -> image pixels.")
     print("\n".join(reports))
+    if not scales and all("png8_crc32" in t[-1] for t in traces):
+        print(compare_images(*traces))
     if changes or len(sizes) != 1:
-        print(f"Pane changed ({changes} resizes, {len(sizes)} pixel sizes). Treat the runs separately.")
+        print(f"Pane changed ({changes} resizes, {len(sizes)} distinct sampled sizes). Treat the runs separately.")
     else:
         width, height = sizes.pop()
         print(f"Stable pane {width}x{height}. Short <½ period, late >50 ms.")
@@ -89,12 +141,19 @@ def compare(reverse=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reverse", action="store_true", help="try the 8 ms offset first")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scales", action="store_true",
+                      help="compare 0.21875 then 0.25 at immediate placement instead of changing the delay")
+    mode.add_argument("--control", action="store_true",
+                      help="repeat 0.21875 with immediate placement and compare image checksums")
+    parser.add_argument("--reverse", action="store_true", help="swap the order of the two flights")
     args = parser.parse_args()
+    if args.control and args.reverse:
+        parser.error("--control repeats the same settings in both flights")
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run this in the terminal pane you want to watch")
     try:
-        compare(args.reverse)
+        compare(args.reverse, args.scales, args.control)
     except (OSError, ValueError, csv.Error, KeyError, TypeError) as error:
         parser.exit(1, f"Cannot compare placement. {error}\n")
 
