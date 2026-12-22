@@ -248,9 +248,13 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 Keep the current [PNG8 encoding](rex-traffic.md#can-smaller-png8-files-keep-exactly-the-same-colors) and [sky painter](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies). Lossless compression changes bought little for their CPU cost. Skipping whole groups of distant galaxies saved 2.25% of drawing CPU at best. The extra cost during the approach at 20–30 seconds came mainly from the nearby galaxies and the passage through them. Keep that interval in the next playback check.
 
+## 43. Separate motion in the source images from live delivery · reference ready
+
+A [replay of 898 camera positions](tablet-motion.md) reproduced both aggregate image byte counts. The largest whole-image change came at 25.7 seconds. In [four older Mac runs](rex-shared-png8.md#was-the-beginning-less-regular), the highest p95 sender error came in the first ten seconds. The handoff script now reports timing by window and counts gaps across boundaries. Neither result establishes what the iPad displayed.
+
 ## Next comparison
 
-**Separate motion in the source images from live delivery.** The iPad viewer noticed jitter possibly near the beginning or middle. Check sender intervals in ten-second windows, including any gaps across window boundaries. Replay seconds 2–8 and 12–18 from memory without Rex or network traffic during playback. Compare 30 and 60 Hz with common poses, equal camera speed, scale and palette. Record callback timing and keep actual presentation timing open.
+**Watch the two preloaded clips on the iPad.** Compare seconds 2–8 and 12–18 at 30 and 60 Hz with the same camera, palette and scale. Check the browser’s reported gaps before interpreting the result. If only 60 Hz looks smooth, prioritize more frequent steps within the measured traffic budget. If both look smooth, investigate live delivery and client presentation. If a jump follows a particular scene, inspect the same camera positions in the source. Keep the field defaults and the phone recommendation unchanged.
 
 **Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 

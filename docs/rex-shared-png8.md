@@ -57,6 +57,8 @@ Relative to inline, shared cut write time by **89.4%**, p95 interval error by **
 
 The highest outbound rates came in the last group of ten samples. That makes peak throughput alone a poor explanation for possible earlier jitter. Averages can hide bursts. The second pair had no new successful stream requests in the observed log window. Traffic accounting included about 0.98 seconds past each exit, followed by only 1,785 and 799 outbound bytes over three seconds. We have no iPad presentation or dismissal timestamps. The experiment cannot distinguish link variability, client buffering, display timing or the way the scene moves at 30 Hz.
 
+**Next, [play the opening and middle from memory](tablet-motion.md).** The comparison holds the common frames fixed and renders an extra step between them at 60 Hz. It tests whether the same motion looks uneven when the browser already has every image.
+
 ## What moved
 
 One 26-second flight sent **62,786,984 bytes of PNGs**. For `format=png8` Hubble writes them as Base64 in Kitty commands. The pseudo-terminal (PTY) carries 84,001,726 bytes of image uploads. For `format=shm-png8` the same PNGs go into local shared memory. Only 58,491 bytes of upload commands pass through the PTY. Each command has a name and a length. Placement, cleanup and probe commands are separate.

@@ -179,6 +179,63 @@ fn compare_phone_scales() {
     }
 }
 
+fn indexed_checksum(size: Size, indices: &[u8]) -> u32 {
+    let mut crc = libdeflater::Crc::new();
+    crc.update(&size[0].to_be_bytes());
+    crc.update(&size[1].to_be_bytes());
+    crc.update(crate::palette::Palette::COLORS.as_flattened());
+    crc.update(indices);
+    crc.sum()
+}
+
+/// Recreate the 898 poses in an uninterrupted tablet flight. Add one
+/// independently painted midpoint between poses in the two playback clips.
+/// A separate 60 Hz clock would shift even poses by a nanosecond per slot.
+#[test]
+#[ignore = "manual indexed replay at the iPad handoff size"]
+fn replay_tablet_motion() {
+    use crate::{
+        camera::{grid, samples},
+        palette::Palette,
+    };
+    use kitty_graphics::Encoder;
+    use std::time::Duration;
+
+    let frames = env::var_os("HUBBLE_PROFILE_FRAMES").map(PathBuf::from);
+    let size @ [w, h] = samples(grid([1600, 2160], 1.), 0.25);
+    assert_eq!(size, [333, 450]);
+    let mut field = Field::new(3, FieldOptions::default());
+    let mut palette = Palette::new();
+    let mut encoder = Encoder::default();
+    let mut upload = Vec::new();
+    let period = Duration::from_secs_f64(1. / 30.);
+    println!("\nframe,scheduled_ns,png8_crc32,inline_bytes");
+    for slot in 0..898 {
+        let clip = (60..240).contains(&slot) || (360..540).contains(&slot);
+        for half in 0..=u32::from(clip) {
+            let frame = slot * 2 + half;
+            let time = period * frame / 2;
+            let at = time.as_secs_f64();
+            prepare_at(&mut field, at);
+            let mut pixels = field.render(size, at).pixels.into_flattened();
+            let ids = palette.indices(&mut pixels);
+            upload.clear();
+            encoder
+                .upload_indexed_png(&mut upload, 2, w, h, ids, Palette::COLORS)
+                .unwrap();
+            println!(
+                "{frame},{},{},{}",
+                time.as_nanos(),
+                indexed_checksum(size, ids),
+                upload.len()
+            );
+            if let Some(dir) = &frames {
+                save_upload(dir.join(format!("tablet-{frame:04}.png")), &upload);
+            }
+        }
+    }
+}
+
 /// Isolate sampling time from portrait readiness. Use the same prepared
 /// field for all three views before advancing the camera to the next slot.
 #[test]
@@ -194,14 +251,6 @@ fn compare_phone_clocks() {
     let mut field = Field::new(3, FieldOptions::default());
     let mut palette = Palette::new();
     let period = Duration::from_secs_f64(1. / 30.);
-    let checksum = |indices: &[u8]| {
-        let mut crc = libdeflater::Crc::new();
-        crc.update(&size[0].to_be_bytes());
-        crc.update(&size[1].to_be_bytes());
-        crc.update(Palette::COLORS.as_flattened());
-        crc.update(indices);
-        crc.sum()
-    };
     println!(
         "\nslot,scheduled_ns,pose_us,scheduled_crc32,trace_crc32,ideal_crc32,trace_pixels,ideal_pixels"
     );
@@ -220,14 +269,14 @@ fn compare_phone_clocks() {
                 .zip(reference)
                 .filter(|(a, b)| a != b)
                 .count();
-            (checksum(indices), changed)
+            (indexed_checksum(size, indices), changed)
         };
         let (trace, trace_pixels) = sample(Duration::from_micros(pose_us).as_secs_f64());
         let (ideal, ideal_pixels) = sample(f64::from(slot) / 30.);
         println!(
             "{slot},{},{pose_us},{},{trace},{ideal},{trace_pixels},{ideal_pixels}",
             scheduled.as_nanos(),
-            checksum(reference)
+            indexed_checksum(size, reference)
         );
     }
 }
