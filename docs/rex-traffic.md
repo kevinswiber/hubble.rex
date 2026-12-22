@@ -302,6 +302,26 @@ The offline probe used the same libdeflate 1.27 archive as the Rust build. It ma
 
 **What if detail matters more?** The first 120 positions suggest a near match in sender volume. Multiply the mean upload bytes by the requested rate and eight. At 0.25 and 24 Hz that gives 21.09 Mbit/s, compared with 21.24 Mbit/s at 0.21875 and 30 Hz. Over seconds 20–30 the same estimates are 24.45 and 24.39 Mbit/s. This exchanges six camera updates per second for the sharper image. The larger individual writes could still stall. We haven't tested that 24 Hz setting on the phone. Keep the observed smooth 30 Hz option for motion.
 
+### Can we simplify only the dark colors?
+
+**Keep the existing palette.** The nine [matched 0.25 views](#where-the-phone-images-get-larger) contain 1,349,865 pixels. About 25% are already black. We tried reusing fewer of the remaining dark colors to keep the sharper grid and protect the bright galaxies. The goal was to fit the same uploads as 0.21875 at the same rate. The most aggressive merge missed all nine targets with the current level 1 encoder.
+
+| Mapping on the 0.25 grid | Level 1 bytes | Level 6 bytes | Pixels changed | Local peaks lost |
+| --- | ---: | ---: | ---: | ---: |
+| Current | 1,029,936 | 977,785 | 0% | 0 |
+| Merge within 4 levels | 1,000,570 | 945,413 | 8.55% | 544 |
+| Merge within 8 | 940,493 | 886,590 | 22.79% | 1,663 |
+| Merge within 12 | 908,476 | 852,685 | 28.23% | 2,397 |
+| Merge within 16 | 882,086 | 826,046 | 30.59% | 2,990 |
+| Set colors through 32 to black | 833,185 | — | 21.59% | 3,582 |
+| Set colors through 64 to black | 645,960 | — | 37.01% | 9,603 |
+
+With level 6, merging within 16 beat the **828,905 byte** total at 0.21875 by just 0.34%. Three individual frames still cost more. At 23.5 seconds the upload took 112,366 bytes against 104,752. It also took 412,898 changed pixels across the nine views to get there. Only the most destructive black cutoff reached all nine targets at level 1.
+
+**Method.** The [per-view results](phone-shadows.csv) use the decoded indices of the original 297 × 505 PNG8 uploads. Keep black and every color whose largest channel exceeds 64. Visit the other palette entries by increasing RGB sum, breaking ties by original index. Reuse the closest already retained nonblack shadow entry within the named limit on every channel. Minimize squared RGB distance, breaking ties by lower index. Retain the original if none qualify. For the separate black cutoff, map a color to black if its largest channel is at or below the cutoff. Use the same remapping on every image. Keep all 256 colors in the PNG header and the original row order with filter zero. Count the [complete Kitty commands](#can-compression-keep-the-sharper-image). The original nine level 1 streams matched byte for byte before remapping.
+
+An interior pixel counts as a peak when its RGB sum exceeds all eight neighbors. Of 37,654 such pixels, `lost_peaks` counts those no longer strictly brighter after remapping. This measures local contrast. Some peaks are texture and some stars cover many pixels. `squared_change` sums squared channel differences from the original indexed image. This was a size and pixel comparison only. It didn't measure encoding CPU or phone playback.
+
 ### Why follow one counter continuously?
 
 **First establish the path.** A same-Mac check through Rex's own Tailscale address transferred a 1,048,576-byte test file with `rex cp` and verified the bytes. Snapshots of the helper counted 1,155,728 bytes out and 55,440 in. Both adjacent idle checks saw zero bytes. This checks the counter path only. No direct Tailscale app was reported at the check.

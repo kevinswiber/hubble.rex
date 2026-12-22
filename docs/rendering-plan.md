@@ -138,9 +138,17 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 **Decision.** Keep [`place_ms=8`](rust-field.md#timing-png8-placements) experimental and leave the default at zero. In [four 30-second runs](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) with a simulated terminal, the delay roughly halved the 95th percentile of interval error in both orders. Gaps over 50 ms fell from 16 to 4, but the longest grew from 60.5 to 78.9 ms. Placement came 5.3 ms later on average. A slow transfer used up the reserved time. A click or resize could interrupt the wait.
 
+## 17. Check whether a viewer sees a difference
+
+**Keep immediate placement.** In [three iPhone pairs](rendering-decisions.md#did-the-iphone-viewer-see-a-difference) at 0.21875, 30 Hz and PNG8, both settings looked smooth. On the two stable pairs, allowing 8 ms per tick for transfer reduced p95 interval error by 32% and 52% but added about 5 ms of average delay. The viewer found the second image sequence softer and its highlights more blown out in the last two pairs. Reversing the order changed which setting looked softer.
+
+## 18. Check the cost of preserving detail
+
+**Keep the current colors.** At 0.25 the [shadow color experiment](rex-traffic.md#can-we-simplify-only-the-dark-colors) missed the 0.21875 size target with the current encoder on all nine views when it kept nonblack pixels. The most aggressive merge with stronger compression met the combined target at the cost of changing 31% of pixels and still missed three individual views.
+
 ## Next comparison
 
-**Check whether a viewer sees a difference.** Run [`python3 tests/placement.py`](rust-field.md#compare-placement-times-in-one-pane) in a settled iPhone pane. It repeats the same 30-second flight at seed 3, PNG8, 30 Hz and scale 0.21875, changing only `place_ms` between 0 and 8. Leave screen recording off. Check for brief holds and quick catch-ups, especially through the close approach. Keep the sender's gap statistics separate from what the viewer saw. If both look smooth, favor immediate placement for lower delay. The earlier [smooth run](rex-traffic.md#thirty-seconds-on-the-iphone) used immediate placement.
+**Test the second flight itself.** Repeat 0.21875 at 30 Hz with immediate placement twice in the same pane. Compare the pane dimensions and image checksums at shared camera positions. Record which flight looks softer, if either. A mismatch would be a reason to inspect the painter at that pose. Matching checksums still leave the phone's presentation and the viewing conditions unmeasured.
 
 **Check the sharper setting under the same load.** Run [0.25 for 30 seconds](rex-traffic.md#thirty-seconds-on-the-iphone) in a settled iPhone pane at 30 Hz, seed 3 and PNG8. Compare fine stars and bright shading alongside motion, fresh updates, missed deadlines, write time and traffic. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Keep the [iPad traffic test](rex-traffic.md#measure-a-remote-flight) separate.
 

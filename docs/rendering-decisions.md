@@ -522,6 +522,29 @@ python3 tests/flight_profile.py "$logs/B1.csv" --gaps-above 50
 
 For the table, select rows where `skies` increases. Compute fresh Hz as the number of gaps divided by the time from first to last selected row. For each gap, take the absolute difference from 1000/30 ms. Sort those errors and take the nearest-rank percentiles. The [trace reader](rex-profile.md#split-a-sender-gap) reports them with `--check-poses`. In the CSV, `mean_offset_ms` averages `(elapsed_us - scheduled_us) / 1000` over the selected rows. `wait_ms` is cumulative time inside the placement wait. A resize can place an old image again, so count those placements separately when using a real pane.
 
+### Did the iPhone viewer see a difference?
+
+**Both settings looked smooth in three iPhone comparisons.** The second flight looked softer in two pairs, even when we reversed the order. On 21 December 2026, each [same-pane test](rust-field.md#compare-placement-times-in-one-pane) used two 30-second field flights, seed 3, PNG8, 30 Hz, detail 2 and scale 0.21875. The [test program at the time](https://github.com/kevinswiber/hubble.rex/blob/f601298/tests/placement.py) changed only the earliest placement time between flights.
+
+| Run in order | Offset setting | Fresh Hz | p95 error | Mean offset | Short | Late | Longest | Saver CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 ms | 29.998 | 8.084 ms | 4.252 ms | 2 | 2 | 60.454 ms | 40.3% |
+| 2 | 8 ms | 30.001 | 5.461 ms | 9.170 ms | 0 | 0 | 49.479 ms | 39.9% |
+| 3 | 0 ms | 29.998 | 7.640 ms | 3.917 ms | 2 | 0 | 49.744 ms | 37.1% |
+| 4 | 8 ms | 30.001 | 3.974 ms | 9.165 ms | 0 | 0 | 47.433 ms | 37.2% |
+| 5 | 8 ms | 30.001 | 4.065 ms | 9.138 ms | 0 | 0 | 45.769 ms | 37.3% |
+| 6 | 0 ms | 30.000 | 8.517 ms | 4.069 ms | 1 | 1 | 51.396 ms | 37.5% |
+
+**Runs 1 and 2 stayed at 1219 × 2070.** Both looked equally smooth. The [sender report](iphone-placement.csv) shows 32.4% lower p95 interval error and an extra 4.918 ms from scheduled tick to placement on average. The longest gaps ended at 4.062 and 15.892 seconds. Their final writes took 26.962 and 23.047 ms, already past either target, so the placement wait was zero in both. The longest gap in the second run was only 0.521 ms below the late threshold.
+
+**Runs 3 and 4 included two resizes and two pixel sizes.** Both looked smooth, but the viewer found run 4 a little blurrier and the highlights more blown out. In its longest interval the closing write took 1.464 ms and the wait took 20.351 ms, longer than the requested offset. The original report combined size changes across the pair. We can't recover which flight resized or the dimensions from it. The CSV leaves those pane sizes blank and repeats the pair totals for context. Don't add those totals across the two rows.
+
+**Runs 5 and 6 reversed the order in a stable pane.** The reported summary ended at “Stable pane” before the dimensions. The delay still reduced the sender's p95 interval error, by 52.3%, at a cost of 5.069 ms in average offset. The second flight again looked blurrier with brighter highlights. This time it used immediate placement. A resize during the pair cannot explain both observations.
+
+**Keep immediate placement.** No deadlines expired, and the viewer saw no motion benefit from the extra delay. The delay starts after image encoding and upload. It doesn't adjust resolution, color or exposure. A resize can change the [sample grid](../rust/terminal/src/bin/hubble-hd/camera.rs). The availability of detailed portraits and which frames a viewer sees can also vary. We have no display timestamps or traffic samples for these pairs. Sender offset alone can't measure end-to-end delay.
+
+**Investigate the order effect separately.** In the four earlier [simulated runs](#does-a-placement-delay-smooth-the-sender), all 894 camera positions present in every run had identical upload lengths. We joined fresh rows by camera tick and compared the increment in `upload_bytes` on each closing tick. Equal lengths leave the actual image contents unknown. The phone comparisons reported neither the pixel data nor checksums. Repeat the same settings twice and check the images for each shared camera position before attributing the appearance change to the renderer or client.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

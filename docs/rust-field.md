@@ -100,7 +100,7 @@ Try `place_ms=8` to give the upload the first 8 ms of each tick. An image that t
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 place_ms=8 seconds=30 --stats
 ```
 
-To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, format = "png8", place_ms = 8 }`. Remove `place_ms` to go back. This applies to everyone viewing the pane. A slow client can still fall behind. The [local comparison](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) found fewer long and short intervals, an extra 5.3 ms on average from scheduled tick to placement and one worse pause. There is no phone playback result for this setting yet.
+To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, format = "png8", place_ms = 8 }`. Remove `place_ms` to go back. This applies to everyone viewing the pane. A slow client can still fall behind. The [local comparison](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) found fewer long and short intervals, an extra 5.3 ms on average from scheduled tick to placement and one worse pause. In [three iPhone pairs](rendering-decisions.md#did-the-iphone-viewer-see-a-difference), the viewer found both settings smooth. The second flight looked softer in two pairs, even after reversing the order. Keep immediate placement.
 
 ### Compare placement times in one pane
 
