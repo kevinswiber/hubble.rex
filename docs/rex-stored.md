@@ -62,6 +62,32 @@ Within each run keep rows with `reads > 0`. For consecutive retained rows, count
 
 The earlier series monitored input but didn't run the same periodic window and client queries during measurement. Those runs also differed in settings and timing. This is a retrospective check for a measurement artifact. We still need to vary the timing of the queries while keeping the flight fixed to distinguish that effect from a viewer pause.
 
+### When did the gaps begin relative to the checks?
+
+**At 34 of 36 checks, a long gap began 23–54 ms after the CPU recorder's timestamp.** We recovered the timing from the [CPU readings around each check](rex-stored-checks.csv). The recorder took that timestamp just before reading the process counters and then checking the window and clients. It didn't record when either query started or finished.
+
+We divided the time around each timestamp into three equal intervals and counted a gap only if every clock offset allowed by that flight put its start in the same interval.
+
+| Start of a gap over 33⅓ ms | Run 1 | Run 2 | Run 3 | Run 4 | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 ms before the timestamp | 0 | 0 | 0 | 0 | 0 |
+| First 100 ms after | 8 | 9 | 8 | 9 | **34** |
+| From 100 to 200 ms after | 0 | 0 | 0 | 0 | 0 |
+
+Of those 34 gaps, 33 included over two periods with no sample. All 34 ended before the next CPU reading. One more gap, at pose 445 in run 3, could have started 10.4 ms before the timestamp or up to 1.1 ms after it. The remaining nine fell outside all three intervals, including the 74.532 ms gap. Keep those nine in the results too. We can't tell whether the checks affected playback, the reader or both.
+
+**The CPU decision holds.** The 36 intervals from each timestamp to the next CPU reading lasted 115–147 ms each, including the checks and any waiting. Excluding just those intervals leaves 107.20% of a core for level 1 and 115.21% for stored, a **7.5% increase**.
+
+<details>
+<summary>Reproduce the timing bounds and CPU comparison</summary>
+
+1. In the [pose table](rex-stored-poses.csv), find the 44 long intervals as above. In the same run, subtract `latest_us` and `earliest_us` from the earlier pose's `first_us` to get the lower and upper bounds on its start relative to each check timestamp. Count a match if the lower bound is at least the interval start and the upper bound is strictly less than its end. In run 1 at pose 147 the result is 29,703–36,946 µs. Use the next readable pose's `first_us` to check the end against `until_next_us`.
+2. To recover the bounds, we used the child's [process start time](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_resource.c#L3222) and the window reader's [display timestamps](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime). Both use Mach ticks, 24 per µs on this Mac. The harness read `CLOCK_MONOTONIC_RAW` just before starting the child and again at its first CPU reading. Those two readings bracket the child's [creation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c#L1066) within 7.24–13.63 ms. We assume a constant clock offset within each uninterrupted flight.
+3. For each zero-based `cpu_sample` (25, 75, …, 425), subtract each end of the launch bracket from the recorded timestamp. Add both elapsed times to the child's Mach start time and subtract the reader's first timestamp for pose 0. Round the resulting range outward to whole µs and pad each end by 2 µs for rounding. The published bounds use the same origin as `first_us`. The CPU readings themselves can run late, so use the actual intervals.
+4. From the [run table](rex-stored.csv), multiply `cpu_seconds` by 1,000,000 to get elapsed µs and multiply that by `sum_pct / 100` to get CPU µs. Subtract each run's nine `until_next_us` values from elapsed time and the three CPU columns for those rows from CPU time. Divide the remaining CPU time by remaining elapsed time, then average both runs for each method.
+
+</details>
+
 Record actual start and end times for each check in the next trial. Offset the checks across runs, keep the safeguards active and report the full results alongside the intervals near each check.
 
 ## Repeat the comparison
@@ -86,6 +112,6 @@ end
 
 Read the [run totals](rex-stored.csv) with three separate time origins.
 
-- **CPU.** Read cumulative user plus system time every 100 ms, starting 7–14 ms after launch. Divide differences by elapsed time. The 451 readings cover 45 seconds per run. Sum Hubble, server and app before rounding. Observer CPU averaged 3.62% and 4.36% respectively and is excluded, as are the compositor and GPU. Peak MiB is Hubble's maximum resident size at exit.
+- **CPU.** Read cumulative user plus system time on a 100 ms schedule, starting 7–14 ms after the launcher began spawning the child. Divide differences by elapsed time. The 451 readings cover 45 seconds per run. Sum Hubble, server and app before rounding. Observer CPU averaged 3.62% and 4.36% respectively and is excluded, as are the compositor and GPU. Peak MiB is Hubble's maximum resident size at exit.
 - **Sender.** For each second use the last trace row strictly before its end, subtracting the previous counter or zero. Across all uploads, encode CPU fell from 3.30 to 0.14 ms per image, paint rose from 4.19 to 6.30 ms and write rose from 0.07 to 0.19 ms. The extra 0.9 s lets the reader finish. `overrun_ms` includes startup and polling for exit, 17–22 ms beyond the timer. We didn't time a dismissal key here.
 - **Motion.** The reader ran for 45.3 seconds from readiness. Match the first 2,700 scheduled positions across all four runs, including placements past the sender's 45 s cutoff. This is why upload counts can be lower than position counts. Use [relative readings](pose-tracking.md#export-the-matched-poses) and leave unsampled times blank. `span_delta_ms` is the **largest increase** in reader time relative to sender time between two matched positions. Gap percentiles use nearest rank. `gt2T` means more than two periods at 60 Hz and `long_short` means above 25 ms followed by below 12.5 ms.

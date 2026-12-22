@@ -238,7 +238,7 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 ## Next comparison
 
-**Separate timing artifacts from playback.** [Most gaps over two periods](rex-stored.md#did-the-measurement-affect-the-gaps) in the last series began near a periodic window and client check. Record the actual check times and offset their schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
+**Separate timing artifacts from playback.** [At 34 of 36 checks](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks) a long gap began 23–54 ms after the CPU timestamp preceding the queries. The largest gap fell elsewhere. Excluding the CPU intervals that included the checks left stored blocks 7.5% more expensive. Record the start and end of each query and offset the schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.
 
 With one viewer, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 

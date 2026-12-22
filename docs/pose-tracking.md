@@ -14,7 +14,7 @@ At 60 Hz the next image is due in about 16.7 ms. Suppose the window holds pose 8
 
 The mark is **diagnostic only**. It changes pixels and compression. Leave it off for visual comparisons, motion checks, bandwidth tests and normal flights. It does not enable feedback or change the frame rate.
 
-**Keep a log of periodic checks.** In the [stored block study](rex-stored.md#did-the-measurement-affect-the-gaps), 35 of 44 long intervals clustered near the harness's five-second checks. In 34 of those 35 the reader supplied no samples for over two periods. Compare the time between distinct poses with the largest gap between **any two samples**. Keep the safeguards and vary the check phase across trials.
+**Keep a log of periodic checks.** In the [stored block study](rex-stored.md#when-did-the-gaps-begin-relative-to-the-checks), 34 of 44 long intervals began within 100 ms of the CPU timestamp preceding a window and client check. The reader supplied no sample for over two periods in 33 of those 34. Compare the time between distinct poses with the largest gap between **any two samples**. Record both ends of each query on the reader's clock, keep the safeguards and vary the check schedule across trials.
 
 ## How long did one pose repeat?
 
