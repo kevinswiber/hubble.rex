@@ -6,7 +6,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
-**On a phone that stalls**, keep the field and try `fps=30 scale=0.25 format=png8`. The [first phone comparison](rex-traffic.md#one-minute-on-an-iphone) favored this option for motion and traffic. For steadier motion, [0.21875](rex-traffic.md#thirty-seconds-on-the-iphone) worked well through the close approach on one iPhone. The [new palette](rex-traffic.md#keeping-color-in-bright-galaxies) improved bright areas offline. Keep automatic transfer for full color and lower saver CPU on this Mac.
+**On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
 ## 1. Establish the visual reference · complete
 
@@ -156,11 +156,13 @@ Three of the four longest gaps in the CPU comparison ended in a slow inline tran
 
 **Compare the cost at shared camera positions.** The [timed scale comparison](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) found 24.2% more upload bytes at 0.25 across 895 matched images, rising to 26.2% from seconds 23 to 27. This measures the terminal commands on the host.
 
+## 21. Choose a phone scale and check the longer flight
+
+**Keep the sharper 0.25 as the phone reference.** Both [30-second flights](rendering-decisions.md#which-scale-should-we-use-on-the-phone) looked smooth in one stable pane. At 0.21875 the sender used 19.5% fewer bytes per matched image and had one gap over 50 ms versus seven. The saver CPU difference was 0.2 percentage points. No need for more back-to-back comparisons to choose a scale.
+
+**Keep the rate fixed unless there is sustained pressure.** Over [90 seconds in a simulated terminal](rex-profile.md#ninety-seconds-at-the-phone-settings), 13 of 2,692 intervals exceeded 50 ms, with both slow writes and ticks without a new image. The [recorded timings](rex-profile.md#would-this-trace-trigger-a-slowdown) would keep the optional controller at 30 Hz. If visible stalls return, use the [gap report](rex-profile.md#split-a-sender-gap) to separate pacing, worker time and transfer cost. If the sender stays on time, check [network traffic and stream continuity](rex-traffic.md#measure-a-remote-flight) separately.
+
 ## Next comparison
-
-**Check the sharper setting under the same load.** Judge fine stars and bright shading with [matched stills](rex-traffic.md#where-the-phone-images-get-larger) visible together. For motion, run `python3 tests/placement.py --scales --reverse` in a settled iPhone pane. This puts the sharper 0.25 first and the smooth [0.21875 reference](rex-traffic.md#thirty-seconds-on-the-iphone) second. Watch for holds and catch-ups near the end. If both are smooth, favor 0.25 for detail. Check the winner over a longer flight before changing the preset. Measure [network traffic](rex-traffic.md#measure-a-remote-flight) separately on each device.
-
-**Separate a late wake from late painting.** The longest gap in the [smaller map trial](rust-field.md#same-flight-with-smaller-maps) skipped two scheduled deadlines. Only 3.181 ms elapsed from the closing tick to its send. The [timed 0.25 run](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) also included a fresh image that took 70.725 ms to paint with 7.269 ms of painter CPU. Use the [gap report](rex-profile.md#split-a-sender-gap) to identify the ticks, then compare elapsed work and thread CPU around the gap. For a timing comparison, collect traces in both orders on the same power source with the same instrumentation. Check expired deadlines, deliberate skips, shared-image waits and write time.
 
 **Measure the field in a visible Mac pane.** Compare detail 2, 0, 0, 2 in one pane with equal warm-ups and 45 seconds of the same seed, size, speed, transfer and rate. Confirm an unobstructed foreground viewer without a second viewer or idle saver. Record saver, Rex server and app CPU separately, saver peak memory, fresh updates and long/short window intervals. Discard an interrupted run as a timing comparison and record why. Keep remote traffic and app timing separate. The [offline detail sweep](rust-field.md#how-much-memory-can-detail-save) predicts less memory and preparation work. Check whether those savings survive in Rex and whether the change to small stars is acceptable.
 

@@ -14,7 +14,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from flight_profile import field_raster, fresh_rows, read_trace, summarize
+from flight_profile import field_raster, fresh_rows, gap_timing, read_trace, summarize
 
 
 BINARY = Path(__file__).resolve().parents[1] / "rust/target/release/hubble-hd"
@@ -61,28 +61,33 @@ def report(rows, scale, delay):
     offsets = [r["elapsed_us"] - r["scheduled_us"] for r in fresh]
     if min(offsets) < delay * 1000 or (delay == 0 and rows[-1]["place_wait_us"]):
         raise ValueError("trace does not match the requested placement delay")
-    span = fresh[-1]["elapsed_us"] - fresh[0]["elapsed_us"]
-    if not span:
+    if summary["fresh_hz"] is None:
         raise ValueError("no elapsed time between placements")
-    hz = (len(fresh) - 1) * 1e6 / span
-    gap, end = max(((b["elapsed_us"] - a["elapsed_us"], b) for a, b in zip(fresh, fresh[1:])),
-                   key=lambda pair: pair[0])
-    previous_tick = rows[end["ticks"] - 2]
-    write = (end["write_us"] - previous_tick["write_us"]) / 1000
-    wait = (end["place_wait_us"] - previous_tick["place_wait_us"]) / 1000
-    return (
+    start, end = max(zip(fresh, fresh[1:]), key=lambda pair: pair[1]["elapsed_us"] - pair[0]["elapsed_us"])
+    gap = gap_timing(start, rows[end["ticks"] - 2], end)
+    result = (
         f"scale={scale}  place_ms={delay}  resizes={rows[-1]['resizes']}\n"
         f"{pane_history(rows, scale)}\n"
         f"  first image {fresh[0]['elapsed_us'] / 1000:.1f} ms (tick {fresh[0]['ticks']})  "
         f"last pose {fresh[-1]['pose_us'] / 1e6:.3f}s  jumps {summary['pose_multi_tick_steps']}\n"
-        f"  {len(fresh)} images  {hz:.3f} Hz  {summary['process_cpu_pct']:.1f}% CPU  "
+        f"  {len(fresh)} images  {summary['fresh_hz']:.3f} Hz  {summary['process_cpu_pct']:.1f}% CPU  "
         f"{rows[-1]['upload_bytes'] / 1e6:.2f} MB uploaded\n"
         f"  p95 error {summary['fresh_p95_error_ms']:.3f} ms  short {summary['fresh_short']}  "
         f"late {summary['fresh_late']}  expired {rows[-1]['expired_ticks']}\n"
         f"  mean offset {sum(offsets) / len(offsets) / 1000:.3f} ms  "
-        f"longest {gap / 1000:.3f} ms at {end['elapsed_us'] / 1e6:.3f} s\n"
-        f"  closing tick write {write:.3f} ms  placement wait {wait:.3f} ms"
+        f"longest {gap['gap_ms']:.3f} ms at {end['elapsed_us'] / 1e6:.3f} s\n"
+        f"  closing tick write {gap['write_ms']:.3f} ms  placement wait {gap['place_wait_ms']:.3f} ms"
     )
+    if summary["fresh_late"] and gap["to_wake_ms"] is not None:
+        result += (
+            f"\n  gap split {gap['to_wake_ms']:.3f} ms before wake + {gap['work_ms']:.3f} ms on closing tick"
+            f"\n  wake offset {gap['wake_offset_ms']:.3f} ms  closing write CPU {gap['write_cpu_ms']:.3f} ms"
+            f"\n  ticks without a fresh image {end['ticks'] - start['ticks'] - 1}  expired in gap {gap['expired_ticks']}"
+            f"\n  worker costs credited in gap (elapsed/CPU ms)"
+            f"\n    paint {gap['paint_ms']:.2f}/{gap['paint_cpu_ms']:.2f}  "
+            f"encode {gap['encode_ms']:.2f}/{gap['encode_cpu_ms']:.2f}"
+        )
+    return result
 
 
 def mean_upload_bytes(rows, images, shared):

@@ -302,7 +302,7 @@ The [offline series](phone-scale.csv) predicted 88,485 bytes per upload over the
 
 Hubble used 36.89% of one core and spent 2.318 seconds writing. The entire helper sent 86,448,828 bytes in 30.009 seconds, averaging 23.046 Mbit/s with a peak of 28.868 Mbit/s. It sent zero bytes in the preceding interval and 902 in the three following intervals. There was little immediate traffic after exit. These three samples cannot rule out later traffic or a queue on the phone.
 
-**Next comparison.** The first command below reproduces this run. Try the second for 0.25 in the same settled pane. Keep recording off and leave orientation and keyboard unchanged. Compare fine stars, bright galaxy shading and visible pauses. Compare throughput only if both finish without resizes or new stream requests. Use the longer [30-sample tail](#does-traffic-continue-after-exit) if the animation continues well past the timer.
+**Measuring the network separately.** The [paired iPhone flights](rendering-decisions.md#which-scale-should-we-use-on-the-phone) looked smooth at both scales. They measured Kitty uploads on the sender. To compare network traffic, use the following commands in the same settled pane. Keep recording off and leave orientation and keyboard unchanged. Compare throughput only if both finish without resizes or new stream requests. Use the longer [30-sample tail](#does-traffic-continue-after-exit) if the animation continues well past the timer.
 
 ```fish
 python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.21875 format=png8 seconds=30

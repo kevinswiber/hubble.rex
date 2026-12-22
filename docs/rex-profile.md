@@ -186,6 +186,49 @@ fresh_gap_end_ms=38603.120 fresh_gap_resizes=0 pane_px=1219x2205 resizes=2 limit
 
 </details>
 
+### Ninety seconds at the phone settings
+
+**The Mac sustained 29.94 fresh images per second with occasional gaps.** After [both scales looked smooth on the iPhone](rendering-decisions.md#which-scale-should-we-use-on-the-phone), we ran the sharper one for 90 seconds in the [test terminal](../tests/terminal.py). This isolates the sender and local reader. There was no Rex, network or phone in this run.
+
+On 21 December 2026 an M4 Max on AC power running macOS 27.2.1 used the release binary from `9011bd2` and test terminal at `10d9af4`. A 1.6-second check came first. The 1219 × 2070 pane stayed fixed. Each new image was a 297 × 505 PNG8. The reader decoded all 2,693 placements and matched their checksums in order. The first 30 seconds also matched the [earlier 0.25 run](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) at all 895 shared camera positions.
+
+| Sender time | Fresh images | Mean kB per image | p95 error | Gaps over 50 ms | Longest gap | Skipped positions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0–30 s | 898 | 109.96 | 6.870 ms | 1 | 52.732 ms | 0 |
+| 30–60 s | 897 | 121.87 | 8.752 ms | 6 | 77.375 ms | 3 |
+| 60–90 s | 898 | 100.81 | 11.869 ms | 6 | 78.291 ms | 2 |
+| Whole flight | 2,693 | 110.87 | 9.400 ms | 13 | 78.291 ms | 5 |
+
+The [window totals](phone-sustained.csv) assign each interval and camera step to the time the second image finished, including the two intervals crossing boundaries. This keeps all 2,692 intervals. The usual `--window` summary requires both ends inside. At 30 Hz, p95 error measures absolute deviation from 33⅓ ms. Hubble sent 298.58 MB of Kitty uploads with no expired deadlines. The first image arrived on tick 3. Five more ticks ran without a new image.
+
+**Most of the CPU went to painting.** Hubble used 39.04% of one core. Painting took 28.48 percentage points, encoding 4.90 and writing 1.98. The remaining 3.68 points include other work such as scheduling and placements. The encoder timing includes checksum collection. Painting accounts for about 73% of saver CPU, so it merits attention when reducing compute cost. The longest interval shows why saving painter CPU alone may do little for a pause.
+
+**The final third had the smallest uploads and the largest timing errors.** The [13 late intervals](phone-sustained-gaps.csv) illustrate why a change in byte rate alone is a poor guide to when the sender needs help.
+
+- At 63.348 s, 31.265 ms passed before the closing tick. The tick took 47.026 ms, including a **46.999 ms write** with only 0.600 ms of thread CPU. Every tick in that interval placed an image.
+- At 68.369 s, one intervening tick had no new image. Of 66.172 ms, 64.979 ms passed before the closing tick, which woke just 1.018 ms after its scheduled time. The write took **1.171 ms**. The painter reported 40.988 ms elapsed and 6.715 ms of CPU.
+
+These counters show where elapsed time accumulated. They cannot identify what held up a thread or explain a different flight's pause. Check the [timing split](#split-a-sender-gap) before changing the painter or choosing a lower rate.
+
+To repeat with the [release build](rust-field.md#run-it), use the following commands. The test reader buffers the stream to verify it after capture. Its peak resident size here was about 586 MiB. The summary's `updates_s` covers the whole trace, including startup. The 29.94 Hz above comes from `fresh_hz`, which covers the time between the first and last fresh images.
+
+```fish
+set dir (mktemp -d)
+python3 tests/terminal.py --rust --check-trace --save-trace "$dir/field.csv" --check-motion --pane 53x46x23x45 --expect-timer --seconds 92 scene=field seed=3 mode=filtered format=png8 fps=30 speed=1 detail=2 adaptive=0 mbps=0 seconds=90 scale=0.25 place_ms=0
+python3 tests/flight_profile.py "$dir/field.csv" --check-poses 30 1
+python3 tests/flight_profile.py "$dir/field.csv" --check-poses 30 1 --gaps-above 50
+```
+
+### Would this trace trigger a slowdown?
+
+**No.** Keeping the recorded timings, the [rate controller](rendering-decisions.md#when-should-the-rate-change) would stay at 30 Hz. A sender gap measures the time between placements. The controller looks for sustained pressure on the producer. These two counts differ.
+
+Of 2,697 ticks after the first placement, [12 would count as late](phone-sustained-pressure.csv). Five ticks had no image ready. In five others, painting plus encoding took at least 33⅓ ms. Two transfers took that long. The worker and writer overlap, so compare the longer of their elapsed times to the period. A missing image and a subsequent slow worker result can count separately.
+
+The [controller](../rust/terminal/src/cadence.rs) needs two consecutive half-second windows with at least 25% late samples in each. These windows start over with the next sample. On this trace, each complete window must contain 15 to 18 samples. Two windows would need at least eight late samples. **No 36 consecutive ticks contained more than four.**
+
+To check that bound, allow each observation to fall anywhere between `wake_us` and `elapsed_us`. Even the largest span from the first wake to the last completion in 14 consecutive samples was under 485 ms. Every span from the first completion to the last wake in 18 samples exceeded 515 ms. That avoids guessing the precise instant the controller would sample a transfer. This was a fixed-rate run with a stable pane, no byte limit and no shared memory. An actual adaptive run could have different timings. The trace says nothing about a queue at the iPhone.
+
 ### Reading the gap timings
 
 Two short tests with a simulated terminal checked that the new fields distinguish delay inside the transfer from time spent before the closing tick. Slowing the inline reader to about 9 Mbit/s produced an 80.179 ms interval. The closing tick took 80.163 ms including 80.132 ms in the transfer. The next interval was 52.095 ms. Delaying release of a shared image produced a 133.381 ms interval, yet the closing tick took just 0.161 ms including a 0.143 ms transfer. The interval included three empty ticks and two waits for release. The next interval was 33.395 ms.
@@ -495,7 +538,7 @@ python3 tests/flight_profile.py $trace --check-poses 60 1 --window 1 24
 
 The check requires the first pose at zero and each new one on a later scheduled tick. It allows whole skipped ticks. `pose_multi_tick_steps` counts transitions spanning two or more ticks, including intentional reductions with `adaptive=1`. Compare it with `pose_steps` and with `sender_gt25` and `sender_gt_two_periods`, which count gaps between **completed batches** longer than 25 ms and two requested periods. Both endpoints must be inside the interval. The sender can finish late even when the camera steps evenly. To identify individual poses at the window, [mark the images and compare the numbers](pose-tracking.md).
 
-With `--check-poses`, the reader also measures gaps between **fresh composites**, excluding placements of an old image after a resize. `fresh_p95_error_ms` and `fresh_p99_error_ms` are nearest-rank percentiles of absolute deviation from the requested period. `fresh_short` counts gaps below half a period and `fresh_late` counts gaps above one and a half periods. These include the effect of any intentional skips. The [placement comparison](rendering-decisions.md#repeat-the-placement-comparison) shows how to save traces from the test terminal.
+With `--check-poses`, the reader also measures gaps between **fresh composites**, excluding placements of an old image after a resize. `fresh_hz` divides the number of complete gaps by the time between the first and last fresh images. It is blank without a measurable interval. `fresh_p95_error_ms` and `fresh_p99_error_ms` are nearest-rank percentiles of absolute deviation from the requested period. `fresh_short` counts gaps below half a period and `fresh_late` counts gaps above one and a half periods. These include the effect of any intentional skips. The [placement comparison](rendering-decisions.md#repeat-the-placement-comparison) shows how to save traces from the test terminal.
 
 Match the renderer's clock resolution when checking a long run. At 60 Hz it schedules a period of 16,666,667 ns and rounds each scaled pose to microseconds. Multiplying the tick number by exactly 1/60 second can flag correct timestamps as early as tick 500. Older traces, other modes and a positive `mbps` budget can still be summarized without this check.
 
@@ -534,7 +577,10 @@ python3 tests/flight_profile.py $trace --gaps-above 50
 | `expired_ticks`, `wake_offset_ms` | Whole deadlines the clock passed over between sends, then the closing wake's offset from its most recent nominal deadline. A tiny offset can follow several missed deadlines. |
 | `empty_ticks`, `skipped_ticks`, `shm_waits` | Ticks that ran without a batch. The latter two count intentional adaptive skips and waits for release of a shared image within those ticks. |
 | `write_ms`, `place_wait_ms` | Separate parts of `work_ms` on the closing tick. The first covers transfer. The second measures the [optional wait](rust-field.md#timing-png8-placements) before placement, including any late wake. It is blank on traces without `place_wait_us`. |
-| `paint_cpu_ms` | Worker CPU credited across the interval can overlap earlier work. Never add it to the elapsed split. |
+| `write_cpu_ms` | Thread CPU spent on the closing tick's transfer. Compare it with `write_ms`, which includes time waiting. |
+| `paint_ms`, `paint_cpu_ms`, `encode_ms`, `encode_cpu_ms` | Elapsed and thread CPU times credited to the worker between the two completions. Jobs count when their uploads start, including uploads later canceled. Work can begin before the gap. Never add it to the elapsed split. |
+
+The [one-pane comparison](rust-field.md#compare-placement-times-in-one-pane) applies this split to the longest gap over 50 ms between **fresh images**. A resize that reuses an image counts as a batch for `--gaps-above`, but still leaves the comparison waiting for the next fresh image. The two reports agree when every batch places a new image, as in the [90-second example](#ninety-seconds-at-the-phone-settings).
 
 The raw CSV appends `scheduled_us`, `wake_us`, `expired_ticks` and `shm_waits`. The first two are timestamps. The counters are cumulative. A late wake can follow input handling, resizing, previous work or scheduling delay. The split alone cannot pick a cause.
 

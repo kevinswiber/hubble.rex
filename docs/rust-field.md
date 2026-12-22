@@ -74,9 +74,11 @@ Use `format=png`, `format=png8`, `format=zlib` or `format=shm` to force a transf
 
 ### Viewing from a phone
 
-Try `fps=30 scale=0.25 format=png8` on a phone that struggles with the default. The [first iPhone comparison](rex-traffic.md#one-minute-on-an-iphone) showed smoother motion and lower traffic at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain. The viewer reported a few small stutters in the [106.7-second follow-up](rex-profile.md#iphone-follow-up-with-png8).
+**Start with `fps=30 scale=0.25 format=png8` and leave placement immediate.** Both scales looked smooth in the [paired iPhone flights](rendering-decisions.md#which-scale-should-we-use-on-the-phone). The viewer had found 0.25 a little sharper. Saver CPU was close at 38.6% and 38.4% of one core.
 
-If you still see pauses, try **`scale=0.21875` at 30 Hz**. One iPhone viewer found 0.25 a little sharper but reported smooth motion through [all 30 seconds at 0.21875](rex-traffic.md#thirty-seconds-on-the-iphone). The Mac recorded one interval above 50 ms and no missed ticks. When comparing, keep the pane size fixed and watch through [the larger uploads around 26 seconds](rex-traffic.md#where-the-phone-images-get-larger).
+**If you see pauses, try `scale=0.21875` at the same 30 Hz.** It saved 19.5% in Kitty upload bytes at matching camera positions. The sender had one gap over 50 ms at the smaller size and seven at 0.25. The smaller size also stayed smooth through [a separate 30-second traffic check](rex-traffic.md#thirty-seconds-on-the-iphone). A [longer 0.25 flight](rex-profile.md#iphone-follow-up-with-png8) on a different pane had a few small stutters.
+
+Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](rex-traffic.md#one-minute-on-an-iphone) at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain.
 
 If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
@@ -124,7 +126,9 @@ The first image time starts after the terminal probes. `last pose` gives the fin
 
 The report shows the pane and image dimensions with the number of fresh images at each size. For example, a 1219 × 2070 pane gives 260 × 441 at 0.21875 and 297 × 505 at 0.25. The upload total counts Kitty image commands in decimal MB. With `--scales`, the [mean upload](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) in kB compares only shared positions, in flight order. The helper omits the means after a resize or when it can't match uploads to placements. To measure network traffic, use the [separate traffic test](rex-traffic.md#measure-a-remote-flight).
 
-**Lower p95 error means more regular delivery from Hubble.** Compare that with the longest gap, the time spent writing and waiting on its last tick, and what you saw. Short and late gaps are below half a period and above one and a half periods. The offset is the average time from a scheduled tick to placement. CPU covers the saver as a percentage of one core. Treat flights with pane changes separately.
+**Read p95 alongside the longest gap and what you saw.** The p95 error describes how far intervals strayed from 33⅓ ms. It can miss rare pauses. Short and late gaps are below half a period and above one and a half periods. The offset is the average time from a scheduled tick to placement. CPU covers the saver as a percentage of one core. Treat flights with pane changes separately.
+
+If the longest gap exceeds 50 ms, the report [splits it at the start of the closing tick](rex-profile.md#split-a-sender-gap). Time before wake includes normal pacing and any intervening ticks without a new image, even if a resize placed an old image. Check the wake offset and expired deadlines for late scheduling. Compare elapsed time with CPU for the closing write and the worker jobs credited during the gap. The worker can paint ahead, so its times overlap the split.
 
 ### Keep both choices in Rex
 

@@ -83,9 +83,35 @@ class Placement(unittest.TestCase):
         self.assertIn("p95 error 33.333 ms  short 0  late 1", result)
         self.assertIn("mean offset 10.000 ms  longest 66.666 ms", result)
         self.assertIn("write 1.000 ms  placement wait 8.000 ms", result)
+        self.assertNotIn("gap split", result)  # Older trace without a wake clock.
         for delay in (0, 8):
             with self.assertRaisesRegex(ValueError, "delay"):
                 placement.report(trace(delay), 0.21875, 8 - delay)
+
+    def test_late_fresh_gap_can_include_a_reused_placement(self):
+        rows = trace(0)
+        for row in rows:
+            row["wake_us"] = row["scheduled_us"] + 1000
+            row["elapsed_us"] += 3000
+        rows[1].update(paint_us=1000, paint_cpu_us=500, encode_us=900, encode_cpu_us=400)
+        rows[2].update(paint_us=3000, paint_cpu_us=1000, encode_us=1200, encode_cpu_us=600, write_cpu_us=600)
+        rows[3].update(paint_us=41000, paint_cpu_us=7200, encode_us=2210, encode_cpu_us=1400,
+                       write_us=5000, write_cpu_us=1100)
+        result = placement.report(rows, 0.25, 0)
+        self.assertIn("gap split 62.666 ms before wake + 4.000 ms on closing tick", result)
+        self.assertIn("closing tick write 3.000 ms", result)
+        self.assertIn("wake offset 1.000 ms  closing write CPU 0.500 ms", result)
+        self.assertIn("ticks without a fresh image 1  expired in gap 0", result)
+        self.assertIn("paint 40.00/6.70  encode 1.31/1.00", result)
+
+    def test_exactly_fifty_ms_does_not_trigger_the_extra_report(self):
+        rows = trace(0)
+        for row in rows:
+            row["wake_us"] = row["scheduled_us"]
+        rows[1]["elapsed_us"] = rows[-1]["elapsed_us"] - 50000
+        result = placement.report(rows, 0.25, 0)
+        self.assertIn("longest 50.000 ms", result)
+        self.assertNotIn("gap split", result)
 
     def test_each_comparison_changes_one_setting_in_both_orders(self):
         for scales, second in [(False, (0.21875, 8)), (True, (0.25, 0))]:

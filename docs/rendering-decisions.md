@@ -585,6 +585,31 @@ The longest second-flight gap ended at 17.660 seconds. The closing tick spent 25
 
 **Decision.** Keep the palette, scale options and immediate placement. Judge color and fine detail with both scales visible on the same still. Use the timed flights to check motion and cost. A checksum mismatch on a shared pose would be a reason to investigate the painter again.
 
+### Which scale should we use on the phone?
+
+**Both looked smooth. Use 0.25 for the sharper picture and 0.21875 when the connection struggles.** In [runs 9 and 10](iphone-placement.csv) on 21 December 2026, the viewer ran [`--scales --reverse`](rust-field.md#compare-placement-times-in-one-pane) on the iPhone. The pane stayed at 1219 × 2070. Each 30-second flight used the Rust field, seed 3, Filtered, detail 2, 30 Hz, PNG8 and immediate placement. The preference for 0.25's detail comes from the [earlier comparison](rex-traffic.md#thirty-seconds-on-the-iphone). This pair checked motion.
+
+| Sender measurement | 0.25 first | 0.21875 second |
+| --- | ---: | ---: |
+| Image size | 297 × 505 | 260 × 441 |
+| Fresh images | 893 | 898 |
+| Fresh images per second | 29.799 | 29.998 |
+| Mean upload at 892 shared positions | 110.02 kB | 88.60 kB |
+| Total upload | 98.26 MB | 79.52 MB |
+| Saver CPU, one core | 38.6% | 38.4% |
+| p95 interval error | 8.418 ms | 9.138 ms |
+| Short / late intervals | 3 / 7 | 1 / 1 |
+| Expired deadlines | 3 | 0 |
+| Longest interval | 98.907 ms | 50.794 ms |
+
+**The price was mostly in bytes.** The larger image used 24.2% more bytes per matched position, almost exactly the [local estimate](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion). Going the other direction saves 19.5% relative to 0.25. These totals include Kitty command framing. We didn't measure network traffic, Rex CPU or display timestamps in this pair. The difference in saver CPU was 0.2 percentage points in a single pair.
+
+**Five fewer images, six missing positions.** The first flight placed its first image at 35.9 ms on tick 2 and reached 29.933 camera seconds. The second started at 69.1 ms on tick 3 and reached 29.900 seconds without jumping. Starting earlier let the first flight reach one extra position at the end. It skipped six along the way in five jumps, leaving 892 positions in common. The CSV leaves the checksum match count blank because the two image sizes differ.
+
+**A better p95 can hide a longer pause.** The longest gap at 0.25 ran from about 4.636 to 4.735 seconds on the sender clock. Its closing write took 0.655 ms. The first three missing camera positions were 4.600, 4.667 and 4.700 seconds. The last two form the only consecutive pair. The camera and sender clocks have different origins, and the worker paints ahead. The summary can't assign those skips to a particular write or tell us what the viewer saw during that interval. At 0.21875 the longest gap ended at 6.755 seconds and included a 19.360 ms write. Both maxima occurred well before the bright approach.
+
+The [90-second local check](rex-profile.md#ninety-seconds-at-the-phone-settings) sustained 29.94 fresh images per second at 0.25. Its longest gap included a slow write. Another spanned a tick with no new image. Neither example tells us what happened in the phone pair. The [pressure check](rex-profile.md#would-this-trace-trigger-a-slowdown) found too few late samples across two adjacent windows to justify dropping to 15 Hz. Leave adaptation opt-in.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

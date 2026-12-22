@@ -45,7 +45,31 @@ def read_trace(source):
 
 GAP_COLUMNS = ("tick", "end_ms", "gap_ms", "to_wake_ms", "work_ms", "write_ms", "place_wait_ms", "next_ms",
                "wake_offset_ms", "expired_ticks", "empty_ticks", "skipped_ticks", "shm_waits",
-               "paint_cpu_ms")
+               "paint_cpu_ms", "paint_ms", "encode_ms", "encode_cpu_ms", "write_cpu_ms")
+
+
+def gap_timing(first, previous_tick, last):
+    """Split a completion gap at the final wake. The worker can overlap earlier ticks."""
+    def delta_ms(key, since):
+        return (last[key] - since[key]) / 1000 if key in last else None
+
+    wake = last.get("wake_us")
+    return dict(
+        gap_ms=delta_ms("elapsed_us", first),
+        to_wake_ms=(wake - first["elapsed_us"]) / 1000 if wake is not None else None,
+        work_ms=(last["elapsed_us"] - wake) / 1000 if wake is not None else None,
+        wake_offset_ms=(wake - last["scheduled_us"]) / 1000 if wake is not None else None,
+        expired_ticks=last["expired_ticks"] - first["expired_ticks"],
+        # A resize can cancel an upload or reuse the visible image between fresh placements.
+        write_ms=delta_ms("write_us", previous_tick),
+        write_cpu_ms=delta_ms("write_cpu_us", previous_tick),
+        place_wait_ms=delta_ms("place_wait_us", previous_tick),
+        # Painting and encoding are credited when an upload starts.
+        paint_ms=delta_ms("paint_us", first),
+        paint_cpu_ms=delta_ms("paint_cpu_us", first),
+        encode_ms=delta_ms("encode_us", first),
+        encode_cpu_ms=delta_ms("encode_cpu_us", first),
+    )
 
 
 def batch_gaps(rows, above_ms, windows=None):
@@ -63,22 +87,13 @@ def batch_gaps(rows, above_ms, windows=None):
         if windows and not any(lo * 1e6 <= start and end < hi * 1e6 for lo, hi in windows):
             continue
         following = rows[updates[j+2]]["elapsed_us"] if j+2 < len(updates) else None
-        # Writes refer only to the closing tick. Worker CPU can overlap
-        # other ticks, so report it separately from the elapsed-time split.
         yield dict(
-            tick=last["ticks"], end_ms=end / 1000, gap_ms=(end - start) / 1000,
-            to_wake_ms=(last["wake_us"] - start) / 1000,
-            work_ms=(end - last["wake_us"]) / 1000,
-            write_ms=(last["write_us"] - rows[b-1]["write_us"]) / 1000,
-            place_wait_ms=((last["place_wait_us"] - rows[b-1]["place_wait_us"]) / 1000
-                           if "place_wait_us" in last else None),
+            tick=last["ticks"], end_ms=end / 1000,
             next_ms=(following - end) / 1000 if following is not None else None,
-            wake_offset_ms=(last["wake_us"] - last["scheduled_us"]) / 1000,
-            expired_ticks=last["expired_ticks"] - first["expired_ticks"],
             empty_ticks=b - a - 1,
             skipped_ticks=last["skipped_ticks"] - first["skipped_ticks"],
             shm_waits=last["shm_waits"] - first["shm_waits"],
-            paint_cpu_ms=(last["paint_cpu_us"] - first["paint_cpu_us"]) / 1000,
+            **gap_timing(first, rows[b-1], last),
         )
 
 
@@ -150,6 +165,7 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
     if "rate_changes" in first:
         result["rate_changes"] = delta("rate_changes")
         result["skipped_ticks"] = delta("skipped_ticks")
+    fresh_hz = None
     if "pose_us" in first and rows[-1]["pose_us"] > 0:
         fresh = fresh_rows(rows, start, end)
         samples = [r["pose_us"] for r in fresh]
@@ -171,6 +187,10 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
             result["fresh_p99_error_ms"] = errors[math.ceil(.99 * len(errors)) - 1] if errors else None
             result["fresh_short"] = sum(g * fps < 500 for g in intervals)
             result["fresh_late"] = sum(g * fps > 1500 for g in intervals)
+            # Exclude startup and any empty ticks after the final image.
+            span = fresh[-1]["elapsed_us"] - fresh[0]["elapsed_us"] if intervals else 0
+            if span:
+                fresh_hz = len(intervals) * 1e6 / span
     elif check_poses is not None:
         raise ValueError("need an unpaced Filtered trace with advancing pose_us")
     for stage in ("process", "paint", "encode", "write"):
@@ -179,6 +199,8 @@ def summarize(rows, start=0, end=math.inf, *, check_poses=None):
         result[stage + "_ms"] = delta(stage + "_us") / 1000
     if "place_wait_us" in first:
         result["place_wait_ms"] = delta("place_wait_us") / 1000
+    if check_poses is not None:
+        result["fresh_hz"] = fresh_hz
     return result
 
 
@@ -199,7 +221,7 @@ def main():
         if args.check_poses or args.gaps_above is not None:
             if isinstance(value, int):
                 return str(value)
-            if name.endswith("_ms"):
+            if name.endswith("_ms") or name == "fresh_hz":
                 return f"{value:.3f}"
         return f"{value:.2f}"
 

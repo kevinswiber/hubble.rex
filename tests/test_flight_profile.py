@@ -3,7 +3,7 @@
 from io import StringIO
 import unittest
 
-from flight_profile import batch_gaps, read_trace, scheduled_ticks, summarize
+from flight_profile import GAP_COLUMNS, batch_gaps, read_trace, scheduled_ticks, summarize
 
 
 def trace():
@@ -55,8 +55,19 @@ class CameraTime(unittest.TestCase):
         result = summarize(rows, check_poses=(50, 1))
         self.assertEqual((result["fresh_short"], result["fresh_late"]), (1, 1))
         self.assertEqual((result["fresh_p95_error_ms"], result["fresh_p99_error_ms"]), (16, 16))
+        self.assertEqual(result["fresh_hz"], 50)
         window = summarize(rows, .041, .061, check_poses=(50, 1))
         self.assertIsNone(window["fresh_p95_error_ms"])
+        self.assertIsNone(window["fresh_hz"])
+
+    def test_fresh_rate_excludes_startup_and_empty_ticks_at_the_end(self):
+        rows = trace()
+        rows.append(dict(rows[-1], elapsed_us=100000))
+        result = summarize(rows, check_poses=(60, 1))
+        self.assertEqual(result["updates_s"], 30)
+        self.assertAlmostEqual(result["fresh_hz"], 2e6 / (66667 - 10000))
+        self.assertIsNone(summarize(rows, .011, .051, check_poses=(60, 1))["fresh_hz"])
+        self.assertNotIn("fresh_hz", summarize(rows))
 
 
 class BatchGaps(unittest.TestCase):
@@ -76,6 +87,8 @@ class BatchGaps(unittest.TestCase):
         self.assertEqual((late["expired_ticks"], late["wake_offset_ms"], late["write_ms"]), (2, 1, .12))
         self.assertEqual((write["gap_ms"], write["work_ms"], write["write_ms"]), (30, 21.5, 20))
         self.assertIsNone(write["place_wait_ms"])
+        for column in ("paint_ms", "encode_ms", "encode_cpu_ms", "write_cpu_ms"):
+            self.assertIsNone(write[column])
         for row, wait in zip(rows, (0, 0, 0, 900, 900, 900, 1100)):
             row["place_wait_us"] = wait
         self.assertEqual([g["place_wait_ms"] for g in batch_gaps(rows, 21)], [0, .9])
@@ -87,6 +100,22 @@ class BatchGaps(unittest.TestCase):
         self.assertEqual(list(batch_gaps(rows, 21)), [late, write])
         self.assertEqual(list(batch_gaps(rows, 0, [(.012, .072)])), [late])
         self.assertEqual(list(batch_gaps(rows, 30)), [])
+
+    def test_worker_totals_span_the_gap_but_writes_only_measure_the_final_tick(self):
+        rows = read_trace(StringIO(
+            "ticks,scheduled_us,wake_us,elapsed_us,batches,expired_ticks,skipped_ticks,shm_waits,"
+            "paint_us,paint_cpu_us,encode_us,encode_cpu_us,write_us,write_cpu_us,place_wait_us\n"
+            "1,0,500,2000,1,0,0,0,1000,800,200,100,1000,500,0\n"
+            "2,20000,20800,30000,1,0,0,0,15000,8000,1200,900,6000,1700,0\n"
+            "3,60000,61000,65000,2,1,0,0,22000,14000,2200,1600,8500,2200,900\n"
+        ))
+        gap, = batch_gaps(rows, 50)
+        self.assertEqual(set(gap), set(GAP_COLUMNS))
+        self.assertEqual((gap["gap_ms"], gap["to_wake_ms"], gap["work_ms"]), (63, 59, 4))
+        self.assertEqual((gap["wake_offset_ms"], gap["empty_ticks"], gap["expired_ticks"]), (1, 1, 1))
+        self.assertEqual((gap["paint_ms"], gap["paint_cpu_ms"]), (21, 13.2))
+        self.assertEqual((gap["encode_ms"], gap["encode_cpu_ms"]), (2, 1.5))
+        self.assertEqual((gap["write_ms"], gap["write_cpu_ms"], gap["place_wait_ms"]), (2.5, .5, .9))
 
     def test_missing_or_inconsistent_clocks_cannot_explain_a_gap(self):
         with self.assertRaisesRegex(ValueError, "wake_us"):
