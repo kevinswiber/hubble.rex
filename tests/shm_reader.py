@@ -8,13 +8,20 @@ import re
 import time
 import zlib
 
+from png8_reader import decode_png
+
 
 class Reader:
-    def __init__(self, behavior, *, compressed=False, check_marks=False, area_samples=None):
+    def __init__(self, behavior, *, compressed=False, check_marks=False, area_samples=None,
+                 indexed_images=None, png_sizes=None):
         if not __debug__:
             raise RuntimeError("shared memory checks require Python assertions")
         self.behavior = behavior
         self.compressed = compressed
+        self.indexed_images = indexed_images
+        self.png_sizes = png_sizes
+        if indexed_images is not None:
+            assert png_sizes and not compressed and area_samples is None
         self.offset = 0
         self.query = None
         self.held = None
@@ -27,21 +34,30 @@ class Reader:
         # Consume complete commands before the saver can send a second name.
         for command in graphics.finditer(output, self.offset):
             self.offset = command.end()
-            keys = dict(pair.split("=") for pair in command[1].decode().split(","))
-            if keys["a"] not in ("t", "q") or keys.get("i") == "31":
+            controls = command[1].decode().split(",")
+            keys = dict(pair.split("=") for pair in controls)
+            if keys["a"] not in ("t", "q") or (keys["a"] == "q" and keys.get("i") == "31"):
                 continue
-            assert keys["t"] == "s" and keys["f"] == "24"
-            assert keys.get("o") == ("z" if self.compressed else None)
+            query = keys["a"] == "q"
+            count = int(keys["S"])
+            assert keys["t"] == "s" and 0 < count <= 0xffffffff
+            if self.indexed_images is not None:
+                # The PNG header supplies the raster size. No raw dimensions,
+                # outer zlib stream, offset or continuation are allowed.
+                assert len(controls) == 6 and set(keys) == {"a", "i", "t", "S", "f", "q"}
+                assert keys["f"] == "100" and keys["q"] == ("0" if query else "2")
+                assert 0 < int(keys["i"]) <= 0xffffffff
+            else:
+                assert keys["f"] == "24" and keys.get("o") == ("z" if self.compressed else None)
+                width, height = int(keys["s"]), int(keys["v"])
+                decoded = 3 * width * height
+                assert self.compressed or count == decoded
+                assert not query or decoded == 3
             name = base64.b64decode(command[2], validate=True).decode("ascii")
             assert re.fullmatch(r"/kgp-[0-9a-f]{24}", name)
             assert name not in self.frames and self.held is None
-            query = keys["a"] == "q"
-            count = int(keys["S"])
-            width, height = int(keys["s"]), int(keys["v"])
-            decoded = 3 * width * height
-            assert count > 0 and (self.compressed or count == decoded)
             if query:
-                assert self.query is None and keys["i"] == "33" and decoded == 3
+                assert self.query is None and keys["i"] == "33"
                 self.query = name
                 if self.behavior in ("reject", "false-ok"):
                     self.held = name
@@ -55,23 +71,31 @@ class Reader:
                 assert stat.st_uid == os.getuid() and stat.st_mode & 0o777 == 0o600
                 assert stat.st_size >= count
                 with mmap.mmap(fd, count, access=mmap.ACCESS_READ) as view:
-                    pixels = view
-                    if self.compressed:
-                        decoder = zlib.decompressobj()
-                        pixels = decoder.decompress(view, decoded + 1)
-                        assert len(pixels) == decoded and decoder.eof
-                        assert not decoder.unused_data and not decoder.unconsumed_tail
-                    if query:
-                        assert pixels[:] == bytes(3)
+                    if self.indexed_images is not None:
+                        size, palette, indices = decode_png(view, indexed=True, probe=query, sizes=self.png_sizes)
+                        if not query:
+                            self.frames[name] = self.indexed_images.upload(name, size, palette, indices)
+                            if self.marks is not None:
+                                self.marks[name] = indices.translate(palette[1::3])
                     else:
-                        self.frames[name] = zlib.crc32(pixels)
-                        if self.area_samples is not None:
-                            self.area_samples.upload(width, height, pixels)
-                        if self.marks is not None:
-                            self.marks[name] = pixels[1:decoded:3]
-                        self.bytes += count
+                        pixels = view
+                        if self.compressed:
+                            decoder = zlib.decompressobj()
+                            pixels = decoder.decompress(view, decoded + 1)
+                            assert len(pixels) == decoded and decoder.eof
+                            assert not decoder.unused_data and not decoder.unconsumed_tail
+                        if query:
+                            assert pixels[:] == bytes(3)
+                        else:
+                            self.frames[name] = zlib.crc32(pixels)
+                            if self.area_samples is not None:
+                                self.area_samples.upload(width, height, pixels)
+                            if self.marks is not None:
+                                self.marks[name] = pixels[1:decoded:3]
             finally:
                 os.close(fd)
+            if not query:
+                self.bytes += count
             if not query and self.behavior in ("stall", "wake", "hangup"):
                 self.held = name
             else:

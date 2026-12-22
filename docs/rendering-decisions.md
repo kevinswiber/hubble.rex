@@ -778,6 +778,12 @@ python3 tests/flight_profile.py "$dir/flight.csv" --check-pacing 30 1 20 --windo
 
 Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the result. The [four runs](field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
 
+## Does PNG8 need to pass through the terminal as text?
+
+**Only the name needs to travel through the PTY when the local reader supports shared PNG.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1.79 to 0.43 ms per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.
+
+Keep inline PNG8 as the phone recommendation. The experimental Rust command can test the handoff at fixed image quality. Before considering it for the launcher, measure a real viewer's traffic and time to catch up after exit. A local reader that unlinks promptly can leave the sender unaware of a queue downstream.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

@@ -138,6 +138,11 @@ pub fn shared_zlib_supported(out: &mut impl Write) -> io::Result<bool> {
     probe_shared(out, kitty_graphics::shared::Prepared::query_zlib)
 }
 
+/// An inline PNG or a raw shared pixel alone cannot confirm this path.
+pub fn shared_indexed_png_supported(out: &mut impl Write) -> io::Result<bool> {
+    probe_shared(out, kitty_graphics::shared::Prepared::query_indexed_png)
+}
+
 #[cfg(unix)]
 fn probe_shared(
     out: &mut impl Write,

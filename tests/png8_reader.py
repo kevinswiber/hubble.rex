@@ -1,9 +1,58 @@
-"""Check decoded PNG8 uploads against the images placed in the test terminal."""
+"""Decode Hubble PNGs and match indexed images to placements and trace entries."""
 
+from functools import lru_cache
+from pathlib import Path
 import struct
 import zlib
 
 from flight_profile import fresh_rows
+
+
+@lru_cache(maxsize=1)
+def field_palette():
+    return (Path(__file__).resolve().parents[1] / "rust/terminal/src/bin/hubble-hd/palette.rgb").read_bytes()
+
+
+def decode_png(data, *, indexed, probe=False, sizes=None):
+    """Read the same PNG layout from a decoded inline transfer or a shared mapping."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("invalid PNG signature")
+    parts = []
+    pos = 8
+    tags = (b"IHDR", b"PLTE", b"IDAT", b"IEND") if indexed else (b"IHDR", b"IDAT", b"IEND")
+    for tag in tags:
+        if pos + 12 > len(data):
+            raise ValueError(f"missing PNG {tag!r}")
+        length, kind = struct.unpack_from(">I4s", data, pos)
+        end = pos + 8 + length
+        if kind != tag or end + 4 > len(data) or struct.unpack_from(">I", data, end)[0] != zlib.crc32(data[pos + 4:end]):
+            raise ValueError(f"invalid PNG {tag!r}")
+        parts.append(data[pos + 8:end])
+        pos = end + 4
+    if len(parts[0]) != 13 or parts[-1] or pos != len(data):
+        raise ValueError("invalid PNG header or trailing data")
+    width, height, depth, color, flags = struct.unpack(">IIBB3s", parts[0])
+    size = (width, height)
+    if not width or not height or depth != 8 or color not in ((3,) if indexed else (2, 6)) or flags != bytes(3):
+        raise ValueError("unexpected PNG dimensions or format")
+    if (probe and size != (1, 1)) or (not probe and sizes is not None and size not in sizes):
+        raise ValueError(f"unexpected PNG sample dimensions {size}")
+    palette = parts[1] if indexed else None
+    if indexed and palette != (bytes(3) if probe else field_palette()):
+        raise ValueError("unexpected PNG8 palette")
+
+    stride = 1 + width * {2: 3, 3: 1, 6: 4}[color]
+    decoded = stride * height
+    decoder = zlib.decompressobj()
+    rows = decoder.decompress(parts[-2], decoded + 1)
+    if len(rows) != decoded or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ValueError("incomplete or oversized PNG data")
+    if rows[::stride] != (b"\x00" if indexed else b"\x01") * height:
+        raise ValueError("unexpected PNG scanline filter")
+    if probe and (color != (3 if indexed else 2) or any(rows[1:])):
+        raise ValueError("expected a black PNG probe")
+    indices = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride)) if indexed else None
+    return size, palette, indices
 
 
 class IndexedImages:
@@ -15,7 +64,15 @@ class IndexedImages:
     def upload(self, image, size, palette, indices):
         self.palettes.add(palette)
         header = struct.pack(">II", *size) + palette
-        self.pending[image] = size, zlib.crc32(indices, zlib.crc32(header))
+        crc = zlib.crc32(indices, zlib.crc32(header))
+        self.pending[image] = size, crc
+        return crc
+
+    def bind(self, name, image):
+        # Shared mappings are read live. The later PTY replay reuses Kitty
+        # image IDs, so keep each upload under its unique name until then.
+        self.pending[image] = self.pending.pop(name)
+        return self.pending[image][0]
 
     def delete(self, image):
         self.pending.pop(image, None)

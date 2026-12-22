@@ -1,0 +1,73 @@
+# Does passing the same PNG8 through shared memory help?
+
+**It saves work on the Mac. We still need a viewer to judge playback.** At the iPhone pane size, Rex server CPU fell from 13.21% to 10.69% of one core. Hubble and Rex together went from 52.93% to 49.66%, a **6.2%** saving. Both paths already sustained 30 images/s with no gaps over 50 ms on this private server.
+
+Keep [inline PNG8 on the phone](rust-field.md#viewing-from-a-phone). The standalone Rust command has an experimental `format=shm-png8` for comparing the handoff to the terminal. Automatic selection and the Lua launcher leave it out. We wanted either 10% combined CPU savings in both orders or a 95% cut in write time where writes limited the frame rate. Neither happened here.
+
+## What moved
+
+One 26-second flight sent **62,786,984 bytes of PNGs**. For `format=png8` Hubble writes them as Base64 in Kitty commands. The pseudo-terminal (PTY) carries 84,001,726 bytes of image uploads. For `format=shm-png8` the same PNGs go into local shared memory. Only 58,491 bytes of upload commands pass through the PTY. Each command has a name and a length. Placement, cleanup and probe commands are separate.
+
+The 99.93% reduction applies to PTY upload bytes alone. Rex can forward the image to several viewers. The name works only on the same host in the same memory namespace. The server must still deliver image data to the phone. A quicker handoff could even let more images queue downstream.
+
+## One pane in both orders
+
+On 22 December 2026, a Mac with an M4 Max on AC power ran macOS 27.2.1 and Rex server `1.1.0-snapshot.3642`. A private server had no apps attached. The idle sample was 0.1% of a core. We ran the same release binary four times in one pane with unchanged dimensions. We checked the server identity, client list and pane around each run. We fixed the field to seed 3, Filtered, 30 Hz, scale 0.25, detail 2, normal speed and immediate placement. Adaptive timing and the byte cap were off. The animation clock started fresh each time.
+
+| Order | Format | Hubble CPU | Rex CPU | Combined | Write time | p95 timing error | Longest gap |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Inline | 39.56% | 13.28% | 52.84% | 1,352 ms | 6.14 ms | 46.90 ms |
+| 2 | Shared | 39.20% | 10.97% | 50.18% | 414 ms | 3.12 ms | 43.51 ms |
+| 3 | Shared | 38.73% | 10.42% | 49.14% | 248 ms | 2.77 ms | 46.48 ms |
+| 4 | Inline | 39.88% | 13.14% | 53.02% | 1,430 ms | 5.53 ms | 46.96 ms |
+
+Combined CPU fell **5.0%** in the first pair and **7.3%** in the reverse pair. The corresponding reductions in write time were **69.4%** and **82.6%**. Pooled, Rex alone saved 19.0% and Hubble saved 1.9%. Hubble spent about 9.6–9.7 ms of CPU per image painting and another 1.5 ms encoding on either path. Write CPU went from 0.536 to 0.105 ms per image. Only part of a long write consumes CPU.
+
+All four flights placed 779 fresh images. All 779 source checksums agreed at matching camera times, with no jumps, resizes, expired ticks or waits for shared memory. These are sender timings. An unlink frees a slot for the next image. It cannot tell us when anyone saw the last one.
+
+### Check the numbers
+
+- In the [run table](rex-shared-png8.csv), divide the sum of `hubble_cpu_us` or `rex_cpu_us` by the sum of `window_us` and multiply by 100. The interval starts just before signaling the waiting runner and ends when it reports the child's exit. Hubble CPU comes from child resource usage. Rex CPU comes from the same server process at both ends. These totals include startup and cleanup. We kept the idle cost. `process_cpu_us` is Hubble's shorter in-flight trace counter.
+- `write_us` includes publishing a shared object when applicable and sending the image commands. It measures elapsed time and can overlap work on the next image. The stage CPU counters measure thread time. Sum write times for each format to get 2.782 and 0.662 seconds across the two runs.
+- The [image table](rex-shared-png8-poses.csv) uses A for inline and B for shared. Each time column records microseconds from that run's clock to a completed fresh batch. Blank means that run never sent the pose. Take successive differences within a column, skipping blanks. Timing error is the absolute difference from 1/30 second. Use the nearest rank for p95. Short gaps are below half a period and late gaps exceed 1.5 periods.
+- We kept one [source CRC32](rex-profile.md#collect-another-trace) per pose after verifying agreement wherever the pose occurred. The PNG length comes from the shared object's unpadded byte count. For a one-digit image ID and a PNG of length N, the inline command uses `4 × ceil(N / 3)` Base64 bytes plus 31 bytes for the first command and 13 bytes for each additional chunk of up to 3,072 input bytes. We checked those lengths against the inline trace. Checksums and lengths alone cannot prove every viewer decoded the image.
+
+## Did the reader get what we sent?
+
+A [Rust test](../rust/terminal/src/bin/hubble-hd/cost.rs) compared complete PNG files byte for byte across repeated uploads and two resizes. An independent [test terminal](../tests/terminal.py) read the PTY and opened the shared objects. It decoded all 896 inline and 898 shared PNGs in two 30-second runs. Every decoded image matched its sender checksum. All 896 common positions matched across the two runs. Inline skipped camera times 2.233 and 17.633 seconds. There were five sender gaps over 50 ms inline and one with shared memory. This reader does its own decoding and checking, so use the separate Rex measurements above for CPU.
+
+A second check asked Rex itself for replies. The [Rex release notes](https://www.superlogical.com/rex/changelog#server-1.0.0) describe PNG size and file restrictions. [Kitty separates the image format from its transmission medium](https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium). We tried `f=100` on the [largest saved image of each size](rex-png-acks.csv) with `t=d` and `t=s`. Each test used a fresh two-digit ID and `q=0`. Rex acknowledged all six uploads and placements with the expected IDs and unlinked every shared object. The full-color sample only tested protocol support.
+
+| Saved image | Camera time | PNG bytes | Inline command bytes | Shared command bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 260 × 441 indexed | 23.50 s | 78,295 | 104,753 | 76 |
+| 297 × 505 indexed | 23.50 s | 99,187 | 132,700 | 76 |
+| 759 × 444 full color | 26.00 s | 569,830 | 762,213 | 77 |
+
+A VT capture of the pane contained the text marker and no image commands for either path. That capture cannot establish what a graphical client received. The timed flights use quiet uploads (`q=2`). They require a successful indexed shared-memory query and its release before the first transfer. We also exercised refusal, a positive reply without release, a stalled reader, resize, input and hangup with the test terminal.
+
+## Repeat the comparison
+
+From the repository root, [build the release binary](rust-flight.md#try-it). The pane was 53 columns by 46 rows with 23 × 45 pixel cells, giving 1219 × 2070 pixels and a 297 × 505 image. To repeat just the decoding check without using a viewer, run the following.
+
+```fish
+set field scene=field mode=filtered seed=3 fps=30 scale=0.25 speed=1 detail=2 adaptive=0 mbps=0
+set traces (mktemp -d)
+for medium in png8 shm-png8
+    python3 tests/terminal.py --rust --pane 53x46x23x45 --seconds 31.4 --check-trace --check-motion --expect-timer --save-trace "$traces/$medium.csv" -- $field format=$medium seconds=30
+    python3 tests/flight_profile.py "$traces/$medium.csv" --check-poses 30 1 --gaps-above 50
+end
+```
+
+For the server test, run `hubble-hd $field format=$medium seconds=26 --trace` with a separate stderr file for each run. Use the same private pane in the order `png8 shm-png8 shm-png8 png8`. Collect CPU counters outside the timed command as described above. Use a dedicated server without viewers for comparison with this table. A visible pane answers a different question.
+
+### Next viewer check
+
+With a single iPhone viewer on the Mac's [Rex Tailscale connection](rex-traffic.md#measure-a-remote-flight), keep the same pane and run the two commands below separately. Reverse the order for a second pair if the first pair is stable. Leave the pane alone until each report appears.
+
+```fish
+python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.25 format=png8 seconds=30
+python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale=0.25 format=shm-png8 seconds=30
+```
+
+Check the last ten seconds, visible stops and the time to return to the prompt. Record the helper's outgoing traffic, resizes and reconnects. Compare only runs with the same geometry and audience. A delayed return with very little outgoing traffic after Hubble exits would point us further along the delivery path. Keep inline PNG8 if the viewer stutters more or falls behind.

@@ -192,6 +192,19 @@ fn indexed_png_checks_dimensions_and_palette_before_writing() {
                 .upload_indexed_png(&mut out, id, w, h, &[index], &vec![[0; 3]; colors])
                 .is_err()
         );
+        #[cfg(feature = "shared")]
+        assert!(
+            rex_saver::shared::Prepared::upload_indexed_png(
+                &mut encoder,
+                &mut out,
+                id,
+                w,
+                h,
+                vec![index],
+                &vec![[0; 3]; colors],
+            )
+            .is_err()
+        );
         assert!(out.is_empty());
     }
     encoder

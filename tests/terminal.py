@@ -36,7 +36,7 @@ import time
 import zlib
 
 from flight_profile import field_raster
-from png8_reader import IndexedImages
+from png8_reader import IndexedImages, decode_png
 
 LAYERS = {1: "deep", 2: "middle", 3: "near", 4: "pass", 5: "veil", 6: "through", 9: "stars"}
 GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
@@ -170,16 +170,20 @@ field = options.rust and settings.get("scene") == "field"
 composite = settings.get("mode", "filtered" if field else "dense") == "filtered"
 requested = settings.get("format", "auto" if field else "zlib") if options.rust else None
 auto = requested == "auto"
+shared_png = requested == "shm-png8"
+if shared_png and (not composite or trusted or mbps or place_ms):
+    parser.error("format=shm-png8 requires mode=filtered, trust=0, mbps=0 and place_ms=0")
 negotiate = auto and composite and not trusted and not options.no_graphics
-probe_shm = ((requested in ("shm", "shm-zlib") and not options.no_graphics) or
+probe_shm = ((requested in ("shm", "shm-zlib", "shm-png8") and not options.no_graphics) or
              (negotiate and not mbps and sys.platform in ("darwin", "linux")))
 refused = options.shm_reader in ("reject", "false-ok")
 shared = probe_shm and not refused
-indexed = requested == "png8"
+indexed = requested == "png8" or shared_png
+indexed_images = IndexedImages() if indexed and (shared_png or options.check_trace or options.check_motion) else None
 areas = None
 if options.sample_areas is not None:
     from frame_areas import AreaSamples
-    if not (field and composite and shared and options.check_trace and options.expect_timer) or (
+    if not (field and composite and shared and not indexed and options.check_trace and options.expect_timer) or (
             options.shm_reader or options.check_marks or options.resize or mbps or settings.get("adaptive", "0") != "0"):
         parser.error("--sample-areas needs --check-trace, --expect-timer and an unpaced, fixed, unmarked Filtered field on shared RGB")
     path = options.sample_areas
@@ -204,8 +208,6 @@ if probe_shm:
         parser.error("shared memory requires normal payload checks without row edits or split uploads")
     if shm_error and options.check_trace:
         parser.error("failed runs have no trace")
-    reader = Reader(options.shm_reader, compressed=requested == "shm-zlib",
-                    check_marks=bool(options.check_marks), area_samples=areas)
 if options.no_png and (not probe_png or options.timing_only):
     parser.error("--no-png requires a PNG probe")
 if options.check_trace and (not options.rust or options.no_graphics or png_error or options.timing_only
@@ -247,6 +249,17 @@ if options.resize:
     if not field and rows * COLUMNS != ROWS * cols:
         parser.error("only the Rust field accepts a change in aspect ratio in this test")
     resize = struct.pack("HHHH", rows, cols, cols * CELL_WIDTH, rows * CELL_HEIGHT)
+
+if probe_shm:
+    png_sizes = None
+    if shared_png:
+        scale = float(settings.get("scale", 0.375 if field else 0.5))
+        png_sizes = {field_raster(COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT, scale)}
+        if resize:
+            png_sizes.add(field_raster(cols * CELL_WIDTH, rows * CELL_HEIGHT, scale))
+    reader = Reader(options.shm_reader, compressed=requested == "shm-zlib",
+                    check_marks=bool(options.check_marks), area_samples=areas,
+                    indexed_images=indexed_images, png_sizes=png_sizes)
 
 trace = None
 if options.check_trace:
@@ -360,8 +373,7 @@ if (auto or indexed or probe_shm) and not options.timing_only:
         for m in GRAPHICS.finditer(output):
             if b"i=32," in m[1] and b"a=q" in m[1]:
                 query = base64.b64decode(m[2], validate=True)
-                if query[25] != (3 if indexed else 2):
-                    problems.append("PNG probe color type does not match the requested format")
+                decode_png(query, indexed=indexed, probe=True)
 if shm_error:
     stall = options.shm_reader == "stall"
     reason = b"did not release shared image" if stall else b"no Kitty shared memory confirmation"
@@ -369,6 +381,8 @@ if shm_error:
         problems.append("failed to exit and restore the screen after a shared memory error")
     if len(frames) != int(stall) or (stall and b"a=d,d=I,i=2," not in output):
         problems.append("unexpected placement or missing image deletion on a stalled transfer")
+    if not stall and any(b"a=q" not in cmd[1] for cmd in GRAPHICS.finditer(output)):
+        problems.append("sent an image despite a failed shared memory query")
 elif png_error:
     if status != 1 or b"no Kitty PNG reply" not in output or LEFT_ALTERNATE_SCREEN not in output:
         problems.append("failed to exit and restore the screen on a rejected PNG query")
@@ -390,42 +404,8 @@ elif not options.timing_only:
     rows_edited = {}
     needs_edits = set()
     moved = resized = False
-    indexed_images = IndexedImages() if indexed and (options.check_trace or options.check_motion) else None
     marks, samples = {}, bytearray()
     sent, layers = {}, {}  # The bytes of each image that isn't placed yet, and what each layer got.
-
-    def png_size(data, image):
-        """Check PNG chunks, color model, filters and decoded scanline lengths."""
-        if data[:8] != b"\x89PNG\r\n\x1a\n":
-            raise ValueError("invalid PNG signature")
-        parts = []
-        pos = 8
-        tags = (b"IHDR", b"PLTE", b"IDAT", b"IEND") if indexed else (b"IHDR", b"IDAT", b"IEND")
-        for tag in tags:
-            length, kind = struct.unpack_from(">I4s", data, pos)
-            end = pos + 8 + length
-            crc, = struct.unpack_from(">I", data, end)
-            if kind != tag or crc != zlib.crc32(data[pos + 4:end]):
-                raise ValueError(f"invalid PNG {tag!r}")
-            parts.append(data[pos + 8:end])
-            pos = end + 4
-        width, height, depth, color, flags = struct.unpack(">IIBB3s", parts[0])
-        if not width or not height or depth != 8 or color not in ((3,) if indexed else (2, 6)) or flags != bytes(3):
-            raise ValueError("unexpected PNG dimensions or format")
-        rows = zlib.decompress(parts[-2])
-        stride = 1 + width * {2: 3, 3: 1, 6: 4}[color]
-        filters = (b"\x00" if indexed else b"\x01") * height
-        if len(rows) != stride * height or rows[::stride] != filters or parts[-1] or pos != len(data):
-            raise ValueError("unexpected PNG scanlines or trailing data")
-        if indexed:
-            if len(parts[1]) != 3 * 256:
-                raise ValueError("expected a full RGB palette")
-            if indexed_images:
-                indices = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride))
-                indexed_images.upload(image, (width, height), parts[1], indices)
-                if options.check_marks:
-                    marks[image] = indices.translate(parts[1][1::3])
-        return width, height
 
     def finish(keys, chunks):
         """An upload's last part has come: the image is as large as it says, and is kept."""
@@ -435,15 +415,24 @@ elif not options.timing_only:
         if shared:
             if areas and sent:
                 problems.append("multiple pending RGB uploads prevent matching areas to camera slots")
-            if keys["t"] != "s" or pixels.decode("ascii") not in reader.frames:
+            name = pixels.decode("ascii")
+            if keys["t"] != "s" or name not in reader.frames:
                 problems.append("expected a validated shared object")
-            width, height = int(keys["s"]), int(keys["v"])
+                return
+            if shared_png:
+                width, height = indexed_images.bind(name, image)
+            else:
+                width, height = int(keys["s"]), int(keys["v"])
             if options.check_marks:
-                marks[image] = reader.marks.pop(pixels.decode("ascii"))
+                marks[image] = reader.marks.pop(name)
         elif keys["f"] == "100":
             if "o" in keys or keys["a"] != "t" or not png:
                 problems.append(f"unexpected PNG transfer: {keys}")
-            width, height = png_size(pixels, image)
+            (width, height), palette, indices = decode_png(pixels, indexed=indexed)
+            if indexed_images:
+                indexed_images.upload(image, (width, height), palette, indices)
+                if options.check_marks:
+                    marks[image] = indices.translate(palette[1::3])
         else:
             if auto and keys.get("o") != "z":
                 problems.append("expected zlib fallback")
@@ -525,12 +514,14 @@ elif not options.timing_only:
             previous = placements.get((image, keys["p"]))
             if "c" in keys:
                 c, r = int(keys["c"]), int(keys["r"])
-                if field and image in sent:
-                    expected_size = field_raster(c * CELL_WIDTH, r * CELL_HEIGHT, float(settings.get("scale", 0.375)))
+                needs_fresh = field or shared_png
+                if needs_fresh and image in sent:
+                    scale = float(settings.get("scale", 0.375 if field else 0.5))
+                    expected_size = field_raster(c * CELL_WIDTH, r * CELL_HEIGHT, scale)
                     if (width, height) != expected_size:
-                        problems.append(f"field raster {width}x{height} does not match {expected_size} at {c}x{r}")
+                        problems.append(f"sample raster {width}x{height} does not match {expected_size} at {c}x{r}")
                 # The old image may be stretched for a tick. Wait for a new one.
-                if options.resize and (c, r) == (cols, rows) and (not field or image in sent):
+                if options.resize and (c, r) == (cols, rows) and (not needs_fresh or image in sent):
                     resized = True
                 if previous and any(previous[name] != keys[name] for name in "xywh"):
                     moved = True

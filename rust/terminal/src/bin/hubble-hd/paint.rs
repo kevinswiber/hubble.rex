@@ -71,7 +71,7 @@ impl Painter {
             } else {
                 Encoder::default()
             },
-            palette: (config.format == Format::Png8).then(Palette::new),
+            palette: matches!(config.format, Format::Png8 | Format::ShmPng8).then(Palette::new),
             band_limit,
         }
     }
@@ -102,7 +102,7 @@ impl Painter {
         let mut encode = |mut pixels: Vec<u8>| -> io::Result<_> {
             let paint = start.elapsed();
             let cpu = thread_cpu(self.config.trace);
-            if self.config.format.is_shared() {
+            if matches!(self.config.format, Format::Shm | Format::ShmZlib) {
                 let (image, frame) = if self.config.format == Format::ShmZlib {
                     shared::Prepared::upload_zlib(
                         &mut self.encoder,
@@ -131,14 +131,30 @@ impl Painter {
                     crc.update(indices);
                     png8_crc32 = Some(crc.sum());
                 }
-                let image = self.encoder.upload_indexed_png(
-                    &mut bytes,
-                    id,
-                    size[0],
-                    size[1],
-                    indices,
-                    Palette::COLORS,
-                )?;
+                let image = if self.config.format == Format::ShmPng8 {
+                    let count = indices.len();
+                    pixels.truncate(count);
+                    let (image, frame) = shared::Prepared::upload_indexed_png(
+                        &mut self.encoder,
+                        &mut bytes,
+                        id,
+                        size[0],
+                        size[1],
+                        pixels,
+                        Palette::COLORS,
+                    )?;
+                    shared = Some(frame);
+                    image
+                } else {
+                    self.encoder.upload_indexed_png(
+                        &mut bytes,
+                        id,
+                        size[0],
+                        size[1],
+                        indices,
+                        Palette::COLORS,
+                    )?
+                };
                 ends.push_back(bytes.len());
                 return Ok((image, paint, cpu));
             }

@@ -228,6 +228,10 @@ The [timing report](pose-tracking.md#how-long-did-one-pose-repeat) now tracks ga
 
 With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-between-ticks) raised the simulated phone sender from 20.7 to 27.4 images/s at the same scale and quality. That consumed more of the budget and 3.2 more percentage points of one CPU core. Leave pacing off by default. For a remote comparison, hold the pane, viewer, scale and encoding fixed, then compare uncapped PNG8 with the 20 Mb/s cap. Measure both actual traffic and how promptly the display stops.
 
+## 38. Hand the same PNG8 to Rex through shared memory · server check complete
+
+[Four 26-second runs](rex-shared-png8.md) reduced Rex server CPU by 19.0% and the combined cost of Hubble and the server by 6.2%. All four sent the same 779 camera positions at 30 Hz. Keep `format=shm-png8` as a command-line experiment. The next [phone comparison](rex-shared-png8.md#next-viewer-check) should change only the handoff, keep inline pacing off and include the time until dismissal. Leave the Lua launcher and automatic transfer unchanged.
+
 ## Next comparison
 
 **Separate timing artifacts from playback.** [Most gaps over two periods](rex-stored.md#did-the-measurement-affect-the-gaps) in the last series began near a periodic window and client check. Record the actual check times and offset their schedule across trials. Keep the input and ownership guards. Compare the preselected timing bands as well as the entire flight.

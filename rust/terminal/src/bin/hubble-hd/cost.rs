@@ -51,12 +51,55 @@ fn shared_images_match_decoded_png() {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn compare_pixels(scene: &str) {
+#[test]
+fn shared_indexed_png_matches_inline_after_reuse_and_resize() {
     use crate::{
-        config::Config,
+        config::{Config, Format},
         paint::{Layer, Painter, Request},
     };
+    let mut painters = ["format=png8", "format=shm-png8"].map(|format| {
+        let args = ["mode=filtered", "scene=stars", "seed=3", format, "--trace"];
+        Painter::new(Config::parse(args.into_iter()).unwrap(), None)
+    });
+    for (i, viewport) in [[320, 200], [320, 200], [512, 260], [260, 120]]
+        .into_iter()
+        .enumerate()
+    {
+        let request = Request {
+            at: i as f64,
+            id: 2,
+            viewport,
+            layer: Layer::Composite,
+            initial: i == 0,
+        };
+        let [direct, local] = painters
+            .each_mut()
+            .map(|p| p.prepare(request, Vec::new()).unwrap());
+        assert_eq!(local.size, direct.size);
+        assert!(direct.png8_crc32.is_some());
+        assert_eq!(local.png8_crc32, direct.png8_crc32);
+        let expected = inline_png(&direct.bytes);
+        assert_eq!(&expected[37..41], b"PLTE");
+        assert_eq!(read_shared(local, Format::ShmPng8), expected);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn inline_png(bytes: &[u8]) -> Vec<u8> {
     use base64::{Engine, engine::general_purpose::STANDARD};
+    std::str::from_utf8(bytes)
+        .unwrap()
+        .split_terminator("\x1b\\")
+        .flat_map(|cmd| STANDARD.decode(cmd.split_once(';').unwrap().1).unwrap())
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn compare_pixels(scene: &str) {
+    use crate::{
+        config::{Config, Format},
+        paint::{Layer, Painter, Request},
+    };
     let painter = |format, stored: bool| {
         let args = ["mode=filtered", "scale=0.375", format, scene, "--trace"];
         let options = args.into_iter().chain(stored.then_some("--stored-blocks"));
@@ -84,12 +127,7 @@ fn compare_pixels(scene: &str) {
         assert_eq!(png.size, stored.size);
         let [width, height] = raw.size.map(|v| v as usize);
         let stride = width * 3;
-        let payload = |command: &str| STANDARD.decode(command.split_once(';').unwrap().1).unwrap();
-        let data: Vec<u8> = std::str::from_utf8(&png.bytes)
-            .unwrap()
-            .split_terminator("\x1b\\")
-            .flat_map(payload)
-            .collect();
+        let data = inline_png(&png.bytes);
         // This encoder produces a single IDAT just after the 13-byte IHDR.
         assert_eq!(&data[37..41], b"IDAT");
         let end = 41 + u32::from_be_bytes(data[33..37].try_into().unwrap()) as usize;
@@ -100,9 +138,9 @@ fn compare_pixels(scene: &str) {
                 .unwrap(),
             rows.len()
         );
-        let pixels = read_shared(raw, false);
+        let pixels = read_shared(raw, Format::Shm);
         for (frame, verbatim) in [(compressed, false), (stored, true)] {
-            let packed = read_shared(frame, true);
+            let packed = read_shared(frame, Format::ShmZlib);
             let mut decoded = vec![0; height * stride];
             assert_eq!(
                 libdeflater::Decompressor::new()
@@ -143,7 +181,8 @@ fn compare_pixels(scene: &str) {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn read_shared(upload: crate::paint::Upload, compressed: bool) -> Vec<u8> {
+fn read_shared(upload: crate::paint::Upload, format: crate::config::Format) -> Vec<u8> {
+    use crate::config::Format;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use rustix::{mm, shm};
     let command = std::str::from_utf8(&upload.bytes)
@@ -154,8 +193,12 @@ fn read_shared(upload: crate::paint::Upload, compressed: bool) -> Vec<u8> {
     let name = String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap();
     let frame = upload.shared.unwrap();
     let len = frame.pixel_bytes();
-    assert!(header.contains(&format!(",t=s,S={len},f=24,")));
-    assert_eq!(header.contains(",o=z,"), compressed);
+    if format == Format::ShmPng8 {
+        assert!(header.ends_with(&format!(",t=s,S={len},f=100,q=2")));
+    } else {
+        assert!(header.contains(&format!(",t=s,S={len},f=24,")));
+        assert_eq!(header.contains(",o=z,"), format == Format::ShmZlib);
+    }
     let mut lease = frame.publish().unwrap();
     assert!(!lease.released().unwrap());
     let fd = shm::open(&name, shm::OFlags::RDONLY, shm::Mode::empty()).unwrap();

@@ -7,6 +7,13 @@ use std::io::{self, Read, Write};
 
 pub const AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
+fn require_shared_memory() -> io::Result<()> {
+    if !AVAILABLE {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(())
+}
+
 /// No kernel object exists while an image is queued or being discarded.
 #[must_use]
 pub struct Prepared {
@@ -45,6 +52,26 @@ impl Prepared {
         Ok((Image { id, width, height }, frame))
     }
 
+    /// Prepare the same indexed PNG as [Encoder::upload_indexed_png].
+    /// The object contains a complete PNG, including its dimensions and palette.
+    pub fn upload_indexed_png(
+        encoder: &mut Encoder,
+        command: &mut Vec<u8>,
+        id: u32,
+        width: u32,
+        height: u32,
+        indices: Vec<u8>,
+        palette: &[[u8; 3]],
+    ) -> io::Result<(Image, Self)> {
+        require_shared_memory()?;
+        let image = encoder.indexed_png(id, width, height, &indices, palette)?;
+        // Give the encoder the old index storage for its next scanlines.
+        // The prepared upload owns the complete PNG until publication.
+        let png = std::mem::replace(&mut encoder.png, indices);
+        let frame = Self::payload(command, id, png, false, format_args!("f=100"))?;
+        Ok((image, frame))
+    }
+
     /// Buffer a one-pixel query. Require both a positive response and release.
     pub fn query(command: &mut Vec<u8>, id: u32) -> io::Result<Self> {
         Self::command(command, id, [1, 1], vec![0; 3], true, None)
@@ -62,6 +89,14 @@ impl Prepared {
         )
     }
 
+    /// Query this exact combination of indexed PNG and shared memory.
+    pub fn query_indexed_png(command: &mut Vec<u8>, id: u32) -> io::Result<Self> {
+        require_shared_memory()?;
+        let mut encoder = Encoder::default();
+        encoder.indexed_png(id, 1, 1, &[0], &[[0; 3]])?;
+        Self::payload(command, id, encoder.png, true, format_args!("f=100"))
+    }
+
     fn command(
         out: &mut Vec<u8>,
         id: u32,
@@ -70,9 +105,7 @@ impl Prepared {
         query: bool,
         encoder: Option<&mut Encoder>,
     ) -> io::Result<Self> {
-        if !AVAILABLE {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
+        require_shared_memory()?;
         let bits = 8 * channels(id, width, height, pixels.len())?;
         // f describes decoded pixels. S must cover exactly the bytes to read,
         // even when the OS rounds the allocation up to a page boundary.
@@ -80,10 +113,26 @@ impl Prepared {
             let data = compress(&mut encoder.compressor, &mut encoder.scratch, &pixels)?;
             pixels.clear();
             pixels.extend_from_slice(data);
-            "o=z,"
+            ",o=z"
         } else {
             ""
         };
+        Self::payload(
+            out,
+            id,
+            pixels,
+            query,
+            format_args!("f={bits},s={width},v={height}{encoding}"),
+        )
+    }
+
+    fn payload(
+        out: &mut Vec<u8>,
+        id: u32,
+        pixels: Vec<u8>,
+        query: bool,
+        format: std::fmt::Arguments<'_>,
+    ) -> io::Result<Self> {
         let size = u32::try_from(pixels.len()).map_err(|_| invalid())?;
         // 96 random bits in 29 characters including the slash, within Darwin's limit.
         let mut nonce = [0; 16];
@@ -92,7 +141,7 @@ impl Prepared {
         let (action, quiet) = if query { ('q', 0) } else { ('t', 2) };
         write!(
             out,
-            "\x1b_Ga={action},i={id},t=s,S={size},f={bits},s={width},v={height},{encoding}q={quiet};{}\x1b\\",
+            "\x1b_Ga={action},i={id},t=s,S={size},{format},q={quiet};{}\x1b\\",
             STANDARD.encode(&name)
         )?;
         Ok(Self { name, pixels })

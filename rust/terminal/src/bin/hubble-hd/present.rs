@@ -324,6 +324,11 @@ fn select_format(config: Config, out: &mut impl Write) -> io::Result<Format> {
         Format::ShmZlib if !saver_terminal::shared_zlib_supported(out)? => Err(io::Error::other(
             "no Kitty shared memory confirmation for zlib (try format=auto)",
         )),
+        Format::ShmPng8 if !saver_terminal::shared_indexed_png_supported(out)? => {
+            Err(io::Error::other(
+                "no Kitty shared memory confirmation for indexed PNG (try format=png8)",
+            ))
+        }
         format => Ok(format),
     }
 }

@@ -1,4 +1,4 @@
-//! Non-interlaced truecolor and indexed PNGs for inline Kitty transfers.
+//! Non-interlaced truecolor and indexed PNGs for Kitty transfers.
 use super::{Encoder, Image, channels, chunks, compress, invalid};
 use std::io::{self, Write};
 
@@ -41,12 +41,9 @@ impl Encoder {
                 *d = value.wrapping_sub(left);
             }
         }
-        self.finish_png(
-            out,
-            Image { id, width, height },
-            if n == 3 { 2 } else { 6 },
-            &[],
-        )
+        let image = Image { id, width, height };
+        self.finish_png(&image, if n == 3 { 2 } else { 6 }, &[])?;
+        self.send_png(out, image)
     }
 
     /// Upload one byte per pixel and a palette of 1 to 256 opaque RGB colors.
@@ -55,6 +52,19 @@ impl Encoder {
     pub fn upload_indexed_png(
         &mut self,
         out: &mut impl Write,
+        id: u32,
+        width: u32,
+        height: u32,
+        indices: &[u8],
+        palette: &[[u8; 3]],
+    ) -> io::Result<Image> {
+        let image = self.indexed_png(id, width, height, indices, palette)?;
+        self.send_png(out, image)
+    }
+
+    /// Finish the PNG in the encoder's buffer before choosing a transport.
+    pub(super) fn indexed_png(
+        &mut self,
         id: u32,
         width: u32,
         height: u32,
@@ -83,24 +93,19 @@ impl Encoder {
             dst[0] = 0; // Adjacent palette indices need not be similar.
             dst[1..].copy_from_slice(src);
         }
-        self.finish_png(out, Image { id, width, height }, 3, palette)
+        let image = Image { id, width, height };
+        self.finish_png(&image, 3, palette)?;
+        Ok(image)
     }
 
-    fn finish_png(
-        &mut self,
-        out: &mut impl Write,
-        image: Image,
-        color: u8,
-        palette: &[[u8; 3]],
-    ) -> io::Result<Image> {
-        let Image { id, width, height } = image;
+    fn finish_png(&mut self, image: &Image, color: u8, palette: &[[u8; 3]]) -> io::Result<()> {
         let zlib = compress(&mut self.compressor, &mut self.scratch, &self.png)?;
         // Reuse the scanline buffer. PNG already wraps zlib, so omit o=z.
         self.png.clear();
         self.png.extend(b"\x89PNG\r\n\x1a\n");
         let mut header = [0; 13];
-        header[..4].copy_from_slice(&width.to_be_bytes());
-        header[4..8].copy_from_slice(&height.to_be_bytes());
+        header[..4].copy_from_slice(&image.width.to_be_bytes());
+        header[4..8].copy_from_slice(&image.height.to_be_bytes());
         header[8] = 8;
         header[9] = color;
         chunk(&mut self.png, b"IHDR", &header)?;
@@ -108,8 +113,11 @@ impl Encoder {
             chunk(&mut self.png, b"PLTE", palette.as_flattened())?;
         }
         chunk(&mut self.png, b"IDAT", zlib)?;
-        chunk(&mut self.png, b"IEND", &[])?;
-        write!(out, "\x1b_Ga=t,t=d,f=100,i={id},")?;
+        chunk(&mut self.png, b"IEND", &[])
+    }
+
+    fn send_png(&self, out: &mut impl Write, image: Image) -> io::Result<Image> {
+        write!(out, "\x1b_Ga=t,t=d,f=100,i={},", image.id)?;
         chunks(out, &self.png, false)?;
         Ok(image)
     }
