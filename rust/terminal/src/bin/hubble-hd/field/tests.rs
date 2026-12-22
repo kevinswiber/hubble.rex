@@ -179,6 +179,59 @@ fn compare_phone_scales() {
     }
 }
 
+/// Isolate sampling time from portrait readiness. Use the same prepared
+/// field for all three views before advancing the camera to the next slot.
+#[test]
+#[ignore = "manual PNG8 replay of the 30 Hz phone handoff"]
+fn compare_phone_clocks() {
+    use crate::{
+        camera::{grid, samples},
+        palette::Palette,
+    };
+    use std::time::Duration;
+
+    let size = samples(grid([1219, 2070], 1.), 0.25);
+    let mut field = Field::new(3, FieldOptions::default());
+    let mut palette = Palette::new();
+    let period = Duration::from_secs_f64(1. / 30.);
+    let checksum = |indices: &[u8]| {
+        let mut crc = libdeflater::Crc::new();
+        crc.update(&size[0].to_be_bytes());
+        crc.update(&size[1].to_be_bytes());
+        crc.update(Palette::COLORS.as_flattened());
+        crc.update(indices);
+        crc.sum()
+    };
+    println!(
+        "\nslot,scheduled_ns,pose_us,scheduled_crc32,trace_crc32,ideal_crc32,trace_pixels,ideal_pixels"
+    );
+    for slot in 0..779 {
+        let scheduled = period * slot;
+        let at = scheduled.as_secs_f64();
+        let pose_us = (at * 1e6).round() as u64;
+        prepare_at(&mut field, at);
+        let mut rgb = field.render(size, at).pixels.into_flattened();
+        let reference = palette.indices(&mut rgb);
+        let mut sample = |t| {
+            let mut pixels = field.render(size, t).pixels.into_flattened();
+            let indices = palette.indices(&mut pixels);
+            let changed = indices
+                .iter()
+                .zip(reference)
+                .filter(|(a, b)| a != b)
+                .count();
+            (checksum(indices), changed)
+        };
+        let (trace, trace_pixels) = sample(Duration::from_micros(pose_us).as_secs_f64());
+        let (ideal, ideal_pixels) = sample(f64::from(slot) / 30.);
+        println!(
+            "{slot},{},{pose_us},{},{trace},{ideal},{trace_pixels},{ideal_pixels}",
+            scheduled.as_nanos(),
+            checksum(reference)
+        );
+    }
+}
+
 /// Compare both the image and the signed change to the next image.
 /// A dimmer star and a star that flickers have different effects here.
 fn scale_errors(pane: Size, now: &[Raster<3>; 2], next: &[Raster<3>; 2]) -> [f64; 5] {

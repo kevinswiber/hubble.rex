@@ -44,9 +44,31 @@ A second check asked Rex itself for replies. The [Rex release notes](https://www
 | 297 × 505 indexed | 23.50 s | 99,187 | 132,700 | 76 |
 | 759 × 444 full color | 26.00 s | 569,830 | 762,213 | 77 |
 
-**The saved images and the timed flights are separate controls.** At 23.5 seconds, the saved 297 × 505 PNG had 99,187 bytes and the timed PNG had 99,188. At 12.5 seconds both used 85,600 bytes, yet the saved source checksum was `868368955` and all four timed runs gave `1620884830`. As in the [smaller phone comparison](rendering-decisions.md#do-repeated-flights-send-the-same-images), the exports used exact quarter seconds, synchronous painting and an earlier build. The running clock rounds each period to 33,333,333 ns. We cannot attribute the differences to one of those factors. Compare each transport against its own matched control.
+**The saved images and the timed flights are separate controls.** At 23.5 seconds, the saved 297 × 505 PNG had 99,187 bytes and the timed PNG had 99,188. At 12.5 seconds both used 85,600 bytes, yet the saved source checksum was `868368955` and all four timed runs gave `1620884830`. A [clock replay](#which-timestamp-recreates-the-image) explains how both can be correct.
 
 A VT capture of the pane contained the text marker and no image commands for either path. That capture cannot establish what a graphical client received. The timed flights use quiet uploads (`q=2`). They require a successful indexed shared-memory query and its release before the first transfer. We also exercised refusal, a positive reply without release, a stalled reader, resize, input and hangup with the test terminal.
+
+## Which timestamp recreates the image?
+
+**Use the scheduled slot and the renderer’s period for exact image comparisons.** The [clock replay](../rust/terminal/src/bin/hubble-hd/field/tests.rs) reproduced all **779** timed source checksums. Repainting at the microsecond printed in the trace reproduced only **106**, even though just **0.0044%** of the pixels changed. A checksum can detect a one-pixel difference without saying how it looked.
+
+The animation clock stores one 30 Hz period as 33,333,333 nanoseconds. At normal speed the camera starts at slot zero and advances by this period on each scheduled step. The CSV trace rounds the resulting camera time to the nearest microsecond. It remains useful for matching runs on the same grid. For an exact replay, recover the slot first and multiply it by the integer period. Preserve skipped slots. This recipe applies to these uncapped, fixed-rate flights.
+
+| Time supplied to the painter | Frames matching all four timed runs | Pixels changed out of 116,838,315 | Most changed in one frame |
+| --- | ---: | ---: | ---: |
+| Slot × 33,333,333 ns | 779 | 0 | 0 |
+| Printed `pose_us` | 106 | 5,150 | 32 |
+| Slot ÷ 30 seconds | 223 | 3,050 | 28 |
+
+At slot 375, sampling exactly at 12.5 seconds moves the camera clock forward by 125 ns. **One pixel** changed. At slot 705, advancing by 235 ns to 23.5 seconds changed **five pixels**. Both exact-quarter-second checksums matched the earlier exports. Changing only the sampling time was enough to reproduce the discrepancy. These differences provide no evidence for a visible pause or a sustained color shift.
+
+We prepared the field synchronously once per slot, held its scene state fixed, and painted all three times using the same 256 distinct palette colors. We counted differing indices directly. Check `scheduled_crc32` in the [replay rows](rex-png8-clock.csv) against `png8_crc32` at each `pose_us` in the [timed images](rex-shared-png8-poses.csv) where `rex_a1_us` is populated. The other CRC columns give the results of repainting at the printed and ideal times. The two pixel columns compare those frames with the scheduled one.
+
+To repeat on the same release profile without a terminal or viewer, run this from the project root.
+
+```fish
+cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::compare_phone_clocks -- --ignored --exact --nocapture --test-threads=1
+```
 
 ## Repeat the comparison
 

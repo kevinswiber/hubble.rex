@@ -780,9 +780,15 @@ Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the resu
 
 ## Does PNG8 need to pass through the terminal as text?
 
-**Only the name needs to travel through the PTY when the local reader supports shared PNG.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1,786 to 425 µs per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.
+**Hubble can send the shared object’s name and metadata through the PTY.** In [four flights at the phone pane size](rex-shared-png8.md), sending a PNG through shared memory cut the time in uploads from 1,786 to 425 µs per image, including publication. Total CPU fell 6.2%. Painting alone still took about 9.7 ms of CPU per image. The sender cannot infer the downstream picture rate from the size of its commands.
 
 Keep inline PNG8 as the phone recommendation. The experimental Rust command can test the handoff at fixed image quality. Before considering it for the launcher, measure a real viewer's traffic and time to catch up after exit. A local reader that unlinks promptly can leave the sender unaware of a queue downstream.
+
+## Can a color table speed up large galaxies?
+
+**Keep the direct calculation.** A trial computed the tinted value of each possible input byte once per RGB channel for projected disks with a radius of at least 48 pixels. The next step looked up each channel after interpolation and added it to the background as before. The intent was to replace thousands of multiplies and conversions with three 256-byte tables.
+
+In the [fixed camera profile](rust-field.md#reproduce-the-checks) on the same M4 Max on AC, mean CPU for all four drawing layers rose from 3.268 to 3.525 ms per pose. The large galaxy layer alone went from 1.471 to 1.631 ms. All [180 reference checksums](field-poses.csv) and the eight portrait preparations matched at detail 2 with seed 3. This was a single control followed by one candidate. It missed the 3% improvement required to try the reverse order, so we removed the table and draw no conclusion about other machines.
 
 ## What to record next
 
