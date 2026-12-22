@@ -18,7 +18,7 @@
 
 The [server profile](rex-server-profile.md) found the compressor in 83.8% of running samples during raw Rust playback. Precompressing changes where that work happens. It still leaves Rex with a new 759 × 444 image for almost every camera position. LuaJIT usually places a crop over a layer Rex already has. The programs also differ in their artwork and camera motion. Only the two Rust rows isolate the transfer change.
 
-Against LuaJIT, compressed Rust saved 3.50 points in the saver and added 9.04 in the server and **10.02 in the Mac app**. The largest remaining difference is now in the viewer. We'd need its own profile to tell which functions cost the most. The [earlier marked test](rex-transfers.md) saw almost identical app CPU for the two Rust paths, so don't assume the small app difference between them will repeat.
+Against LuaJIT, compressed Rust saved 3.50 points in the saver and added 9.04 in the server and **10.02 in the Mac app**. A [separate profile of the app](rex-app-profile.md) found that decoding zlib took about nine extra points of a core with either Rust transfer. Its main thread used less CPU with Rust. The [earlier marked test](rex-transfers.md) saw almost identical app CPU for the two Rust paths, so don't assume the small app difference between them will repeat.
 
 ## When compression helped
 

@@ -22,7 +22,7 @@ One server-only Xcode Time Profiler recording covered both programs in the same 
 
 Every compressor sample included `finishCompressedRewriteLocked` above `parzlib.(*Encoder).compress` on the server stack. Of those 12,001 samples, 11,667 included Go's `compress/flate` and 334 included the Adler-32 checksum routine. The innermost frame alone was `compress/flate.(*fastEncL6).encode` in 7,984 samples. The function name doesn't establish a user-configurable compression level. Base64 appeared in 771 of the 14,320 samples. Counts at different depths can overlap.
 
-**The Mac app is a separate question.** In the [four longer runs](rex-engines.md#where-the-cpu-went) the server accounted for 84% of the extra Rex CPU. The app added 7.9 percentage points. It has to consume a stream of new images. Decoding and updating textures are plausible costs. We haven't sampled the app's stacks. Its CPU actually fell slightly during the server's busiest stretch.
+**The Mac app decodes the images.** In the [four longer runs](rex-engines.md#where-the-cpu-went) the server accounted for 84% of the extra Rex CPU. The app added 7.9 percentage points. A [later app profile](rex-app-profile.md) found the biggest increase on the terminal thread in the zlib decoder. During the bright approach the decoder used more CPU while the main thread used less.
 
 ## Two checks on the explanation
 

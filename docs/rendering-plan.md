@@ -4,7 +4,7 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Current choice, 21 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
+**Current choice, 22 December 2026.** Measure the complete Rust saver with `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer). The field is opt-in. The installed plugin and the no-argument Dense study are unchanged.
 
 **On a Mac**, keep 0.375 for fine stars. Try [`format=shm-zlib`](rex-transfers.md) to lower server CPU at the same quality if Hubble has room to do the compression. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
 
@@ -182,7 +182,7 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 ## 26. Locate the additional Rex CPU · server profiled
 
-**Compression dominates the server when the Mac watches.** The [profile](rex-server-profile.md) found 12,001 of 14,320 running samples in the compressor during the full Rust flight. We saw none there with LuaJIT. An unattached server also had a much smaller CPU difference. The app itself still needs a separate profile. Rex [acknowledged the inline PNG samples](rex-traffic.md#does-rex-refuse-these-pngs) at both phone scales and the Mac reference size.
+**Compression dominates the server when the Mac watches.** The [profile](rex-server-profile.md) found 12,001 of 14,320 running samples in the compressor during the full Rust flight. We saw none there with LuaJIT. An unattached server also had a much smaller CPU difference. We [profiled the app separately](rex-app-profile.md). Rex [acknowledged the inline PNG samples](rex-traffic.md#does-rex-refuse-these-pngs) at both phone scales and the Mac reference size.
 
 ## 27. Move compression into Hubble · complete
 
@@ -200,11 +200,15 @@ In [four unmarked flights](rex-engines.md), Rust cut peak saver memory by 77% an
 
 **Keep the visual difference in the comparison.** With the same seed and settings, Rust put [2.26 times as many distant galaxy centers](field-density.md) inside the frame. The Mac reader found about 30% more area changing per update. Reducing `crowd` to 0.5 saved 17.3% of the compressed bytes at common camera times and 2.8% of Hubble's own CPU. This test didn't measure an attached viewer. Keep `crowd=1` for the reference picture.
 
+## 31. Locate the additional Mac app CPU · complete
+
+**Both Rust paths pay for decoding.** The [Mac profile](rex-app-profile.md) put zlib at 4.6% of a core with LuaJIT, 13.3% with raw Rust and 13.8% with compressed Rust. All those samples ran on the terminal thread. Main-thread CPU fell with Rust. LuaJIT spent less time decoding overall, but it did much of that work in short bursts near the [recurring window holds](lua-uploads.md).
+
 ## Next comparison
 
-**Where does the Mac app spend the extra ten points of CPU?** Profile the viewer separately with LuaJIT and the compressed Rust field. Keep the same pane, seed, scale, unmarked images and power source. Use the raw Rust path as a control. Distinguish image decoding, copying and drawing only where the stacks support it. Include the approach and the recurring LuaJIT holds. Check CPU without the profiler before drawing a conclusion. A 30 Hz control at the same scale would test how much of the cost scales with frame rate.
+**Can we cut the cost of decoding without changing the image?** Compare the current level 1 stream with zlib stored blocks on identical RGB frames. Check decoded pixels, encoder and decoder CPU, and the payload. A stored stream carries nearly every raw byte. Keep this as a local experiment. A win in a decoder alone needs to survive transport and rendering before it can inform a setting.
 
-If the app spends substantial time handling the image data, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
+With one viewer, compare `crowd=1` with `crowd=0.5` at the same scale and frame rate. This holds the number of pixels per frame constant while changing how well they compress. Test 30 Hz separately at fixed scale to measure the effect of fewer frames. Keep `format=shm-zlib` opt-in. Before changing automatic selection, measure a slower host and a real remote viewer, including the time until the remote window catches up after dismissal.
 
 ## Follow-up comparisons
 

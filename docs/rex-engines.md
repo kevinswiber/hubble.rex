@@ -21,7 +21,7 @@ For a direct comparison that also includes `format=shm-zlib`, see the [six-fligh
 
 LuaJIT usually moves crops over images the terminal already holds. Rust Filtered paints a new 759 × 444 composite for nearly every tick. Both Rust runs handed about 2.73 GB of raw RGB to the local server through shared memory. That says little about [how much the server sent to the viewer](rex-traffic.md#from-the-saver-to-the-mac-app). The exit summaries showed 60 fresh images per second and no late intervals above 25 ms. A controller watching Hubble's own timing has little reason to reduce the rate in this case.
 
-The [server profile](rex-server-profile.md) found 84% of running server samples in the zlib compressor during the Rust flight. The smaller increase in the Mac app remains unexplained. Rex also [accepted all 27 full-size inline PNG samples](rex-traffic.md#does-rex-refuse-these-pngs). In a separate [Rust transfer comparison](rex-transfers.md), compressing before publication reduced combined CPU by 7.0% over 29 seconds. The measurements here still use the default transfer.
+The [server profile](rex-server-profile.md) found 84% of running server samples in the zlib compressor during the Rust flight. A [separate app profile](rex-app-profile.md) traced the biggest increase to decoding on the terminal thread. Rex also [accepted all 27 full-size inline PNG samples](rex-traffic.md#does-rex-refuse-these-pngs). In a separate [Rust transfer comparison](rex-transfers.md), compressing before publication reduced combined CPU by 7.0% over 29 seconds. The measurements here still use the default transfer.
 
 ### Ten seconds would have reversed the answer
 

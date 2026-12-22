@@ -32,6 +32,19 @@ The [server profile](rex-server-profile.md) put 84% of running server samples in
 
 **A viewer changes the result.** In a separate nine-second opening on a private Rex server without an app, each mode sent 541 frames. Server CPU was 11.9% raw, 14.8% compressed shared and 24.7% inline. That test would have picked raw. The CLI's `rex block stream` command still reported “not implemented” on the measured build. We used the Mac app for the comparison above.
 
+## Does a larger payload mean more work in the Mac app?
+
+**The compressed images more than doubled in size during the approach, yet the app used less CPU in both flights.** The server used more. Hubble sent 60 images a second in each interval, always 759 × 444 RGB pixels.
+
+| Interval | Compressed data per flight | MB/s | Server CPU, runs 2 / 4 | Mac app CPU, runs 2 / 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Opening, 1–10 s | 151,157,593 bytes in 540 images | 16.80 | 17.32% / 17.38% | 39.57% / 39.60% |
+| Bright approach, 25–28 s | 110,111,234 bytes in 180 images | 36.70 | 21.17% / 21.20% | 37.53% / 35.62% |
+
+Both `shm-zlib` runs produced the same byte counts. These are the bytes Hubble put in shared memory. The scene changes too, so this comparison can't tell us what would happen if we compressed a particular image more tightly. It does show why we need to measure the viewer before treating [a less crowded sky](field-density.md#what-does-the-extra-density-cost) as a way to reduce its CPU.
+
+To check the table, take the last `shared_bytes` and `uploads` readings strictly before each endpoint in the [sender trace](#reproduce-and-read-the-numbers) and subtract the earlier reading. Divide by the interval in seconds for throughput. Average the corresponding [one-second CPU readings](rex-transfers-cpu.csv), weighted by `span_us`. The CPU clock started 5 and 14 ms after launch respectively. Each interval uses its own clock and excludes the endpoint.
+
 ## Did the pictures arrive?
 
 | Trial | Camera positions sent / read | Longest sender gap | Longest window gap | Window gaps over 25 ms |

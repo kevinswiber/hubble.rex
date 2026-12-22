@@ -22,6 +22,8 @@ There were exceptions in both directions. A sixth gap of 33.907 ms at 12.358 s h
 
 The evidence points to a delay after the sender handed off the bytes. It doesn't separate Rex's handling of a large image, client rendering and the window observer. It also doesn't show a universal size limit. A controller that sees only the sender's clock could miss the problem entirely.
 
+A later [profile of the Mac app](rex-app-profile.md#why-lower-average-cpu-can-still-mean-a-pause) found a series of short decoding bursts. Five 50 ms intervals contained 66 of the 77 zlib samples in seconds 11–13. They occurred around the same five points in the flight. We took the profile separately, so we still can't assign a particular window gap to a decoder call.
+
 ### How we paired the clocks
 
 The [other six flights](rex-complete.md) used unmodified programs. We took a disposable copy of the original script for this additional run. We recorded the start and end of the [placement and early upload](https://github.com/kevinswiber/hubble.rex/blob/135144e/hubble-hd.lua#L3372-L3382) and the [upload of a layer already due](https://github.com/kevinswiber/hubble.rex/blob/135144e/hubble-hd.lua#L3312-L3316) around each call to `send`. We held the timings in memory until exit. We excluded this instrumented copy from the CPU, startup and memory comparison.

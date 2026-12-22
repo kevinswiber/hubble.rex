@@ -679,6 +679,14 @@ Use sender timing to detect work that runs late or writes that block. Inferring 
 
 **Halving the background population helped image size more than CPU.** At 2,693 common camera times it reduced compressed shared bytes by 17.3%. Hubble's CPU fell from 52.9% of a core to 51.4% in a simulated terminal. Painting showed no consistent improvement between orders. During the bright approach the byte saving fell to 7.2%. Keep the fuller picture and offer `crowd` for people who prefer a sparser background. Don't assume changing this setting will cure remote stalls.
 
+## What does the viewer do with a full frame?
+
+**Compressing before the handoff helps the server. It leaves the viewer decoding nearly 60 new images every second.** The [Mac app profile](rex-app-profile.md) found about nine more points of a core inside zlib for either Rust option than for LuaJIT. The main thread spent less time working with Rust. The full app can use less CPU at the same time that the decoder uses more.
+
+**Check the distribution over time.** The [five busiest intervals](rex-app-profile.md#why-lower-average-cpu-can-still-mean-a-pause) for LuaJIT's decoder near second 11 followed the same pattern as its large layer replacements. Rust did more decoding per second with a lower peak per 50 ms. These runs used different clocks for the two observations and can't measure the delay between a particular write and a window change.
+
+**Count uploads and placements separately.** A run that ends on a key can have an extra upload. We saw 1,820 uploads and 1,819 placed images in an interrupted recording. [Hubble checks for dismissal](../rust/terminal/src/bin/hubble-hd/present.rs) after flushing the upload. Keep the run boundary outside the interval being compared, check the actual pane dimensions before profiling and let the recorder finish saving before evaluating counters.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.
