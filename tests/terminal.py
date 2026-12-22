@@ -36,7 +36,7 @@ import time
 import zlib
 
 from flight_profile import field_raster
-from png8_reader import IndexedImages, compact_palette, decode_png, marker_green
+from png8_reader import IndexedImages, compact_palette, decode_png, gradient_palette, marker_green
 
 LAYERS = {1: "deep", 2: "middle", 3: "near", 4: "pass", 5: "veil", 6: "through", 9: "stars"}
 GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
@@ -180,8 +180,9 @@ probe_shm = ((requested in ("shm", "shm-zlib", "shm-png8") and not options.no_gr
 refused = options.shm_reader in ("reject", "false-ok")
 shared = probe_shm and not refused
 indexed = requested == "png8" or shared_png
-compact = requested == "png8" and settings.get("palette") == "compact"
-expected_palette = compact_palette() if compact else None
+palette_name = settings.get("palette", "standard") if requested == "png8" else "standard"
+expected_palette = {"compact": compact_palette, "gradient": gradient_palette}.get(palette_name)
+expected_palette = expected_palette() if expected_palette else None
 indexed_images = IndexedImages() if indexed and (shared_png or options.check_trace or options.check_motion) else None
 areas = None
 if options.sample_areas is not None:
@@ -706,7 +707,7 @@ if not options.no_graphics and not png_error and not shm_error:
         if auto:
             selected = "shm" if shared else "png" if png else "zlib"
         pane = f"{COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}"
-        if fields.get("palette", "standard") != ("compact" if compact else "standard"):
+        if fields.get("palette", "standard") != palette_name:
             problems.append("unexpected palette in stats")
         for key, value in dict(expected_counts, format=selected, pane_px=pane, target_fps=fps,
                                resizes=int(bool(options.resize)), limit_reached=int(options.expect_timer)).items():

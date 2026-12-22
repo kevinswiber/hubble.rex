@@ -149,14 +149,14 @@ fn compare(compact: Option<Remap<'_>>) {
     for slot in 0..898 {
         let at = (period * slot).as_secs_f64();
         prepare_at(&mut field, at);
-        let mut index = |pixels: Vec<[u8; 3]>| {
+        let mut index = |pixels: Vec<[u8; 3]>, width| {
             let mut rgb = pixels.into_flattened();
-            let len = palette.indices(&mut rgb).len();
+            let len = palette.indices(&mut rgb, width).len();
             rgb.truncate(len);
             rgb
         };
         let original = Palette::COLORS;
-        let reference = index(field.render(large, at).pixels);
+        let reference = index(field.render(large, at).pixels, large[0]);
         let mut cases = vec![("large", large, reference, original)];
         if let Some((map, colors)) = compact {
             let reduced = cases[0].2.iter().map(|&i| map[usize::from(i)]).collect();
@@ -164,9 +164,19 @@ fn compare(compact: Option<Remap<'_>>) {
         } else {
             let view = field.render(small, at);
             cases.extend([
-                ("lift", small, index(sharpen(&view, true)), original),
-                ("narrow", small, index(sharpen(&view, false)), original),
-                ("base", small, index(view.pixels), original),
+                (
+                    "lift",
+                    small,
+                    index(sharpen(&view, true), small[0]),
+                    original,
+                ),
+                (
+                    "narrow",
+                    small,
+                    index(sharpen(&view, false), small[0]),
+                    original,
+                ),
+                ("base", small, index(view.pixels, small[0]), original),
             ]);
         }
         let mut current = Vec::new();

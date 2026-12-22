@@ -332,10 +332,10 @@ impl Stats {
             self.resizes,
             u8::from(self.limit_reached),
             config.seed,
-            if config.compact_palette {
-                "palette=compact "
-            } else {
-                ""
+            match config.palette {
+                crate::palette::PaletteKind::Standard => "",
+                crate::palette::PaletteKind::Compact => "palette=compact ",
+                crate::palette::PaletteKind::Gradient => "palette=gradient ",
             },
             format.name()
         );

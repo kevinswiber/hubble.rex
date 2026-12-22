@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare PNG8 transfers, image scales, fixed densities or adaptive policies in one Rex pane on a Mac.
+"""Compare PNG8 transfers, image scales, palettes, densities or adaptive policies in one Rex pane on a Mac.
 
 Two 30-second flights. Use an unmetered link even with --visual. A key or
 click during a flight cancels the comparison. Only Hubble reads the terminal.
@@ -20,6 +20,8 @@ from flight_profile import check_deadlines, field_raster, fresh_rows, interval_s
 
 SCALE = 0.25
 BUDGET_MBPS = 15
+FOCUS = {"base": (placement.PHONE_SCALE, "standard"), "large": (SCALE, "standard"),
+         "gradient": (SCALE, "gradient")}
 
 
 def sender_windows(rows):
@@ -122,10 +124,13 @@ class Run:
     scale: float = SCALE
     policy: Optional[str] = None
     crowd: Optional[float] = None
+    palette: Optional[str] = None
 
     def describe(self):
         last = self.rows[-1]
         label = f"{self.medium}  scale={self.scale}"
+        if self.palette:
+            label += f"  palette={self.palette}"
         if self.crowd is not None:
             label += f"  crowd={self.crowd:g}"
             if last.get("crowd_changes") or last.get("rate_changes") or any(r.get("crowd_fade") for r in self.rows):
@@ -177,19 +182,19 @@ class Run:
         ])
 
 
-def record(target, medium, scale=SCALE, policy=None, crowd=None):
+def record(target, medium, scale=SCALE, policy=None, crowd=None, palette=None):
     with (meter.samples(target.pid) if target is not None else nullcontext()) as take:
         if take is not None:
             idle, start = take(), take()
             meter.step(idle, start)
         result = placement.run_flight(scale, 0, medium, adaptive=policy or "0",
-                                      mbps=BUDGET_MBPS if policy else 0, crowd=crowd)
+                                      mbps=BUDGET_MBPS if policy else 0, crowd=crowd, palette=palette)
         finished = time.monotonic()
         rows = placement.read_flight(result)
         last = rows[-1]
         if not last["limit_reached"]:
             return None
-        run = Run(medium, rows, scale=scale, policy=policy, crowd=crowd)
+        run = Run(medium, rows, scale=scale, policy=policy, crowd=crowd, palette=palette)
         if take is not None:
             run.traffic = meter.measure(take, start, finished, observe=True, after=3)
             run.before = meter.interval(idle, start)
@@ -223,7 +228,18 @@ def comparison(runs, quiet):
     if [r["pose_us"] for r in a] != [r["pose_us"] for r in b]:
         return "Camera positions or images differ. Read the flights separately."
     same_images = all(x["png8_crc32"] == y["png8_crc32"] for x, y in zip(a, b))
-    if runs[0].crowd is not None:
+    if runs[0].palette:
+        by_choice = {(run.scale, run.palette): run for run in runs}
+        reference = by_choice.pop((SCALE, "compact"), None)
+        if (reference is None or len(by_choice) != 1 or next(iter(by_choice)) not in FOCUS.values()
+                or same_images or any(run.medium != "png8" or run.crowd != 0.5 for run in runs)):
+            return "Expected distinct PNG8 settings at half density. Read the flights separately."
+        trial = next(iter(by_choice.values()))
+        if trial.traffic is None:
+            return "The two flights used different PNG8 settings at matching positions."
+        label = f"{trial.palette} at {trial.scale} vs compact at {reference.scale}"
+        matched = "camera positions"
+    elif runs[0].crowd is not None:
         if (same_images or {run.crowd for run in runs} != {1, 0.5}
                 or any(run.medium != "png8" or run.scale != placement.PHONE_SCALE for run in runs)):
             return "Expected two distinct skies at the same scale. Read the flights separately."
@@ -263,16 +279,19 @@ def traffic_target():
     return target
 
 
-def compare(reverse=False, visual=False, scales=False, adaptive=False, density=False):
+def compare(reverse=False, visual=False, scales=False, adaptive=False, density=False, focus=None):
     target = None if visual else traffic_target()
-    if adaptive:
-        order = [("png8", placement.PHONE_SCALE, policy, None) for policy in ("1", "crowd")]
+    if focus:
+        order = [("png8", scale, dict(crowd=0.5, palette=palette))
+                 for scale, palette in ((SCALE, "compact"), FOCUS[focus])]
+    elif adaptive:
+        order = [("png8", placement.PHONE_SCALE, dict(policy=policy)) for policy in ("1", "crowd")]
     elif density:
-        order = [("png8", placement.PHONE_SCALE, None, crowd) for crowd in (1, 0.5)]
+        order = [("png8", placement.PHONE_SCALE, dict(crowd=crowd)) for crowd in (1, 0.5)]
     elif scales:
-        order = [("png8", scale, None, None) for scale in (placement.PHONE_SCALE, SCALE)]
+        order = [("png8", scale, {}) for scale in (placement.PHONE_SCALE, SCALE)]
     else:
-        order = [(medium, SCALE, None, None) for medium in ("png8", "shm-png8")]
+        order = [(medium, SCALE, {}) for medium in ("png8", "shm-png8")]
     if reverse:
         order.reverse()
     note = ("Traffic measurement off. Three seconds between flights." if visual else
@@ -285,13 +304,18 @@ def compare(reverse=False, visual=False, scales=False, adaptive=False, density=F
               "Watch the background at the start and motion near the end. Note any pauses or brief stutters.", flush=True)
     if density:
         print("Only the number of distant galaxies changes. No adaptation or upload limit.", flush=True)
+    if focus:
+        print("Half density, no adaptation or upload limit. Watch the halo on the left near 8s "
+              "and motion near 25s. Settings follow both flights.", flush=True)
     runs, reports = [], []
     try:
-        for number, (medium, scale, policy, crowd) in enumerate(order, 1):
-            extra = f" adaptive={policy}" if policy else ""
-            # Leave the density labels out until both flights have finished.
-            print(f"{number}. {medium} scale={scale}{extra}", flush=True)
-            run = record(target, medium, scale, policy, crowd)
+        for number, (medium, scale, options) in enumerate(order, 1):
+            # Keep palette and density choices out of the opening labels.
+            extra = "" if focus else f" scale={scale}"
+            if adaptive:
+                extra += f" adaptive={options['policy']}"
+            print(f"{number}. {medium}{extra}", flush=True)
+            run = record(target, medium, scale, **options)
             if run is None:
                 print("Stopped before the timer. No further flights.")
                 return
@@ -311,8 +335,8 @@ def compare(reverse=False, visual=False, scales=False, adaptive=False, density=F
             print(f"{scope} Sender times only. Pane pixels -> image pixels.")
             print("\n".join(reports))
     if not adaptive:
-        print(placement.compare_images(*(run.rows for run in runs), compare_bytes=scales or density))
-        if visual and not density:
+        print(placement.compare_images(*(run.rows for run in runs), compare_bytes=scales or density or bool(focus)))
+        if visual and not (density or focus):
             return
     quiet = None
     if not visual:
@@ -325,6 +349,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--scales", action="store_true", help="compare inline PNG8 at 0.21875 then 0.25")
+    pair.add_argument("--focus", choices=FOCUS, nargs="?", const="gradient",
+                      help="compare compact at 0.25 with gradient (default), large (standard at 0.25) "
+                           "or base (standard at 0.21875), all at half density")
     pair.add_argument("--density", action="store_true",
                       help="compare fixed crowd=1 then 0.5 at 0.21875 with no cap or adaptation")
     pair.add_argument("--adaptive", action="store_true",
@@ -342,7 +369,7 @@ def main():
         return
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("run in the Mac Rex terminal pane you are watching over Tailscale")
-    compare(args.reverse, args.visual, args.scales, args.adaptive, args.density)
+    compare(args.reverse, args.visual, args.scales, args.adaptive, args.density, args.focus)
 
 
 if __name__ == "__main__":

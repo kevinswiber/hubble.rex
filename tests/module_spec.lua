@@ -145,13 +145,14 @@ end)
 
 test("only inline Rust PNG8 accepts a palette", function()
   local rust = rust_module(binary)
-  for _, name in ipairs({ "standard", "compact" }) do
+  for _, name in ipairs({ "standard", "compact", "gradient" }) do
     rust.setup({ rust = binary, settings = { palette = name, format = "png8" } })
     eq(table.concat(rust.savers()["hubble-hd"].command, " ", 2), "scene=field format=png8 palette=" .. name)
   end
   for _, bad in ipairs({
     { palette = "compact" },
     { palette = "compact", format = "auto" },
+    { palette = "gradient", format = "png" },
     { palette = "standard", format = "png" },
     { palette = "other", format = "png8" },
   }) do

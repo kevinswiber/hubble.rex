@@ -20,6 +20,19 @@ def compact_palette():
     return raw[256:]
 
 
+def gradient_palette():
+    compact = compact_palette()
+    extra = bytearray()
+    for offset in range(0, len(compact), 3):
+        color = compact[offset:offset+3]
+        if 0 < sum(color) < 576:
+            for change in (-4, 4):
+                extra.extend(min(255, max(0, c + change)) for c in color)
+    if len(extra) != 132 * 3:
+        raise ValueError("expected two extra shades for each of 66 colors")
+    return compact + extra
+
+
 def decode_png(data, *, indexed, probe=False, sizes=None, expected_palette=None):
     """Read the same PNG layout from a decoded inline transfer or a shared mapping."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":

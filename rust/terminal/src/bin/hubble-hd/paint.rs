@@ -74,8 +74,7 @@ impl Painter {
                 Encoder::default()
             },
             palette: match config.format {
-                Format::Png8 if config.compact_palette => Some(Palette::compact()),
-                Format::Png8 | Format::ShmPng8 => Some(Palette::new()),
+                Format::Png8 | Format::ShmPng8 => Some(Palette::with_kind(config.palette)),
                 _ => None,
             },
             band_limit,
@@ -128,7 +127,7 @@ impl Painter {
             }
             if let Some(palette) = &mut self.palette {
                 let colors = palette.colors();
-                let indices = palette.indices(&mut pixels);
+                let indices = palette.indices(&mut pixels, size[0]);
                 if self.config.trace {
                     // Compare what decoders see. Kitty IDs and the compressed
                     // stream may differ even when the image is identical.

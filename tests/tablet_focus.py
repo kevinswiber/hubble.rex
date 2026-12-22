@@ -56,6 +56,14 @@ def summarize(groups, dest):
                              len(pairs), *(sum(r[k] for r in pairs) for k in METRICS)))
 
 
+def photo(png, size, colors, checksum, length, scale, palette):
+    _, _, ids = decode_png(png, indexed=True, sizes={size}, expected_palette=colors)
+    if zlib.crc32(struct.pack(">II", *size) + colors + ids) != checksum:
+        raise ValueError("PNG8 does not match the rendered pixels")
+    return dict(width=size[0], height=size[1], colors=len(colors)//3, bytes=length,
+                scale=scale, palette=palette, src=base64.b64encode(png).decode("ascii")), ids
+
+
 def view(groups, tick, frames, trial, remap):
     result = []
     for name, size in (("base", (291, 394)), ("large", (333, 450)), ("compact", (333, 450))):
@@ -64,16 +72,25 @@ def view(groups, tick, frames, trial, remap):
         folder = trial if compact else frames
         png = (folder / f"focus-{tick}-{name}.png").read_bytes()
         colors = remap[256:] if compact else field_palette()
-        _, _, ids = decode_png(png, indexed=True, sizes={size}, expected_palette=colors)
-        if zlib.crc32(struct.pack(">II", *size) + colors + ids) != row["png8_crc32"]:
-            raise ValueError(f"wrong image at {tick} for {name}")
+        frame, ids = photo(png, size, colors, row["png8_crc32"], row["inline_bytes"],
+                           0.21875 if name == "base" else 0.25, "compact" if compact else "standard")
         if name == "large":
             expected = ids.translate(remap[:256])
         if compact and ids != expected:
             raise ValueError(f"wrong remap at {tick}")
-        result.append(dict(width=size[0], height=size[1], colors=len(colors)//3,
-                           bytes=row["inline_bytes"], src=base64.b64encode(png).decode("ascii")))
+        result.append(frame)
     return dict(tick=tick, images=result)
+
+
+def page(views, *, tones=False):
+    html = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
+    title = "Which glow looks smoother?" if tones else "Which stars look clearer?"
+    tip = ("Look for bands above the bright galaxy on the left in view 3. "
+           "All three images use the same resolution." if tones else
+           "Look for small points of light and bands in the bright galaxies.")
+    return (html.replace("@title@", title).replace("@tip@", tip)
+            .replace("@pose@", "2" if tones else "0")
+            .replace("@views@", json.dumps(views, separators=(",", ":"))))
 
 
 def main():
@@ -90,10 +107,8 @@ def main():
     if len(remap) != 256 + 120 * 3 or set(remap[:256]) != set(range(120)):
         raise ValueError("expected the 120-color map")
     views = [view(groups, t, args.frames, args.trial_frames, remap) for t in SLOTS]
-    html = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     args.output.mkdir()
-    html = html.replace("@views@", json.dumps(views, separators=(",", ":")))
-    (args.output / "focus.html").write_text(html, encoding="utf-8")
+    (args.output / "focus.html").write_text(page(views), encoding="utf-8")
     with (args.output / "focus.csv").open("w", newline="") as dest:
         summarize(groups, dest)
 

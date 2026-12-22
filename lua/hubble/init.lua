@@ -255,8 +255,8 @@ local function setting(can, name, value)
     return can == RUST and rust_number(name, n) or tostring(n)
   end
   if name == "palette" then
-    if value ~= "standard" and value ~= "compact" then
-      error("hubble: palette must be standard or compact", 0)
+    if value ~= "standard" and value ~= "compact" and value ~= "gradient" then
+      error("hubble: palette must be standard, compact or gradient", 0)
     end
     return value
   end

@@ -10,7 +10,7 @@ The [field guide](rust-field.md) covers the screensaver and the [flight guide](r
 
 **On a phone**, use the same field with `fps=30 scale=0.25 format=png8` and immediate placement. In the [paired iPhone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) both sizes looked smooth. Use 0.21875 if the connection struggles. Keep automatic transfer for full color and lower saver CPU on this Mac.
 
-**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` with immediate placement, adaptation off and no upload cap. The [combined settings](tablet-focus.md#the-ipad-run) looked smooth for over four minutes. Small stars and edges looked soft. Favor motion when those goals compete. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
+**On this iPad**, use `fps=30 scale=0.21875 format=png8 crowd=0.5` with immediate placement, adaptation off and no upload cap for the [long smooth reference](tablet-focus.md#the-ipad-run). For finer detail the viewer liked a short run at 0.25 with `palette=compact` and noticed banding. [Compare it with gradient](tablet-focus.md#compare-the-palettes-in-rex) at the same scale. Favor motion when those goals compete. Keep [SSH and built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) measurements separate.
 
 ## 1. Establish the visual reference · complete
 
@@ -296,9 +296,17 @@ The [fixed half-density flight](tablet-focus.md) looked smooth through 259 secon
 
 The [compact palette](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image) preserves the brightest 53 entries of the standard palette. The 333 × 450 compact image used less data than 291 × 394 in every rolling second of the first 898 camera positions. Both reached 30 Hz in a private terminal. Hubble used an additional 1.64 percentage points of one core. Keep `palette=compact` opt-in.
 
+## 54. Check finer detail on the iPad · short flight viewed
+
+The [preferred still](tablet-focus.md#which-image-did-the-viewer-prefer) was 333 × 450 with the standard 256 colors. In motion the 120-color version looked good, possibly better than the earlier smaller setting, with bands in the galaxy halo. All 451 updates fit into 15.076 seconds with no sender gaps over 50 ms. This run ended before the busiest passage.
+
+## 55. Spend more shades on gentle gradients · sender check complete
+
+At 0.25 the [gradient option](tablet-focus.md#can-we-reduce-banding) reduced large brightness steps by 40% in the opening ten seconds and 18% overall in the sampled pictures. A second seed gave a smaller improvement. It added 2.5% to the compact upload total and kept the busiest 30 images below the smaller control's peak. All 898 positions matched their expected pixels in a private terminal. Keep this choice explicit.
+
 ## Next comparison
 
-**Keep the smooth run as the control.** Compare small stars and faint gradients [at matching positions](tablet-focus.md#repeat-the-comparisons). Check the larger compact setting on the iPad if the extra detail is worth the color trade. Watch the opening, seconds 23–27 and later passages. Favor the smaller original if motion suffers. Check another seed before drawing broader conclusions. The [fixed comparison](field-density.md#compare-fixed-populations-in-rex) remains available if we need to isolate density.
+**Check the glow and playback together.** [Compare compact and gradient](tablet-focus.md#compare-the-palettes-in-rex) in one iPad pane at scale 0.25. Look for rings near eight seconds, flicker as the galaxy moves, and stutters in seconds 23–27. Reverse the order if the difference is uncertain. Prefer compact if the extra shading is hard to see. Return to the long smooth reference if the larger images cost visible pauses. Check a longer route before changing a general recommendation.
 
 **Check recovery before changing the thresholds.** The two live pairs held the same byte limit throughout. Neither tested the return to full density. Separate a slow reader that recovers from a standing upload budget. Look for delayed restoration or repeated changes under sustained spare capacity. Compare the timing with fixed `crowd=0.5 adaptive=0` if interruptions recur. A new viewer comparison is most useful when it can locate the interruptions or measure how long the view takes to clear.
 

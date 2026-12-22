@@ -1,11 +1,11 @@
 # Can small stars look sharper without losing smooth motion?
 
-**Keep the iPad at 30 Hz, scale 0.21875, PNG8 and `crowd=0.5` for now.** The viewer liked the motion on a long flight. The most promising alternative draws more pixels and spends fewer colors on the dimmer parts of the scene. Its busiest second took 1.7% fewer terminal bytes. We still need to see it moving on the iPad.
+**Keep the iPad at 30 Hz, PNG8 and `crowd=0.5`.** At 0.21875 the viewer liked the motion on a long flight. At 0.25 the compact palette looked promising on a short flight, with visible bands around a galaxy. The [gradient option](#can-we-reduce-banding) adds shades selectively. Its busiest 30 images used slightly fewer terminal bytes than the smaller original. Playback with this option still needs a viewer check.
 
-To try the larger image, use the [Rust build](rust-field.md#run-it) with `palette=compact`. Keep the camera, population and rate fixed.
+To try the larger image, use the [Rust build](rust-field.md#run-it) with `palette=gradient`. Change just the palette to `compact` to repeat the short flight or `standard` for the preferred still.
 
 ```fish
-./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 palette=compact crowd=0.5 --stats
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 palette=gradient crowd=0.5 --stats
 ```
 
 ## The iPad run
@@ -21,6 +21,14 @@ The [exit report](rex-ipad-fixed.csv) gives 7,772 fresh images in 259.231 s, 29.
 **Eight of 7,771 intervals exceeded 50 ms** (0.10%). At 30 Hz, even a perfect interval exceeds 25 ms. The longest was 71.885 ms at 134.874 s. The closing tick spent 38.448 of its 39.138 ms writing. Just 1.068 ms separated that placement from the next one. No scheduled ticks expired or were deliberately skipped. The first image appeared in the sender log on tick three. The worker missed three more ticks. We don't have presentation timestamps or a frame trace for this run.
 
 The 457,410,052 bytes of inline Kitty uploads average 58.85 kB per image and **14.12 Mb/s** across the run. Leave the upload cap off. On the same settings, the first 898 fixed positions in the replay peaked at 23.56 Mb per 30 images. A 15 Mb/s cap would already slow the [busy passage](field-pressure.md#can-a-budget-help-before-the-reader-blocks). We didn't measure network traffic, the connection path or time to clear on exit.
+
+### Which image did the viewer prefer?
+
+**The larger standard palette won the still comparison.** On 22 December, the viewer picked B with the labels hidden. The revealed settings were 333 × 450, 256 colors, 88.9 kB. Only tick 840 (28 s) in the eight views matches all three at 88,916 bytes. Letters shuffle on reload. Record the settings with the choice.
+
+**The moving image used compact.** The viewer thought it looked better than the earlier run, with visible bands in the large galaxy's halo. This was a tentative preference from memory. The [second exit report](rex-ipad-fixed.csv) covers 15.076 s, 451 fresh images at 30.00 Hz, 33.95% of one core and no resizes, expired ticks or worker misses. The longest sender gap was 49.456 ms. The 437 intervals above 25 ms include ordinary 30 Hz steps. None exceeded 50 ms.
+
+The 24,530,099 terminal bytes match the total for the first 451 compact positions offline, about 13.02 Mb/s over the run. The report has no per-image checksums. It ends before seconds 23–27, when the uploads were largest. We can't compare the two runs as a controlled timing pair or infer iPad presentation times.
 
 ## What happened when we sharpened the image?
 
@@ -91,6 +99,52 @@ Across 898 positions, `compact` cut the two errors after enlargement by 36.6% an
 
 One short check per setting preceded the pair on an M4 Max on AC power, macOS 27.2.1, Rust 1.100.0. We ran `base` first. The [test terminal](../tests/terminal.py) checked the protocol, palette and decoded image against each placement. All 1,796 image checksums and upload lengths also matched the offline renderer at their respective camera positions. The trace covers 900 ticks per run, with no resizes, skipped positions or expired ticks. CPU percentages use counter differences from the first trace row to the last divided by elapsed time. For the busy interval take the first and last placements of ticks 690–809. The two runs differed in both size and palette. One order gives no reliable timing advantage to either setting.
 
+## Can we reduce banding?
+
+**Add shades where the original light changes gently.** In the view at 7.67 s, close to the reported halo, large brightness steps fell from 2,152 to 1,302 across the whole picture. The standard palette still gave the best result at 452. The count measures abrupt transitions in a picture. A single visible ring can contain many transitions.
+
+| 333 × 450, [seed 3](tablet-tones.csv) | Standard | Compact | Gradient |
+| --- | ---: | ---: | ---: |
+| Colors in each PNG | 256 | 120 | 252 |
+| Large steps in first 10 s, 60 pictures | 19,788 | 108,776 | 64,899 |
+| Large steps across 180 pictures | 73,688 | 431,661 | 353,293 |
+| Change error, 90 adjacent pairs | 2.01 | 2.94 | 2.93 |
+| Terminal uploads for 898 pictures, MB | 72.61 | 56.73 | 58.15 |
+| Peak 30 pictures, Mb | 29.55 | 23.16 | 23.38 |
+| Uploads during seconds 23–27, MB | 14.15 | 11.04 | 11.15 |
+
+**Why can 252 colors cost so much less than 256?** Most pixels still use the compact indices. In [the Rust painter](../rust/terminal/src/bin/hubble-hd/palette.rs), 66 compact colors each get two extra shades, four levels darker and lighter on every channel. Black and the 53 protected highlights stay fixed. The extra palette entries cost 396 bytes per PNG before Base64. Compression also depends on how frequently the indices change. We keep the same palette throughout the flight and add no random noise.
+
+For each pixel, take brightness as `(R + 2G + B) / 4`. Leave the outer two pixels, brightness below 12 and errors below three levels alone. Check both axes at distances of one and two pixels. Each neighbor must be within five levels of the center, and the mean of each opposite pair within one level. Only then move one shade toward the source brightness. Each choice reads the original light, so the order of processing doesn't matter. The worker reuses two bytes of scratch space per pixel, about 293 KiB here.
+
+**Why these limits?** A first pass used only the four closest neighbors, allowing each to differ by four levels. At 25.7 s it added 6,986 bytes over compact, with just 1,880 bytes to spare against the smaller control. The wider check added 888. We also tried allowing the mean to differ by 1.5 levels and correcting errors from 2.75. It reduced the step count to 327,537, but used 58.70 MB and exceeded the smaller control in 396 of 869 rolling windows. We favored more room for steady motion.
+
+Gradient used **2.5% more terminal bytes than compact and 19.9% fewer than standard** overall. Its total and busiest 30 images were 1.2% and 0.7% below the smaller 291 × 394 control. It still took more bytes in 243 of the 869 matched windows, by at most 10,108 bytes in a window of 30. The [smaller control](tablet-focus.csv) remains useful if motion suffers.
+
+### How we counted steps and changes
+
+The [offline comparison](../rust/terminal/src/bin/hubble-hd/field/tests/tones.rs) starts from the same 333 × 450 RGB picture for each palette. At every tenth tick and its successor, inspect pixels of brightness 12 through just under 175 outside the first row and column. Compare each to the left and upper neighbors. Count an edge if the original brightness difference is at most two and no channel differs by more than four. Count a large step if the indexed brightness difference reaches eight. All three outputs used the same 6,919,892 eligible comparisons.
+
+The change error here uses the entire source grid before enlargement. It measures the difference between the signed one-tick brightness change in the indexed images and in RGB. For the CSV take the square root of `change_sq / (16 × pairs × 333 × 450)`. The factor 16 converts squared quarter levels to squared levels. For per-channel image error use `rgb_sq / (3 × samples × 333 × 450)` before taking the square root. The earlier sharpening scores use a different reference and grid.
+
+Compared with compact, gradient reduced large steps in all 180 pictures, most in the opening. The total squared change error fell by 0.5%, with 11 of 90 pairs worse. On a second seed, 391, the step count fell by 8.9% across 11 sampled pairs and uploads grew 1.5%. We measured only those 22 images on that route. Neither measure can establish whether a viewer sees shimmer.
+
+### Did gradient hold 30 Hz?
+
+**Yes at the sender.** A later [private terminal run](tablet-focus-terminal.csv) verified all 898 placements against their offline checksums and lengths, with no expired ticks. It reported 29.999 Hz. The longest gap, 49.964 ms, was followed by 14.958 ms at about 6.8 s. No sender interval exceeded 50 ms. During seconds 23–27 the longest was 36.296 ms.
+
+Hubble used 42.33% of a core. Encoding accounted for 8.12%, compared with 5.07% in the earlier compact run. Painting also took less CPU in this run, so the difference in total CPU understates the difference in encoding. The trials used different builds at different times on the same Mac. We didn't time the Rex server, link or tablet.
+
+## Compare the palettes in Rex
+
+Use the Mac pane you're watching on an unmetered connection. [The comparison](../tests/phone_handoff.py) runs compact and then gradient at scale 0.25, seed 3, 30 Hz and half density with immediate placement. Watch the halo at about eight seconds, then motion at seconds 23–27. Each flight lasts 30 seconds with a three-second pause. A key or click during a flight stops the pair. Settings appear after playback. `--visual` skips traffic counters and server logs.
+
+```fish
+python3 tests/phone_handoff.py --focus --visual
+```
+
+Add `--reverse` to change the order. To compare compact with the preferred still, use `--focus large --visual`. For the earlier smooth setting use `--focus base --visual`. The latter changes both resolution and palette. Keep the pane size steady. Read the two reports separately if the camera positions differ.
+
 ## Repeat the comparisons
 
 Run these from the checkout. The first test exports the original sizes and both sharpening attempts. The second uses the fitted map. The comparison page includes both originals and the compact image. Tap a star to keep the same spot enlarged when changing pictures. Reveal the settings to identify your choice because letters shuffle on reload.
@@ -108,7 +162,16 @@ python3 tests/tablet_focus.py "$work/original" "$work/original.log" "$work/trial
 open "$work/site/focus.html"
 ```
 
-For the timed pair, build the [release executable](rust-field.md#run-it) first. Use a fresh work directory. Run the checks on one idle host.
+To compare shading at fixed resolution, use the same `work`, `test_args` and `flags`. The page starts on the third of eight views. Both pages reveal the selected palette and a command to run it.
+
+```fish
+mkdir "$work/tones"
+env HUBBLE_PROFILE_FRAMES="$work/tones" cargo test $test_args field::tests::tones::compare_tones $flags > "$work/tones.log"
+python3 tests/tablet_tones.py "$work/tones" "$work/tones.log" "$work/shading"
+open "$work/shading/tones.html"
+```
+
+For the timed comparisons, build the [release executable](rust-field.md#run-it) first. Use a fresh work directory. Run the checks on one idle host. The original gradient trial took place separately. The loop below puts all three on the same build.
 
 ```fish
 set work (mktemp -d)
@@ -116,10 +179,10 @@ set test_args --rust --expect-timer --check-motion --pane 80x54x20x40
 set flight scene=field seed=3 fps=30 format=png8 crowd=0.5
 python3 tests/terminal.py $test_args --seconds 4 --stats $flight scale=0.25 palette=compact seconds=1.35
 python3 tests/terminal.py $test_args --seconds 4 --check-trace $flight scale=0.21875 seconds=1.35
-for name in base compact
+for name in base compact gradient
     set image scale=0.21875
-    if test "$name" = compact
-        set image scale=0.25 palette=compact
+    if test "$name" != base
+        set image scale=0.25 palette=$name
     end
     python3 tests/terminal.py $test_args --seconds 31 --check-trace --save-trace "$work/$name.csv" $flight $image seconds=30
     python3 tests/flight_profile.py "$work/$name.csv" --check-poses 30 1

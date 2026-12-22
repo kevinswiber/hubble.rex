@@ -3,6 +3,7 @@ use crate::pass::EXIT;
 use std::{env, path::PathBuf};
 
 mod focus;
+mod tones;
 
 /// Keep these projections independent of the time a worker needs for a
 /// portrait. They exercise the same path a slow worker takes at startup.
@@ -100,7 +101,7 @@ fn compare_phone_palette() {
         let at = f64::from(quarter) / 4.;
         let mut quantize = |rgb: &[u8]| {
             let mut indices = rgb.to_vec();
-            let ids = palette.indices(&mut indices);
+            let ids = palette.indices(&mut indices, w);
             let changes: Vec<_> = ids
                 .iter()
                 .flat_map(|&i| Palette::COLORS[usize::from(i)])
@@ -165,7 +166,7 @@ fn compare_phone_scales() {
         prepare_at(&mut field, at);
         let [reference, smaller] = sizes.map(|[w, h]| {
             let mut pixels = field.render([w, h], at).pixels.into_flattened();
-            let ids = palette.indices(&mut pixels);
+            let ids = palette.indices(&mut pixels, w);
             upload.clear();
             encoder
                 .upload_indexed_png(&mut upload, 2, w, h, ids, Palette::COLORS)
@@ -228,7 +229,7 @@ fn compare_tablet_density() {
             let view = field.render(size, at);
             let white = view.pixels.iter().filter(|&&p| p == [255; 3]).count();
             let mut rgb = view.pixels.into_flattened();
-            let ids = palette.indices(&mut rgb);
+            let ids = palette.indices(&mut rgb, w);
             let count = |color: [u8; 3]| {
                 ids.iter()
                     .filter(|&&i| Palette::COLORS[usize::from(i)] == color)
@@ -284,7 +285,7 @@ fn replay_tablet_motion() {
             let at = time.as_secs_f64();
             prepare_at(&mut field, at);
             let mut pixels = field.render(size, at).pixels.into_flattened();
-            let ids = palette.indices(&mut pixels);
+            let ids = palette.indices(&mut pixels, w);
             upload.clear();
             encoder
                 .upload_indexed_png(&mut upload, 2, w, h, ids, Palette::COLORS)
@@ -326,10 +327,10 @@ fn compare_phone_clocks() {
         let pose_us = (at * 1e6).round() as u64;
         prepare_at(&mut field, at);
         let mut rgb = field.render(size, at).pixels.into_flattened();
-        let reference = palette.indices(&mut rgb);
+        let reference = palette.indices(&mut rgb, size[0]);
         let mut sample = |t| {
             let mut pixels = field.render(size, t).pixels.into_flattened();
-            let indices = palette.indices(&mut pixels);
+            let indices = palette.indices(&mut pixels, size[0]);
             let changed = indices
                 .iter()
                 .zip(reference)

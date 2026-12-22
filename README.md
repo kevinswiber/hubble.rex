@@ -93,6 +93,8 @@ If playback stalls, try `scale=0.21875`. In an [iPhone comparison](docs/renderin
 
 For [smooth motion on the iPad](docs/rust-field.md#viewing-from-an-ipad), use `fps=30 scale=0.21875 format=png8 crowd=0.5`. The viewer reported smooth playback for over four minutes, with some softness in small stars and edges. The [lighter background](docs/field-density.md#how-does-density-change-the-tablet-image) saved 20.7% of terminal upload bytes at the same resolution. It keeps the foreground stars and the large galaxies.
 
+For finer detail, keep those settings and try `scale=0.25 palette=compact`. A short iPad run looked good, with visible bands around the large galaxy. The optional [gradient palette](docs/tablet-focus.md#can-we-reduce-banding) reduced abrupt brightness steps in test images for 2.5% more upload bytes than compact. Its iPad playback still needs a check.
+
 The Rust field can [fade distant galaxies before lowering the frame rate](docs/field-pressure.md). Add `adaptive=crowd --stats` to try it. This responds to sustained trouble drawing or sending frames, or to an explicit upload budget. A slow viewer can still fall behind without a signal reaching Hubble. Adaptation is off by default.
 
 On the iPad, [preloaded clips](docs/tablet-motion.md) looked smooth at both 30 and 60 Hz. For live viewing, keep 30 Hz while checking [how Rex connects over Tailscale or SSH](docs/rex-traffic.md#does-ssh-change-the-path).

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Small stars · Hubble</title>
+<title>@title@ · Hubble</title>
 <style>
 :root { color-scheme:dark; font:16px/1.45 system-ui,sans-serif; background:#090f19; color:#f3f6fb;
   --muted:#b5c6d9; --mint:#8deacf; --line:#334353; --type:ui-monospace,monospace }
@@ -26,7 +26,8 @@ nav { margin:24px 0 10px; flex-wrap:wrap }
 .switch button { flex:1 }
 #reveal { color:var(--mint); padding:0 12px }
 #note { min-height:1.5em; display:block; font:500 .84rem/1.5 var(--type); color:var(--muted) }
-.stage { margin:auto; width:min(100%,max(204px,calc((100svh - 98px)/1.35))); min-width:0 }
+.stage { --size:max(204px,calc((100svh - 98px)/1.35)); margin:auto; min-width:0;
+  width:min(100%,max(300px,var(--size))) }
 #sky { position:relative; display:block; width:100%; aspect-ratio:20/27; padding:0;
   overflow:hidden; background:#000; cursor:zoom-in }
 #sky[aria-pressed=true] { cursor:zoom-out }
@@ -35,11 +36,19 @@ img { position:absolute; inset:0; width:100%; height:100%; transform-origin:var(
 .time { margin-top:12px }
 input { flex:1; height:36px; min-width:0; accent-color:var(--mint) }
 output { color:var(--muted); font:500 .84rem var(--type); white-space:nowrap }
-.fine { margin:24px 0 0; font-size:.9rem; color:var(--muted) }
+.fine { min-width:0; font-size:.9rem; color:var(--muted) }
+.fine p { margin:0 }
+#recipe { margin-top:16px; padding-top:12px; border-top:1px solid var(--line) }
+.line { display:flex; align-items:center; gap:8px; justify-content:space-between }
+#choice { font:600 .85rem/1.45 var(--type); color:var(--mint) }
+#copy { padding:0 10px; flex:none; font-size:.84rem }
+#command { display:block; margin:8px 0; border-radius:8px; padding:10px 12px; color:#e9f2ff;
+  background:#060d16; font:500 .81rem/1.55 var(--type); overflow-wrap:anywhere;
+  -webkit-user-select:all; user-select:all }
 @media(max-width:920px) and (orientation:portrait), (max-width:710px) {
   main { display:flex; flex-direction:column; gap:10px; min-height:auto; padding:10px 0 }
   header, .stage, .fine { width:min(100%,max(54svh,320px)) }
-  h1 { margin:2px 0; font-size:1.45rem }
+  h1 { margin:2px 0; font-size:clamp(1.25rem,6.2vw,1.45rem) }
   nav { margin:8px 0 4px }
   .time { margin:6px 0 0 }
   p { font-size:.92rem; margin:4px 0 }
@@ -49,11 +58,15 @@ output { color:var(--muted); font:500 .84rem var(--type); white-space:nowrap }
 @media(min-width:711px) and (orientation:landscape), (min-width:921px) {
   header { align-self:end }
   .stage { grid-column:2; grid-row:1/3 }
+  #sky { width:min(100%,var(--size)); margin:auto }
   .fine { align-self:start; margin:0 }
+}
+@media(min-width:711px) and (orientation:landscape) and (max-height:650px) {
+  .stage { position:sticky; top:18px; align-self:start; margin:0 auto }
 }
 @media(max-height:710px) and (orientation:portrait) {
   small { display:none }
-  .stage { width:min(100%,max(220px,calc((100svh - 260px)/1.35))) }
+  #sky { width:min(100%,max(220px,calc((100svh - 260px)/1.35))); margin:auto }
 }
 </style>
 </head>
@@ -61,13 +74,13 @@ output { color:var(--muted); font:500 .84rem var(--type); white-space:nowrap }
 <main>
 <header>
   <small>HUBBLE / FIELD STUDY</small>
-  <h1>Which stars look clearer?</h1>
+  <h1>@title@</h1>
   <p>Tap a star to zoom in. Switch between A, B and C at the same spot. Tap again to zoom out.</p>
   <nav aria-label="Compare images">
     <div class="switch" role="group" aria-label="Image">
       <button>A</button><button>B</button><button>C</button>
     </div>
-    <button id="reveal" aria-controls="note" aria-expanded="false">Show settings</button>
+    <button id="reveal" aria-controls="note recipe" aria-expanded="false">Show settings</button>
   </nav>
   <span id="note" role="status"></span>
 </header>
@@ -75,12 +88,22 @@ output { color:var(--muted); font:500 .84rem var(--type); white-space:nowrap }
   <button id="sky" aria-label="Magnify the image" aria-pressed="false"></button>
   <div class="time">
     <button id="prev" aria-label="Previous position">←</button>
-    <input type="range" id="pose" value="0" min="0" max="7" aria-label="Camera position">
+    <input type="range" id="pose" value="@pose@" min="0" max="7" aria-label="Camera position">
     <output for="pose"></output>
     <button id="next" aria-label="Next position">→</button>
   </div>
 </div>
-<p class="fine">All three show the same half-density sky. Look for small points of light and bands in the bright galaxies. The letters shuffle on reload. Upload sizes include terminal commands. These stills show detail only.</p>
+<div class="fine">
+  <p>@tip@ The letters shuffle on reload. Upload sizes include terminal commands. These stills show detail only.</p>
+  <div id="recipe" hidden>
+    <div class="line">
+      <span id="choice"></span>
+      <button id="copy">Copy command</button>
+    </div>
+    <code id="command"></code>
+    <p id="status" role="status"></p>
+  </div>
+</div>
 <noscript>Enable JavaScript to switch views.</noscript>
 </main>
 <script id="views" type="application/json">@views@</script>
@@ -89,6 +112,8 @@ output { color:var(--muted); font:500 .84rem var(--type); white-space:nowrap }
 const views = JSON.parse(document.querySelector("#views").textContent);
 const sky = document.querySelector("#sky"), reveal = document.querySelector("#reveal");
 const pose = document.querySelector("#pose"), note = document.querySelector("#note");
+const recipe = document.querySelector("#recipe"), command = document.querySelector("#command");
+const statusText = document.querySelector("#status");
 const controls = [...document.querySelectorAll(".switch button")];
 const order = [0,1,2];
 for(let i=2;i>0;i--){
@@ -113,7 +138,24 @@ function show(){
   reveal.textContent = revealed ? "Hide settings" : "Show settings";
   note.textContent = revealed ? frame.width + " × " + frame.height + " · " + frame.colors +
     " colors · " + (frame.bytes/1000).toFixed(1) + " kB" : "Settings hidden";
+  recipe.hidden = !revealed;
+  statusText.textContent = "";
+  document.querySelector("#choice").textContent = revealed ?
+    controls[selected].textContent + " · " + frame.palette + " · " + frame.scale : "";
+  command.textContent = revealed ?
+    "./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=" + frame.scale +
+    " format=png8 palette=" + frame.palette + " crowd=0.5 --stats" : "";
 }
+document.querySelector("#copy").onclick = async () => {
+  const value = command.textContent;
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    if (command.textContent === value) statusText.textContent = "Command copied.";
+  } catch {
+    if (command.textContent === value) statusText.textContent = "Select the command above to copy it manually.";
+  }
+};
 function zoom(active,x=0.5,y=0.5){
   sky.style.setProperty("--point", (100*x) + "% " + (100*y) + "%");
   sky.setAttribute("aria-pressed",active);

@@ -67,7 +67,7 @@ class Handoff(unittest.TestCase):
         self.assertIn("no gaps ended here", middle)
         self.assertIn("n=1  p95 error 19966.67 ms  short 0  late 1", late)
 
-    def compare(self, *, reverse=False, visual=False, scales=False, adaptive=False, density=False,
+    def compare(self, *, reverse=False, visual=False, scales=False, adaptive=False, density=False, focus=None,
                 flights=None, helpers=None, quiet=True, outbound=(2001, 1501)):
         outputs = [process(flight()), process(flight(True))] if flights is None else flights
         streams = [samples(n) for n in outbound]
@@ -83,7 +83,7 @@ class Handoff(unittest.TestCase):
                 patch.object(subprocess, "run", side_effect=outputs) as run:
             self.run, self.report = run, report
             self.helper, self.counters, self.pause = helper, counters, pause
-            pair.compare(reverse, visual, scales, adaptive, density)
+            pair.compare(reverse, visual, scales, adaptive, density, focus)
         return self.output.getvalue()
 
     def test_same_order_independent_result_and_unchanged_reference(self):
@@ -304,8 +304,50 @@ class Handoff(unittest.TestCase):
                 self.compare(visual=True, adaptive=True, flights=[process(rows)])
             self.run.assert_called_once()
 
+    def test_focus_reports_settings_after_the_pair_and_only_changes_the_requested_variables(self):
+        other = flight()
+        other[-1]["png8_crc32"] = 9
+        for choice, scale, palette in [("gradient", 0.25, "gradient"), ("large", 0.25, "standard"),
+                                       ("base", 0.21875, "standard")]:
+            for reverse in (False, True):
+                text = self.compare(focus=choice, visual=True, reverse=reverse,
+                                    flights=[process(flight()), process(other)])
+                intro, results = text.split("Traffic unmeasured.")
+                self.assertNotIn("palette=", intro)
+                self.assertNotIn("scale=", intro)
+                self.assertIn("2. png8", intro)
+                self.assertIn(f"scale={scale}  palette={palette}  crowd=0.5", results)
+                self.assertIn("Mean upload at shared poses", results)
+                self.assertIn("different PNG8 settings at matching positions", results)
+                self.helper.assert_not_called()
+                self.counters.assert_not_called()
+                self.report.assert_not_called()
+                self.pause.assert_called_once_with(3)
+                commands = [call.args[0] for call in self.run.call_args_list]
+                compact, trial = reversed(commands) if reverse else commands
+                self.assertTrue({"format=png8", "scale=0.25", "palette=compact", "crowd=0.5", "fps=30",
+                                 "seed=3", "place_ms=0", "adaptive=0", "mbps=0"}.issubset(compact))
+                change = {"scale=0.25": f"scale={scale}", "palette=compact": f"palette={palette}"}
+                self.assertEqual(trial, [change.get(x, x) for x in compact])
+
+    def test_focus_traffic_requires_distinct_images_and_matching_views(self):
+        for change, reason in [({}, "Expected distinct"), ({"resizes": 1}, "Pane changed"),
+                               ({"pose_us": 100000}, "Camera positions")]:
+            other = flight()
+            other[-1].update(change)
+            text = self.compare(focus="gradient", flights=[process(flight()), process(other)])
+            self.assertIn(reason, text)
+            self.assertNotIn("Whole helper bytes out,", text)
+        other = flight()
+        other[-1]["png8_crc32"] = 1
+        for reverse in (False, True):
+            text = self.compare(focus="gradient", reverse=reverse, flights=[process(flight()), process(other)],
+                                outbound=(2000, 2100))
+            self.assertIn("gradient at 0.25 vs compact at 0.25 +5.0% over 2 matched camera positions", text)
+
     def test_only_one_pair_can_run_at_a_time(self):
-        for a, b in [("--adaptive", "--scales"), ("--density", "--scales"), ("--adaptive", "--density")]:
+        for a, b in [("--adaptive", "--scales"), ("--density", "--scales"), ("--adaptive", "--density"),
+                     ("--density", "--focus")]:
             with patch.object(pair.sys, "argv", ["phone_handoff.py", a, b]), \
                     redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
                 pair.main()

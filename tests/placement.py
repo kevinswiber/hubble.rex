@@ -22,11 +22,13 @@ PHONE_SCALE = 0.21875
 SETTINGS = ("scene=field", "seed=3", "mode=filtered", "fps=30", "speed=1", "detail=2")
 
 
-def run_flight(scale, delay, medium, *, adaptive="0", mbps=0, crowd=None):
+def run_flight(scale, delay, medium, *, adaptive="0", mbps=0, crowd=None, palette=None):
     # Leave the terminal attached to the child. Only the small CSV written
     # to standard error on exit goes through a pipe.
-    population = [] if crowd is None else [f"crowd={crowd:g}"]
-    return subprocess.run([str(BINARY), *SETTINGS, *population, f"adaptive={adaptive}", f"mbps={mbps}", "seconds=30",
+    settings = [] if crowd is None else [f"crowd={crowd:g}"]
+    if palette is not None:
+        settings.append(f"palette={palette}")
+    return subprocess.run([str(BINARY), *SETTINGS, *settings, f"adaptive={adaptive}", f"mbps={mbps}", "seconds=30",
                            f"format={medium}", f"scale={scale}", f"place_ms={delay}", "--trace"],
                           stderr=subprocess.PIPE, text=True)
 

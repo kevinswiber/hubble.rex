@@ -59,7 +59,7 @@ The [LuaJIT settings](../README.md#settings) describe the same visual controls. 
 | `relief`, `detail` | `1`, `2` | Light and shade on dust lanes from 0 to 100. Detail 0, 1 and 2 use 1024, 1280 and 1536 pixels per texture side. |
 | `companions`, `novae` | `1`, `10` | Companion multiplier from 0 to 10 and target flares per minute from 0 to 600. An eligible disk must be available. |
 | `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. Try `crowd=0.5` for a [sparser sky](field-density.md). |
-| `palette` | `standard` | For explicit `format=png8` only. Keep 256 colors or try `compact` for 120 colors with [protected highlights](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image). The palette stays fixed during playback. |
+| `palette` | `standard` | For explicit `format=png8` only. Use `standard` for 256 colors, `compact` for 120 colors with [protected highlights](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image), or `gradient` for 252 colors with [extra shades in smooth areas](tablet-focus.md#can-we-reduce-banding). Each palette stays fixed during playback. |
 | `adaptive` | `0` | Off. Use `1` to halve the update rate under sustained load. Use `crowd` to [fade half the distant galaxies first](field-pressure.md). In Lua, use `adaptive = "crowd"`. |
 | `place_ms` | `0` | Experimental [PNG8 placement timing](#timing-png8-placements). Whole milliseconds after the scheduled tick, at most half a period. Requires `format=png8`, `adaptive=0` and `mbps=0` when enabled. |
 
@@ -94,9 +94,17 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 For a new course each time, omit `seed=3`. In the Rust launcher use `settings = { fps = 30, scale = 0.21875, format = "png8", crowd = 0.5 }`. Leave placement immediate, the upload limit off and adaptation off. Adding `adaptive=1` lets the rate respond to sustained load. With `adaptive=crowd` the saver can halve the population again to 0.25.
 
-On built-in Tailscale, the [full-density pair](tablet-motion.md#what-changed-on-the-ipad) showed more jitter at 0.25. The viewer also preferred the [half-density sky](field-density.md#how-does-density-change-the-tablet-image) in stills. Even at half density, moving from 0.21875 to 0.25 costs [25% more data in the busiest second](field-density.md#can-the-lighter-sky-pay-for-more-pixels). The long run checked the combined settings alone.
+On built-in Tailscale, the [full-density pair](tablet-motion.md#what-changed-on-the-ipad) showed more jitter at 0.25. The viewer also preferred the [half-density sky](field-density.md#how-does-density-change-the-tablet-image) in stills. With the standard palette at half density, moving from 0.21875 to 0.25 cost [25% more data in the busiest second](field-density.md#can-the-lighter-sky-pay-for-more-pixels). The long run checked the combined settings alone.
 
-**For an experiment with finer detail**, try `scale=0.25 format=png8 palette=compact` with the same `fps=30 crowd=0.5`. The [larger compact image](tablet-focus.md#did-painting-more-pixels-upset-the-clock) used fewer terminal bytes on this course and a little more CPU. Dim colors can lose detail. The iPad has 31% more pixels to decode, and playback there remains untested. The Lua launcher accepts `palette = "compact"` in the Rust settings. Omit `palette` and return to scale 0.21875 to restore the smooth setting.
+**For finer detail**, try `scale=0.25 format=png8 palette=compact` with the same `fps=30 crowd=0.5`. The [short iPad run](tablet-focus.md#which-image-did-the-viewer-prefer) looked good, with visible bands around a bright galaxy. The viewer preferred `standard` in stills. It takes about 28% more terminal bytes than compact on this course.
+
+**If the bands bother you**, try the [gradient palette](tablet-focus.md#can-we-reduce-banding). It kept 30 Hz in a test terminal with more encoding work and 2.5% more terminal bytes than compact. It still needs an iPad playback check. All three larger settings have 31% more pixels to decode than the smaller one.
+
+```fish
+./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 format=png8 palette=gradient crowd=0.5 --stats
+```
+
+The Rust launcher accepts `settings = { fps = 30, scale = 0.25, format = "png8", palette = "gradient", crowd = 0.5 }`. Use [the paired comparison](tablet-focus.md#compare-the-palettes-in-rex) to try compact and gradient in the same pane. Omit `palette` and return to scale 0.21875 for the long-run reference.
 
 The experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
 
