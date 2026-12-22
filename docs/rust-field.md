@@ -266,6 +266,12 @@ echo $frames
 
 To measure resident memory on macOS, use the **test executable** printed after `Running unittests`, excluding Cargo and the compiler. For each tier we ran `/usr/bin/time -l` around that executable with `--ignored --exact --nocapture --test-threads=1 field::tests::profile_field`. Divide maximum resident bytes by 1,048,576. [The pose data](field-poses.csv) records CPU nanoseconds and RGB checksums. Sum `portrait_ns` where `portraits` is nonzero. Per-frame CPU adds `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`. Planning, previews, frame allocation and checksums are outside that sum.
 
+To repeat the [tablet painting test](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies), run the same camera at the iPad pane size of 1600 × 2160 and scale 0.25. The 333 × 450 RGB samples precede PNG8 encoding. Compare the RGB checksums to [the tablet reference](field-tablet.csv). Use a separate directory if exporting stills, since both profiles use the same filenames.
+
+```fish
+cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::profile_tablet_field -- --ignored --exact --nocapture --test-threads=1
+```
+
 ### Check the launcher separately
 
 The Lua tests cover argument validation, the character saver, LuaJIT discovery, Rust precedence, large decimal seeds and simulated Windows paths. A real Rex configuration check with screensaver.rex `333dc45` resolved the Rust command with LuaJIT disabled and the script missing. We passed those arguments to the test terminal, added `--trace`, resized and dismissed by click. Separate checks exercised shared memory refusal, PNG refusal and a terminal without graphics.

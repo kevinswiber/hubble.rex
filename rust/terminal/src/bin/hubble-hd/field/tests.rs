@@ -417,12 +417,24 @@ fn turns_cohort_changes_and_close_passes_are_continuous_across_resizes() {
 #[test]
 #[ignore = "manual release-mode field profile, no timing assertions"]
 fn profile_field() {
+    profile_pane([2916, 1705], 0.375);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+#[ignore = "manual field profile at the iPad handoff size"]
+fn profile_tablet_field() {
+    profile_pane([1600, 2160], 0.25);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn profile_pane(pane: Size, scale: f64) {
     use crate::{
         camera::{grid, samples},
         trace::thread_cpu,
     };
     use std::{env, fs::File, io::Write, path::PathBuf, time::Duration};
-    let size = samples(grid([2916, 1705], 1.), 0.375);
+    let size = samples(grid(pane, 1.), scale);
     let detail = env::var("HUBBLE_PROFILE_DETAIL").unwrap_or_else(|_| "2".into());
     let detail = detail.parse().expect("choose detail 0, 1 or 2");
     assert!(detail <= 2);

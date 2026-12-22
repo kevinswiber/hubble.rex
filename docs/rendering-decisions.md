@@ -846,6 +846,22 @@ Keep inline PNG8 as the phone recommendation. In the [first iPad pair](rex-share
 
 In the [fixed camera profile](rust-field.md#reproduce-the-checks) on the same M4 Max on AC, mean CPU for all four drawing layers rose from 3.268 to 3.525 ms per pose. The large galaxy layer alone went from 1.471 to 1.631 ms. All [180 reference checksums](field-poses.csv) and the eight portrait preparations matched at detail 2 with seed 3. This was a single control followed by one candidate. It missed the 3% improvement required to try the reverse order, so we removed the table and draw no conclusion about other machines.
 
+## Can the painter skip offscreen galaxies?
+
+**Keep the current per-galaxy check.** The [distant sky](field-density.md) holds about 34,000 objects at default density. We tried excluding whole groups before projecting each center. At the [iPad handoff size](rex-shared-png8.md#what-the-ipad-viewer-saw), an index helped the sky layer a little. Neither trial saved the 3% in **total drawing CPU** we wanted before testing both orders.
+
+| Trial in order | First sky | Mean sky | Mean drawing | Drawing saved |
+| --- | ---: | ---: | ---: | ---: |
+| Test each center | 1.682 ms | 1.225 ms | 2.611 ms | — |
+| Sort by height | 2.337 ms | 1.195 ms | 2.597 ms | 0.53% |
+| Group into a 16 × 16 grid | 2.250 ms | 1.161 ms | 2.552 ms | 2.25% |
+
+We sorted each population once, after generating all random traits. Every member shares the same zoom and translation. One trial used two binary searches to omit rows above and below the pane. The other sorted by cell and kept only the columns and rows that could overlap the view. Both used the largest radius in the population plus the original five-pixel margin before applying the original per-object test. The sky adds light using saturated byte sums, so changing addition order preserved the image. All [180 RGB checksums](field-tablet.csv) matched across the three runs. The table includes the cost of sorting in the first sky and at each subsequent birth.
+
+**The busiest part of this flight had a different cost.** Mean drawing CPU was 1.891 ms over the first ten camera seconds and 3.234 ms in seconds 20–30. Sky CPU barely changed, from 1.260 to 1.265 ms. Drawing the approaching galaxies, gas and passing stars accounted for almost all the increase. The heaviest sampled pose was 26.75 seconds at 5.089 ms. This is a reason to include the approach in playback checks. It cannot tell us when an iPad paused.
+
+These are single runs of the [offline profile](rust-field.md#reproduce-the-checks) on 22 December 2026 with the M4 Max on AC, Rust 1.100.0 and the renderer from `79281ba`. The test samples seed 3, detail 2, every quarter second for 45 seconds. Each trial prepared the same eight large textures synchronously outside the drawing timer. Average the `_draw_ns` columns for all four layers, including the foreground stars. The baseline also gives each layer separately. Exclude the upper endpoint when selecting a time range. The test measures the Mac painter. Encoding, terminal writes, Rex and client playback are outside this measurement.
+
 ## What to record next
 
 For each follow-up, name the visible problem and the result that would change the decision. Record the control, the one thing varied and what stayed identical. Include disappointing runs and any change in image quality. Say whether the observation came from fixed pixels, a terminal stream, a server acknowledgement or a displayed frame.

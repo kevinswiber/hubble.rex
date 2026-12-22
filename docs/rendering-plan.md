@@ -244,6 +244,10 @@ With `mbps=20`, [waking when the budget opens](rendering-decisions.md#pacing-bet
 
 **The shared flight looked much smoother.** In [one iPad pair](rex-shared-png8.md#what-the-ipad-viewer-saw), 898 source checksums matched. Total write time fell 93.5% and whole-helper traffic fell 2.7%. The choppy inline flight had no gaps over 50 ms at the sender. Keep automatic selection and the phone recommendation unchanged. The subsequent iPhone attempt stopped before launch.
 
+## 42. Check the cost of the iPad frames · offline checks complete
+
+Keep the current [PNG8 encoding](rex-traffic.md#can-smaller-png8-files-keep-exactly-the-same-colors) and [sky painter](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies). Lossless compression changes bought little for their CPU cost. Skipping whole groups of distant galaxies saved 2.25% of drawing CPU at best. The extra cost during the approach at 20–30 seconds came mainly from the nearby galaxies and the passage through them. Keep that interval in the next playback check.
+
 ## Next comparison
 
 **Reverse the iPad order.** [Send shared PNG8 first](rex-shared-png8.md#next-viewer-check) with the same pane and scale. Note which flight looks smoother and how quickly each stops. If the second flight wins again, check two identical transfers before attributing the difference to the handoff. The visual comparison works with several connected apps. Use a single direct Tailscale app to compare traffic. Keep iPhone observations separate.
