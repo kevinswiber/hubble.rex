@@ -26,7 +26,7 @@ These are **thread CPU times from a standalone program** on an M4 Max on AC powe
 
 ## How much did Hubble save?
 
-With the **same binary at the same 180 camera positions**, encoding fell from 3.68 to 0.25 ms of CPU per frame. Painting rose from 4.01 to 6.70 ms. Across the whole process, Hubble averaged **46.82% of one core at level 1 and 44.07% with stored blocks**. The difference was 5.25 points in the first pair and just 0.25 points in the second.
+With the **same binary at the same 180 camera positions**, encoding fell from 3.68 to 0.25 ms of CPU per frame. Painting rose from 4.01 to 6.70 ms. Across the whole process, Hubble averaged **46.82% of one core at level 1 and 44.07% with stored blocks**. From the unrounded counters, the saving was 5.25 percentage points in the first pair and just 0.24 in the second.
 
 We ran the opening 4.5 seconds of the seed 3 field four times in a simulated terminal. Each row shows camera slots 60–239 inclusive. The client here was the [test reader](../tests/shm_reader.py), which opens the named object, decodes with Python zlib and releases the object. The CPU figures cover Hubble alone.
 
