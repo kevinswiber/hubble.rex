@@ -98,9 +98,19 @@ impl Painter {
         let mut encode = |mut pixels: Vec<u8>| -> io::Result<_> {
             let paint = start.elapsed();
             let cpu = thread_cpu(self.config.trace);
-            if self.config.format == Format::Shm {
-                let (image, frame) =
-                    shared::Prepared::upload(&mut bytes, id, size[0], size[1], pixels)?;
+            if self.config.format.is_shared() {
+                let (image, frame) = if self.config.format == Format::ShmZlib {
+                    shared::Prepared::upload_zlib(
+                        &mut self.encoder,
+                        &mut bytes,
+                        id,
+                        size[0],
+                        size[1],
+                        pixels,
+                    )?
+                } else {
+                    shared::Prepared::upload(&mut bytes, id, size[0], size[1], pixels)?
+                };
                 shared = Some(frame);
                 ends.push_back(bytes.len());
                 return Ok((image, paint, cpu));

@@ -32,7 +32,7 @@ Without arguments the binary preserves the original experiment, `mode=dense form
 
 ### Choose a transfer at startup
 
-Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, the last field on exit shows the selected format. Explicit `format=shm` and `format=png` still fail if the requested probe fails. The three study scenes default to zlib. The field defaults to automatic transfer.
+Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, the last field on exit shows the selected format. An explicit `shm`, `shm-zlib` or PNG choice fails if its probe fails. The three study scenes default to zlib. The field defaults to automatic transfer. Compressed shared memory is opt-in.
 
 | Settings with `format=auto` | Order of preference |
 | --- | --- |
@@ -90,13 +90,17 @@ When Hubble and the terminal server share a POSIX memory namespace, use this pat
 
 ```fish
 rust/target/release/hubble-hd scene=pass mode=filtered format=shm fps=60 scale=0.375 --stats
+rust/target/release/hubble-hd scene=pass mode=filtered format=shm-zlib fps=60 scale=0.375 --stats
 ```
 
-`format=shm` requires macOS or Linux, `mode=filtered`, `trust=0` and `mbps=0`. It sends uncompressed pixels through a local memory object, with only the name and metadata in the upload command. It requires a successful probe and removal of the query object. Try `format=png` or `format=zlib` if unavailable. For a slow connection, use a paced inline format. The local command rate cannot predict the server's network traffic.
+Both shared formats require macOS or Linux, `mode=filtered`, `trust=0` and `mbps=0`. The upload command carries only the name and metadata. Each format probes with a one-pixel object in its own encoding and requires a positive reply and removal of the query object. If the probe fails, try `format=auto`. For a slow connection, use a paced inline format. The local command rate cannot predict the server's network traffic.
+
+- **`format=shm`** stores raw RGB. Rex can compress it for viewers.
+- **`format=shm-zlib`** compresses the same RGB in Hubble. The shared object holds a zlib stream. Kitty's `o=z` describes the compression and `S` gives the stored length in bytes. The reader still gets the full color and resolution. With `format=zlib` those compressed bytes travel inline through the terminal as Base64.
 
 Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
-After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. Both shared and inline Filtered transfers can [repaint a queued pose on resize](rex-profile.md#can-we-avoid-a-held-pose-on-resize) when `adaptive=0` and `mbps=0`. `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts raw pixels separately from image commands in `upload_bytes`.
+After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. Both shared and inline Filtered transfers can [repaint a queued pose on resize](rex-profile.md#can-we-avoid-a-held-pose-on-resize) when `adaptive=0` and `mbps=0`. `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts the payload stored in shared objects before page rounding, raw for `shm` and compressed for `shm-zlib`. `upload_bytes` counts the image commands separately.
 
 ### Adapt to a slow machine or reader
 
@@ -178,13 +182,16 @@ $trial --seconds 2 --stats --shm-reader false-ok $automatic
 $trial --seconds 2 --stats --shm-reader reject --no-png $automatic
 $trial --seconds 2 --stats $automatic mbps=8
 $trial --seconds 2 --stats $automatic trust=1
-$trial --seconds 2 --check-trace --check-motion mode=filtered format=shm scale=0.375
-$trial --seconds 2 --shm-reader delay --resize 96x27 --check-motion mode=filtered format=shm
-for behavior in reject false-ok stall
-    $trial --seconds 2 --shm-reader $behavior mode=filtered format=shm
-end
-for behavior in wake hangup
-    $trial --seconds 0.93 --click --shm-reader $behavior mode=filtered format=shm
+for transfer in shm shm-zlib
+    set shared mode=filtered format=$transfer scale=0.375
+    $trial --seconds 2 --check-trace --check-motion $shared
+    $trial --seconds 2 --shm-reader delay --resize 96x27 --check-motion $shared
+    for behavior in reject false-ok stall
+        $trial --seconds 2 --shm-reader $behavior $shared
+    end
+    for behavior in wake hangup
+        $trial --seconds 0.93 --click --shm-reader $behavior $shared
+    end
 end
 ```
 

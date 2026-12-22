@@ -1,7 +1,7 @@
 //! Local Kitty transfers. Prepare a command in a private buffer, publish the
 //! pixels just before sending it, then keep the lease until the reader unlinks
 //! the name. Probe this path before use. It requires a shared POSIX namespace.
-use crate::{Image, channels, invalid};
+use crate::{Encoder, Image, channels, compress, invalid};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{self, Read, Write};
 
@@ -27,27 +27,63 @@ impl Prepared {
         height: u32,
         pixels: Vec<u8>,
     ) -> io::Result<(Image, Self)> {
-        let frame = Self::command(command, id, width, height, pixels, false)?;
+        let frame = Self::command(command, id, [width, height], pixels, false, None)?;
+        Ok((Image { id, width, height }, frame))
+    }
+
+    /// Compress before publication. The object contains the zlib stream itself,
+    /// with no PNG wrapper or Base64. Only its name travels through the PTY.
+    pub fn upload_zlib(
+        encoder: &mut Encoder,
+        command: &mut Vec<u8>,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+    ) -> io::Result<(Image, Self)> {
+        let frame = Self::command(command, id, [width, height], pixels, false, Some(encoder))?;
         Ok((Image { id, width, height }, frame))
     }
 
     /// Buffer a one-pixel query. Require both a positive response and release.
     pub fn query(command: &mut Vec<u8>, id: u32) -> io::Result<Self> {
-        Self::command(command, id, 1, 1, vec![0; 3], true)
+        Self::command(command, id, [1, 1], vec![0; 3], true, None)
+    }
+
+    /// Probe the compressed transfer separately from raw shared memory.
+    pub fn query_zlib(command: &mut Vec<u8>, id: u32) -> io::Result<Self> {
+        Self::command(
+            command,
+            id,
+            [1, 1],
+            vec![0; 3],
+            true,
+            Some(&mut Encoder::default()),
+        )
     }
 
     fn command(
         out: &mut Vec<u8>,
         id: u32,
-        width: u32,
-        height: u32,
-        pixels: Vec<u8>,
+        [width, height]: [u32; 2],
+        mut pixels: Vec<u8>,
         query: bool,
+        encoder: Option<&mut Encoder>,
     ) -> io::Result<Self> {
         if !AVAILABLE {
             return Err(io::ErrorKind::Unsupported.into());
         }
         let bits = 8 * channels(id, width, height, pixels.len())?;
+        // f describes decoded pixels. S must cover exactly the bytes to read,
+        // even when the OS rounds the allocation up to a page boundary.
+        let encoding = if let Some(encoder) = encoder {
+            let data = compress(&mut encoder.compressor, &mut encoder.scratch, &pixels)?;
+            pixels.clear();
+            pixels.extend_from_slice(data);
+            "o=z,"
+        } else {
+            ""
+        };
         let size = u32::try_from(pixels.len()).map_err(|_| invalid())?;
         // 96 random bits in 29 characters including the slash, within Darwin's limit.
         let mut nonce = [0; 16];
@@ -56,12 +92,13 @@ impl Prepared {
         let (action, quiet) = if query { ('q', 0) } else { ('t', 2) };
         write!(
             out,
-            "\x1b_Ga={action},i={id},t=s,S={size},f={bits},s={width},v={height},q={quiet};{}\x1b\\",
+            "\x1b_Ga={action},i={id},t=s,S={size},f={bits},s={width},v={height},{encoding}q={quiet};{}\x1b\\",
             STANDARD.encode(&name)
         )?;
         Ok(Self { name, pixels })
     }
 
+    /// Stored payload bytes, after optional compression and before page rounding.
     pub fn pixel_bytes(&self) -> usize {
         self.pixels.len()
     }

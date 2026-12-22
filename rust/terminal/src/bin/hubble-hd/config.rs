@@ -8,9 +8,11 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     dense (default) or retained  Move a crop over a double or regular sky grid
     filtered                    Sample the whole view at fractional positions
     hybrid                      Dense sky, up to 20 spiral poses per simulation second
-  format=zlib|png|png8|shm|auto Default zlib, row edits always zlib
+  format=zlib|png|png8|shm|shm-zlib|auto
+                                Default zlib, row edits always zlib
     png8                        Indexed PNG with 256 fixed colors (filtered only)
     shm                         Local raw pixels (filtered, macOS/Linux, trust=0, mbps=0)
+    shm-zlib                    Local zlib pixels (same restrictions as shm)
     auto                        Filtered tries shm, PNG, then zlib at startup
                                 mbps skips shm. trust=1 or other modes use zlib.
   scene=field                   Endless Hubble field (filtered, auto, 0.375, seed=0)
@@ -57,16 +59,22 @@ pub enum Format {
     Png,
     Png8,
     Shm,
+    ShmZlib,
     Auto,
 }
 
 impl Format {
+    pub fn is_shared(self) -> bool {
+        matches!(self, Self::Shm | Self::ShmZlib)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Zlib => "zlib",
             Self::Png => "png",
             Self::Png8 => "png8",
             Self::Shm => "shm",
+            Self::ShmZlib => "shm-zlib",
             Self::Auto => "auto",
         }
     }
@@ -255,6 +263,7 @@ impl Config {
                 ("format", "png") => c.format = Format::Png,
                 ("format", "png8") => c.format = Format::Png8,
                 ("format", "shm") => c.format = Format::Shm,
+                ("format", "shm-zlib") => c.format = Format::ShmZlib,
                 ("format", "auto") => c.format = Format::Auto,
                 ("scene", "stars") => c.scene = SceneKind::Stars,
                 ("scene", "flight") => c.scene = SceneKind::Flight,
@@ -317,10 +326,11 @@ impl Config {
                 return Err("place_ms must fit in half a frame period".into());
             }
         }
-        if c.format == Format::Shm && !c.can_share() {
-            return Err(
-                "format=shm requires macOS or Linux, mode=filtered, trust=0 and mbps=0".into(),
-            );
+        if c.format.is_shared() && !c.can_share() {
+            return Err(format!(
+                "format={} requires macOS or Linux, mode=filtered, trust=0 and mbps=0",
+                c.format.name()
+            ));
         }
         if c.trace && c.stats {
             return Err("choose either --trace or --stats".into());
@@ -517,13 +527,15 @@ mod tests {
 
     #[test]
     fn rejects_unusable_settings() {
-        for arg in ["trust=1", "mbps=10", "mode=dense", "mode=hybrid"] {
-            assert!(Config::parse(["format=shm", "mode=filtered", arg].into_iter()).is_err());
+        for format in ["format=shm", "format=shm-zlib"] {
+            for arg in ["trust=1", "mbps=10", "mode=dense", "mode=hybrid"] {
+                assert!(Config::parse([format, "mode=filtered", arg].into_iter()).is_err());
+            }
+            assert_eq!(
+                Config::parse([format, "mode=filtered"].into_iter()).is_ok(),
+                kitty_graphics::shared::AVAILABLE
+            );
         }
-        assert_eq!(
-            Config::parse(["format=shm", "mode=filtered"].into_iter()).is_ok(),
-            kitty_graphics::shared::AVAILABLE
-        );
         assert!(Config::parse(["--stats", "--trace"].into_iter()).is_err());
         for arg in [
             "mode=bad",

@@ -282,6 +282,9 @@ fn select_format(config: Config, out: &mut impl Write) -> io::Result<Format> {
         Format::Shm if !saver_terminal::shared_supported(out)? => Err(io::Error::other(
             "no Kitty shared memory confirmation (try format=png or format=zlib)",
         )),
+        Format::ShmZlib if !saver_terminal::shared_zlib_supported(out)? => Err(io::Error::other(
+            "no Kitty shared memory confirmation for zlib (try format=auto)",
+        )),
         format => Ok(format),
     }
 }
@@ -301,7 +304,7 @@ pub fn run(
             flag,
         };
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if matches!(config.format, Format::Shm | Format::Auto) && config.can_share() {
+        if (config.format.is_shared() || config.format == Format::Auto) && config.can_share() {
             for signal in [SIGHUP, SIGINT, SIGTERM] {
                 flag::register(signal, stop.clone())?;
             }
@@ -454,7 +457,7 @@ pub fn run(
             continue;
         }
         if busy {
-            let grace = if config.format == Format::Shm && stats.batches > 0 {
+            let grace = if config.format.is_shared() && stats.batches > 0 {
                 clock.until_next_tick().min(Duration::from_millis(5))
             } else {
                 Duration::ZERO

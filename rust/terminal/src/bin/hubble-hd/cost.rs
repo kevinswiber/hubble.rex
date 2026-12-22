@@ -40,7 +40,7 @@ fn profile_filtered_paint() {
     }
 }
 
-/// Exercise both complete encodings at identical camera times. Open the
+/// Exercise all three encodings at identical camera times. Open the
 /// advertised name as a receiver would, including the unlink before release.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
@@ -57,8 +57,7 @@ fn compare_pixels(scene: &str) {
         paint::{Layer, Painter, Request},
     };
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use rustix::{mm, shm};
-    let mut painters = ["format=png", "format=shm"].map(|format| {
+    let mut painters = ["format=png", "format=shm", "format=shm-zlib"].map(|format| {
         let config =
             Config::parse(["mode=filtered", "scale=0.375", format, scene].into_iter()).unwrap();
         Painter::new(config, None)
@@ -71,10 +70,11 @@ fn compare_pixels(scene: &str) {
             layer: Layer::Composite,
             initial: false,
         };
-        let [png, mut raw] = painters
+        let [png, raw, compressed] = painters
             .each_mut()
             .map(|p| p.prepare(job, Vec::new()).unwrap());
         assert_eq!(png.size, raw.size);
+        assert_eq!(png.size, compressed.size);
         let [width, height] = raw.size.map(|v| v as usize);
         let stride = width * 3;
         let payload = |command: &str| STANDARD.decode(command.split_once(';').unwrap().1).unwrap();
@@ -93,36 +93,16 @@ fn compare_pixels(scene: &str) {
                 .unwrap(),
             rows.len()
         );
-        let name = String::from_utf8(payload(
-            std::str::from_utf8(&raw.bytes)
-                .unwrap()
-                .strip_suffix("\x1b\\")
+        let pixels = read_shared(raw, false);
+        let packed = read_shared(compressed, true);
+        let mut decoded = vec![0; height * stride];
+        assert_eq!(
+            libdeflater::Decompressor::new()
+                .zlib_decompress(&packed, &mut decoded)
                 .unwrap(),
-        ))
-        .unwrap();
-        let mut lease = raw.shared.take().unwrap().publish().unwrap();
-        assert!(!lease.released().unwrap());
-        let fd = shm::open(&name, shm::OFlags::RDONLY, shm::Mode::empty()).unwrap();
-        shm::unlink(&name).unwrap();
-        assert!(lease.released().unwrap());
-        let len = height * stride;
-        assert!(rustix::fs::fstat(&fd).unwrap().st_size >= len as i64);
-        // SAFETY: The test owns the unlinked, fully initialized object. No
-        // writer remains, and the slice is copied before unmapping.
-        let pixels = unsafe {
-            let src = mm::mmap(
-                std::ptr::null_mut(),
-                len,
-                mm::ProtFlags::READ,
-                mm::MapFlags::SHARED,
-                &fd,
-                0,
-            )
-            .unwrap();
-            let bytes = std::slice::from_raw_parts(src.cast::<u8>(), len).to_vec();
-            mm::munmap(src, len).unwrap();
-            bytes
-        };
+            decoded.len()
+        );
+        assert_eq!(decoded, pixels);
         for (row, expected) in rows
             .chunks_exact_mut(stride + 1)
             .zip(pixels.chunks_exact(stride))
@@ -133,6 +113,44 @@ fn compare_pixels(scene: &str) {
             }
             assert_eq!(&row[1..], expected);
         }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn read_shared(upload: crate::paint::Upload, compressed: bool) -> Vec<u8> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use rustix::{mm, shm};
+    let command = std::str::from_utf8(&upload.bytes)
+        .unwrap()
+        .strip_suffix("\x1b\\")
+        .unwrap();
+    let (header, encoded) = command.split_once(';').unwrap();
+    let name = String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap();
+    let frame = upload.shared.unwrap();
+    let len = frame.pixel_bytes();
+    assert!(header.contains(&format!(",t=s,S={len},f=24,")));
+    assert_eq!(header.contains(",o=z,"), compressed);
+    let mut lease = frame.publish().unwrap();
+    assert!(!lease.released().unwrap());
+    let fd = shm::open(&name, shm::OFlags::RDONLY, shm::Mode::empty()).unwrap();
+    shm::unlink(&name).unwrap();
+    assert!(lease.released().unwrap());
+    assert!(rustix::fs::fstat(&fd).unwrap().st_size >= len as i64);
+    // SAFETY: The test owns the unlinked, fully initialized object. No
+    // writer remains, and the slice is copied before unmapping.
+    unsafe {
+        let src = mm::mmap(
+            std::ptr::null_mut(),
+            len,
+            mm::ProtFlags::READ,
+            mm::MapFlags::SHARED,
+            &fd,
+            0,
+        )
+        .unwrap();
+        let bytes = std::slice::from_raw_parts(src.cast::<u8>(), len).to_vec();
+        mm::munmap(src, len).unwrap();
+        bytes
     }
 }
 

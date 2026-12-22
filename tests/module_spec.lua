@@ -197,8 +197,9 @@ test("Rust checks its own settings before opening a pane", function()
   local function check(settings)
     rust.setup({ rust = binary, settings = settings })
   end
-  for _, format in ipairs({ "auto", "shm", "png", "png8", "zlib" }) do
+  for _, format in ipairs({ "auto", "shm", "shm-zlib", "png", "png8", "zlib" }) do
     check({ format = format, trust = 0, mbps = 0 })
+    eq(rust.options.settings.format, format)
   end
   check({ speed = 0.05, fps = 1, scale = 0.125, mbps = 1e6, seed = 0, adaptive = 0, trust = 1 })
   check({ fps = 30, scale = 0.1875 })
@@ -227,10 +228,12 @@ test("Rust checks its own settings before opening a pane", function()
       check({ [name] = value })
     end, name .. " is not a setting")
   end
-  for _, settings in ipairs({ { format = "shm", trust = 1 }, { format = "shm", mbps = 0.5 } }) do
-    raises(function()
-      check(settings)
-    end, "format=shm requires trust=0 and mbps=0")
+  for _, format in ipairs({ "shm", "shm-zlib" }) do
+    for _, settings in ipairs({ { format = format, trust = 1 }, { format = format, mbps = 0.5 } }) do
+      raises(function()
+        check(settings)
+      end, "format=" .. format .. " requires trust=0 and mbps=0")
+    end
   end
   raises(function()
     check({ only = "quasar" })

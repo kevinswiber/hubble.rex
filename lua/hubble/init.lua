@@ -252,8 +252,8 @@ local function setting(can, name, value)
     return can == RUST and rust_number(name, n) or tostring(n)
   end
   if name == "format" then
-    if value ~= "auto" and value ~= "shm" and value ~= "png" and value ~= "png8" and value ~= "zlib" then
-      error("hubble: format must be auto, shm, png, png8 or zlib", 0)
+    if not ({ auto = true, shm = true, ["shm-zlib"] = true, png = true, png8 = true, zlib = true })[value] then
+      error("hubble: format must be auto, shm, shm-zlib, png, png8 or zlib", 0)
     end
     return value
   end
@@ -325,8 +325,9 @@ function M.setup(opts)
   if options.rust and WINDOWS and settings.trust ~= "1" then
     error("hubble: Rust cannot probe for graphics on Windows. Set trust=1 in a compatible terminal.", 0)
   end
-  if settings.format == "shm" and (settings.trust == "1" or tonumber(settings.mbps or 0) ~= 0) then
-    error("hubble: format=shm requires trust=0 and mbps=0", 0)
+  local shared = settings.format == "shm" or settings.format == "shm-zlib"
+  if shared and (settings.trust == "1" or tonumber(settings.mbps or 0) ~= 0) then
+    error("hubble: format=" .. settings.format .. " requires trust=0 and mbps=0", 0)
   end
   if settings.place_ms and settings.place_ms ~= "0" then
     if settings.format ~= "png8" or settings.adaptive == "1" or tonumber(settings.mbps or 0) ~= 0 then

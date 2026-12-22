@@ -129,22 +129,35 @@ pub fn indexed_png_supported(_out: &mut impl Write) -> io::Result<bool> {
 /// Check that a reader in this process's shared memory namespace accepts
 /// a raw RGB transfer and removes its name before replying. A missing local
 /// facility also means unsupported. Terminal I/O failures still propagate.
-#[cfg(unix)]
 pub fn shared_supported(out: &mut impl Write) -> io::Result<bool> {
+    probe_shared(out, kitty_graphics::shared::Prepared::query)
+}
+
+/// Check the exact same handoff with a zlib stream in the shared object.
+pub fn shared_zlib_supported(out: &mut impl Write) -> io::Result<bool> {
+    probe_shared(out, kitty_graphics::shared::Prepared::query_zlib)
+}
+
+#[cfg(unix)]
+fn probe_shared(
+    out: &mut impl Write,
+    query: fn(&mut Vec<u8>, u32) -> io::Result<kitty_graphics::shared::Prepared>,
+) -> io::Result<bool> {
     if !kitty_graphics::shared::AVAILABLE {
         return Ok(false);
     }
     let mut command = Vec::new();
-    let Ok(mut lease) =
-        kitty_graphics::shared::Prepared::query(&mut command, 33).and_then(|q| q.publish())
-    else {
+    let Ok(mut lease) = query(&mut command, 33).and_then(|q| q.publish()) else {
         return Ok(false);
     };
     Ok(ask(out, &command, &[b"\x1b_Gi=33;OK\x1b\\"])? && lease.released().unwrap_or(false))
 }
 
 #[cfg(not(unix))]
-pub fn shared_supported(_out: &mut impl Write) -> io::Result<bool> {
+fn probe_shared(
+    _out: &mut impl Write,
+    _query: fn(&mut Vec<u8>, u32) -> io::Result<kitty_graphics::shared::Prepared>,
+) -> io::Result<bool> {
     Ok(false)
 }
 

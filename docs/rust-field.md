@@ -70,7 +70,7 @@ Scene-specific numbers are clamped to these ranges. `group` and `stars` round do
 - **To save CPU while keeping 60 Hz**, try `scale=0.333`. In [four Mac flights](rex-profile.md#does-a-smaller-frame-help-in-the-full-field), this saved 4.3% across Hubble and Rex overall and 13.9% during a close approach. Keep 0.375 for sharper stars. Scale acts on both dimensions after the grid is limited to about 2.4 million pixels. The field accepts 0.125 to 1 and the study scenes start at 0.25.
 - **For a slow connection**, start by measuring [what the client receives](rex-traffic.md#measure-a-remote-flight). `format=auto` probes shared memory, PNG and finally uses zlib. A local Rex server can accept `shm` even with a remote viewer. The server controls the next hop. A positive `mbps` paces inline uploads to the server and disables shared memory. Zero turns pacing off. A positive value below 1 is raised to 1. The largest accepted value is 10⁶.
 
-Use `format=png`, `format=png8`, `format=zlib` or `format=shm` to force a transfer. See [transfer negotiation](rust-flight.md#choose-a-transfer-at-startup) for the restrictions. The command has no client presentation or battery signal. See the [power and plugin design notes](rendering.md#can-a-saver-adjust-while-it-runs).
+Use `format=png`, `format=png8`, `format=zlib`, `format=shm` or `format=shm-zlib` to force a transfer. Both [shared memory options](rust-flight.md#local-shared-memory-experiment) require local access to the same memory objects, `trust=0` and `mbps=0`. The command has no client presentation or battery signal. See the [power and plugin design notes](rendering.md#can-a-saver-adjust-while-it-runs).
 
 ### Viewing from a phone
 

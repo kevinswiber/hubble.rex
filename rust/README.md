@@ -69,6 +69,8 @@ If your saver draws with up to 256 opaque colors, call `saver_terminal::indexed_
 
 For a local reader on macOS or Linux, the optional [`shared` feature](src/shared.rs) provides a POSIX transfer. Check `saver_terminal::shared_supported` first. Buffer the header with `shared::Prepared::upload`, call `publish` before writing that command, then keep the returned lease until `released` succeeds. Bound outstanding transfers and handle cancellation. See [the experiment and limits](../docs/rust-flight.md#local-shared-memory-experiment) before choosing this path.
 
+To compress the pixels on the sender, probe with `saver_terminal::shared_zlib_supported(out)?`. On success, use `shared::Prepared::upload_zlib(&mut encoder, &mut command, id, width, height, pixels)?` and follow the same publication and release steps. Reuse the encoder across frames. `pixel_bytes()` reports the stored payload length after compression. A successful raw probe alone gives no information about the compressed form.
+
 If the terminal acknowledges [Kitty frame edits](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data), use `encoder.edit(out, &image, [x, y, width, height], pixels)` to overwrite a rectangle in the first frame. The slice holds just that rectangle. This overwrites transparent pixels too. To avoid showing unfinished work, edit a second, unplaced image while moving the crop of the first. Place the new one after the last edit and delete the old one. Each edit is a complete transfer and can span several 4096-character chunks.
 
 ## Use the optional LuaJIT bridge

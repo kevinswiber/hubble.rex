@@ -171,7 +171,7 @@ composite = settings.get("mode", "filtered" if field else "dense") == "filtered"
 requested = settings.get("format", "auto" if field else "zlib") if options.rust else None
 auto = requested == "auto"
 negotiate = auto and composite and not trusted and not options.no_graphics
-probe_shm = ((requested == "shm" and not options.no_graphics) or
+probe_shm = ((requested in ("shm", "shm-zlib") and not options.no_graphics) or
              (negotiate and not mbps and sys.platform in ("darwin", "linux")))
 refused = options.shm_reader in ("reject", "false-ok")
 shared = probe_shm and not refused
@@ -204,7 +204,8 @@ if probe_shm:
         parser.error("shared memory requires normal payload checks without row edits or split uploads")
     if shm_error and options.check_trace:
         parser.error("failed runs have no trace")
-    reader = Reader(options.shm_reader, check_marks=bool(options.check_marks), area_samples=areas)
+    reader = Reader(options.shm_reader, compressed=requested == "shm-zlib",
+                    check_marks=bool(options.check_marks), area_samples=areas)
 if options.no_png and (not probe_png or options.timing_only):
     parser.error("--no-png requires a PNG probe")
 if options.check_trace and (not options.rust or options.no_graphics or png_error or options.timing_only
@@ -346,7 +347,7 @@ expected_counts = dict(batches=len(frames))
 
 if probe_shm:
     reader.check_exit()
-if (auto or indexed) and not options.timing_only:
+if (auto or indexed or probe_shm) and not options.timing_only:
     expected = [] if trusted else [31]
     if probe_shm:
         expected.append(33)
@@ -682,7 +683,9 @@ if not options.no_graphics and not png_error and not shm_error:
     if options.rust and options.stats:
         report = output[-TAIL_SIZE:].partition(LEFT_ALTERNATE_SCREEN)[2].decode(errors="replace").strip()
         fields = dict(re.findall(r"(\w+)=(\S+)", report))
-        selected = "shm" if shared else "png8" if indexed else "png" if png else "zlib"
+        selected = requested
+        if auto:
+            selected = "shm" if shared else "png" if png else "zlib"
         pane = f"{COLUMNS * CELL_WIDTH}x{ROWS * CELL_HEIGHT}"
         for key, value in dict(expected_counts, format=selected, pane_px=pane, target_fps=fps,
                                resizes=int(bool(options.resize)), limit_reached=int(options.expect_timer)).items():
