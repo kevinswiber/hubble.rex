@@ -1,6 +1,6 @@
 # Managed Hubble HD in Clutch
 
-The initial pins target **v0.1.0-preview.1**. Check that the [release](https://github.com/kevinswiber/hubble.rex/releases) has been published before switching. A draft cannot serve anonymous downloads. Existing local installations can keep using the [ZIP method](install.md).
+[v0.1.0-preview.1](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.1.0-preview.1) is published. Existing local installations can keep using the [ZIP method](install.md).
 
 ## Install once per Rex server
 
@@ -22,7 +22,7 @@ return {
 }
 ```
 
-Reload the configuration and choose **Plugins: Install** or **Plugins: Sync**. Review any approval prompts. For an existing managed checkout use **Rebuild** if Clutch reports an assumed build. Check **Plugins: Status** and **List Screensavers**. Expect an absolute path under `rex/hubble/managed`, followed by `scene=field`. On Windows expect `fps=30 trust=1` as well. The Mac defaults to CPU. To try the GPU, replace the Mac settings with `{ gpu = 1 }`.
+Reload the configuration and choose **Plugins: Install** or **Plugins: Sync**. If revision approval is enabled, review the tagged commit and build step in Clutch before proceeding. For an existing managed checkout use **Rebuild** if Clutch reports an assumed build. Check **Plugins: Status** and **List Screensavers**. Expect an absolute path under `rex/hubble/managed`, followed by `scene=field`. On Windows expect `fps=30 trust=1` as well. The Mac defaults to CPU. To try the GPU, replace the Mac settings with `{ gpu = 1 }`.
 
 ## Update and recover
 

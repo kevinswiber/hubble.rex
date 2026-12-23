@@ -119,7 +119,7 @@ With LuaJIT, lowering `fps` alone mostly saves small commands that move images. 
 
 ## As a Rex screensaver
 
-Install it on the host running screensaver.rex. For Rust, see the [managed Clutch preview](docs/managed-install.md) for automatic installation after publication, follow the [ZIP instructions](docs/install.md) or [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
+Install it on the host running screensaver.rex. For Rust, see the [managed Clutch preview](docs/managed-install.md) for automatic installation, follow the [ZIP instructions](docs/install.md) or [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
 
 A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs the Rust executable or the script and LuaJIT at the configured paths there.
 
