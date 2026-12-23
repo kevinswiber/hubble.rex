@@ -267,6 +267,10 @@ type Instance = [f32; 20];
 /// A frame that keeps the painter waiting this long has failed.
 const FRAME_LIMIT: Duration = Duration::from_millis(500);
 
+/// The first draw sets the pipelines up in the driver. No frame waits for
+/// it, so it may take longer.
+const WARM_LIMIT: Duration = Duration::from_secs(5);
+
 /// Why the CPU painter took over, as `GpuStats::failed` reports it.
 const NO_DEVICE: u8 = 1;
 const LOST: u8 = 2;
@@ -411,6 +415,8 @@ pub struct Renderer {
     pipelines: [wgpu::RenderPipeline; 4],
     // The first error the device reports, including its own loss.
     trouble: Arc<OnceLock<String>>,
+    // How long a frame may keep its painter waiting.
+    limit: Duration,
     instances: Option<wgpu::Buffer>,
     target: Option<Target>,
     staged: Vec<Instance>,
@@ -525,6 +531,7 @@ impl Renderer {
             loader,
             pipelines,
             trouble,
+            limit: FRAME_LIMIT,
             instances: None,
             target: None,
             staged: Vec::new(),
@@ -561,9 +568,20 @@ impl Renderer {
             ],
             ..Tape::default()
         };
-        self.render([64, 64], &tape)?;
+        self.limit = WARM_LIMIT;
+        let drawn = self.render([64, 64], &tape);
+        self.limit = FRAME_LIMIT;
+        drawn?;
         self.target = None;
         Ok(())
+    }
+
+    /// Let go of a renderer that failed. Dropping the last queue waits for
+    /// the GPU to finish, with no limit, and a GPU that has just kept a
+    /// frame waiting may never finish. So one queue stays for the rest of
+    /// the run and nothing waits.
+    fn retire(self) {
+        std::mem::forget(self.loader.queue.clone());
     }
 
     /// Additive light gives the same sum in any order, so group it by
@@ -750,7 +768,7 @@ impl Renderer {
         device
             .poll(wgpu::PollType::Wait {
                 submission_index,
-                timeout: Some(FRAME_LIMIT),
+                timeout: Some(self.limit),
             })
             .map_err(|why| why.to_string())?;
         if let Some(why) = self.trouble.get() {
@@ -850,8 +868,13 @@ impl Live {
                 // never comes.
                 let made = panic::catch_unwind(|| {
                     let mut renderer = Renderer::new()?;
-                    renderer.warm()?;
-                    Ok::<_, String>(renderer)
+                    match renderer.warm() {
+                        Ok(()) => Ok(renderer),
+                        Err(why) => {
+                            renderer.retire();
+                            Err(why)
+                        }
+                    }
                 });
                 theirs.settle(match made {
                     Ok(Ok(renderer)) => {
@@ -921,28 +944,49 @@ impl Live {
         self.tape = tap::finish();
         self.stats.loads += self.tape.loads;
         self.stats.load_time += self.tape.load_time;
-        match renderer.render(size, &self.tape) {
+        // Some backends panic when a device is lost during the wait.
+        let tape = &self.tape;
+        let painted = panic::catch_unwind(panic::AssertUnwindSafe(|| renderer.render(size, tape)))
+            .unwrap_or_else(|_| Err("the GPU painter panicked".to_owned()));
+        match painted {
             Ok((image, cost)) => {
                 self.stats.frames += 1;
                 self.stats.wait += cost.wait;
                 Some(image)
             }
             Err(why) => {
-                // Stop the worker from loading textures nobody will draw.
-                self.renderer = None;
-                self.stats.failed = LOST;
-                self.gate.settle(Stage::Off(why.clone()));
-                self.trouble = Some(why);
+                self.fail(why);
                 None
             }
         }
     }
 
-    /// Make the device report an error, as a lost device would.
+    /// Leave every later frame to the CPU painter.
+    fn fail(&mut self, why: String) {
+        if let Some(renderer) = self.renderer.take() {
+            renderer.retire();
+        }
+        // The frame's textures go now. The gate stops the worker from
+        // making ones nobody will draw.
+        self.tape = Tape::default();
+        self.stats.failed = LOST;
+        self.gate.settle(Stage::Off(why.clone()));
+        self.trouble = Some(why);
+    }
+
+    /// Destroy the device under the renderer, as a lost device would be.
     #[cfg(test)]
     pub fn break_device(&self) {
         if let Some(renderer) = &self.renderer {
-            let _ = renderer.trouble.set("broken by a test".to_owned());
+            renderer.loader.device.destroy();
+        }
+    }
+
+    /// Give frames no time, so the next one is late.
+    #[cfg(test)]
+    fn rush(&mut self) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.limit = Duration::ZERO;
         }
     }
 }
@@ -980,5 +1024,80 @@ mod tests {
         let stats = live.stats();
         assert_eq!((stats.frames, stats.failed), (0, NO_DEVICE));
         assert_eq!(live.trouble.as_deref(), Some("no adapter"));
+    }
+
+    /// A late frame goes to the CPU at once. It must not then wait for the
+    /// GPU to finish what is queued, and neither may the worker.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_late_frame_does_not_wait_for_the_gpu() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let mut live = Live::start();
+        let loader = live.gate.loader(Duration::from_secs(10)).expect("a device");
+        assert!(live.frame([64, 64], |_| {}).is_some());
+
+        // Queue plenty of work ahead of the next frame.
+        let device = loader.device.clone();
+        let done = Arc::new(AtomicBool::new(false));
+        let side = 4096;
+        let sheet = || {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: extent(side, side),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let (from, to) = (sheet(), sheet());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for _ in 0..600 {
+            encoder.copy_texture_to_texture(
+                from.as_image_copy(),
+                to.as_image_copy(),
+                extent(side, side),
+            );
+        }
+        loader.queue.submit([encoder.finish()]);
+        let flag = done.clone();
+        loader
+            .queue
+            .on_submitted_work_done(move || flag.store(true, Ordering::Relaxed));
+        // The test's own queue must not be the one that outlives the frame.
+        drop(loader);
+
+        live.rush();
+        let asked = Instant::now();
+        assert!(live.frame([64, 64], |_| {}).is_none());
+        let frame = asked.elapsed();
+        let asked = Instant::now();
+        assert!(live.gate.loader(Duration::from_millis(5)).is_none());
+        let worker = asked.elapsed();
+        let _ = device.poll(wgpu::PollType::Poll);
+        assert!(
+            !done.load(Ordering::Relaxed),
+            "the frame waited for the GPU"
+        );
+        assert_eq!(live.stats().failed, LOST);
+        assert!(live.frame([64, 64], |_| {}).is_none());
+
+        let asked = Instant::now();
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the queued work");
+        assert!(done.load(Ordering::Relaxed));
+        eprintln!(
+            "the late frame returned after {:.2} ms and the worker's look after {:.2} ms; \
+             the GPU needed {:.0} ms more; {}",
+            frame.as_secs_f64() * 1e3,
+            worker.as_secs_f64() * 1e3,
+            asked.elapsed().as_secs_f64() * 1e3,
+            live.trouble.as_deref().unwrap_or("no reason given"),
+        );
     }
 }
