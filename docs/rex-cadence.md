@@ -87,11 +87,30 @@ At 30 fps the fixed timeline advanced every two callbacks. At 40 fps it alternat
 
 In an offline sensitivity check we replayed the target timestamps of passes 3 and 4. Starting at the first target, advance on the first callback at or beyond the deadline, then schedule from that callback's target. Zero added delay reproduced every CSV update index. Adding a hypothetical 0.5 ms to each new deadline made all 159 intervals in the first replay take three callbacks (19.98 fps), while all 239 in the second still took two (29.98 fps). Two callbacks span about 33.36 ms, so 33 ms fits and 33.5 ms misses. This is a possible mechanism, not a measured Rex overhead or evidence of a particular timer implementation.
 
-A useful discriminator in Rex would be constant 32 versus 34 ms on this iPhone. The simple model predicts roughly 30 versus 20 fps. Check the native iPad first to see whether the callback rate differs there.
+A useful discriminator in Rex would be constant 32 versus 34 ms on this iPhone. The simple model predicts roughly 30 versus 20 fps.
+
+## Native iPad control
+
+Hubble Cadence 0.1 build 2 on the 11-inch iPad Pro (3rd generation) used the same scheduler and PNGs as build 1. The update automated launch and CSV export. Xcode recorded the device in landscape, whereas the earlier Rex test used the iPad's own recorder. Low Power Mode stayed off. Each eight-second pass logged 960 callbacks at 119.95 Hz, about twice the iPhone rate.
+
+| Policy | Target fps | Recording seconds | Changes | App summary fps | Fitted video fps | Earlier Rex fps |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Fixed | 30 | 10.505–18.440 | 239 | 29.89 | 29.99 | 23.95 |
+| Fixed | 40 | 19.508–27.462 | 319 | 39.90 | 39.98 | 29.99 |
+| Reset | 30 | 28.528–36.473 | 221 | 27.64 | 27.68 | 23.95 |
+| Reset | 40 | 37.532–45.485 | 319 | 39.90 | 39.98 | 29.99 |
+
+The decimal digits and checked bit strip agreed on 1,770 samples. All 1,098 changes in the CSV appeared in order. The fits start at the first 01 and exclude the change of pass. Target timestamp fits differed from video fits by less than 0.005 fps. The fixed passes used four and three callbacks per step respectively. Resetting at 30 fps gave 147 four-callback intervals and 73 five-callback intervals after 01. At 40 fps every measured step still took three callbacks.
+
+### Test the iPhone hypothesis on a second device
+
+Before the iPad run, the [trace analyzer](../tests/ios/analyze.py) already modeled an extra 0.5 ms on each reset. Replaying the iPad timestamps with that same value predicts 23.99 and 29.99 fps. Four callbacks span about 33.35 ms, so a 33.5 ms deadline waits for a fifth. Three span about 25.01 ms, so 25.5 ms waits for a fourth. The iPhone and iPad together give four predictions within 0.05 fps of the corresponding Rex rates.
+
+This illustrates a threshold effect. Many small delays would yield the same whole callback counts. We did not measure an extra 0.5 ms in Rex or observe its internal callbacks. A fixed timeline met both targets without networking, and the model can explain the slower averages without a network bottleneck. Live streaming stalls remain a separate question.
 
 ## Follow-up controls
 
-Repeat the native comparison on iPad before changing network routing. The same PNGs and requested delays run under two native clocks. Compare screen recordings with the display-link trace. This controls for the need for a terminal and transport together. It cannot separate a client timer from a transport effect inside Rex.
+The native comparison bypasses both terminal processing and transport. It cannot separate a client timer from a transport effect inside Rex.
 
 For a transport control, keep the Rex client, server, test and recording method fixed. Compare a local route with the remote route where available. Record helper bytes in both directions and connection changes for load and playback separately. In an [earlier preloaded test](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) the whole Mac Tailscale helper sent just 468 bytes during five interior seconds. That was a different clip. It does not establish silence on a particular WebSocket. The rollover test continuously appends and retires frames and is more sensitive to delivery timing.
 

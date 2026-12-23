@@ -22,6 +22,8 @@ final class Probe: UIViewController {
         UIImage(contentsOfFile: Bundle.main.path(forResource: String(index), ofType: "png",
                                                 inDirectory: "Frames")!)!.preparingForDisplay()!
     }
+    private var pendingRun = ProcessInfo.processInfo.environment["CADENCE_RUN_ID"].flatMap(UUID.init(uuidString:))
+    private var automaticRun: UUID?
     private var link: CADisplayLink?
     private var origin: Double?
     private var pass = 0
@@ -79,16 +81,30 @@ final class Probe: UIViewController {
             name: UIApplication.willResignActiveNotification, object: nil)
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let id = pendingRun else { return }
+        detail.text = "Automatic run starts in 10 seconds. Keep this window in front."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.pendingRun == id,
+                  self.view.window?.windowScene?.activationState == .foregroundActive else { return }
+            self.automaticRun = id
+            self.toggle()
+        }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if link != nil && view.bounds.size != size { interrupt() }
     }
 
     @objc private func interrupt() {
+        pendingRun = nil
         if link != nil { finish(false) }
     }
 
     @objc private func toggle() {
+        pendingRun = nil
         guard link == nil else { finish(false); return }
         idle = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
@@ -148,15 +164,26 @@ final class Probe: UIViewController {
         image.image = nil
         run.setTitle("Restart", for: .normal)
         share.isEnabled = complete
+        if complete, let id = automaticRun {
+            let file = URL.documentsDirectory.appendingPathComponent("cadence-\(id.uuidString).csv")
+            do { try csvText().write(to: file, atomically: true, encoding: .utf8) }
+            catch { titleLabel.text = "CSV export failed" }
+        }
+        automaticRun = nil
     }
 
-    @objc private func shareResults() {
+    private func csvText() -> String {
         var csv = "pass,policy,target_fps,elapsed_s,callback_s,target_s,step,pose,low_power\n"
         for s in samples {
             let policy = s.pass < 2 ? "fixed" : "reset"
             let fps = s.pass % 2 == 0 ? 30 : 40
             csv += "\(s.pass+1),\(policy),\(fps),\(s.elapsed),\(s.callback),\(s.target),\(s.step),\(s.step%45),\(s.lowPower)\n"
         }
+        return csv
+    }
+
+    @objc private func shareResults() {
+        let csv = csvText()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("cadence.csv")
         do { try csv.write(to: file, atomically: true, encoding: .utf8) }
         catch { titleLabel.text = "CSV export failed"; return }

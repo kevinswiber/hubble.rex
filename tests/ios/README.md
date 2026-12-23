@@ -21,6 +21,23 @@ The summary shows changes submitted per second and callbacks per second during t
 
 If the fixed clock reaches 30/40 fps and the reset clock slows down, native scheduling alone can produce drift. A similar rate does not identify Rex's implementation. If both are accurate, investigate the viewer path. If both are slow, check the callback trace against the recorded images before blaming the terminal or link.
 
+## Run on a paired device from Xcode tools
+
+Build 2 also supports a hands-free run. Only use this with an unlocked, available device and permission to record the whole screen. Quit the probe before starting so the new process receives its launch environment. Keep the recording and CSV private.
+
+```fish
+set device "iPad"
+set run_id (uuidgen)
+set output (mktemp -d)
+set bundle dev.swiber.hubble.cadence
+xcrun devicectl device process launch --device "$device" -e (printf '{"CADENCE_RUN_ID":"%s"}' "$run_id") "$bundle"
+and sleep 1
+and xcrun devicectl device capture screenrecording --device "$device" --duration 48 --destination "$output/recording.mp4"
+and xcrun devicectl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" --source "Documents/cadence-$run_id.csv" --destination "$output/native.csv"
+```
+
+Use the paired device name from `xcrun devicectl list devices`. A valid UUID schedules a single start ten seconds after the view appears. A manual start or interruption cancels the pending start. Only a completed automatic run writes the named file. The app does not record the screen itself. The display-link trace and video have independent time origins. Compare the counter sequence and transition intervals before drawing conclusions about playback.
+
 ## Check a trace offline
 
 From the worktree root, point the standard-library Python analyzer at the exported CSV.
@@ -46,4 +63,4 @@ swiftc App/Schedule.swift check.swift -o (pwd)/check-clock
 
 Select your local development team and a unique bundle identifier in Xcode before running on devices. The generated project and PNGs are ignored. Do not commit signing configuration. The deterministic check covers ideal 60 and 120 Hz callbacks, mixed delays, exact deadlines and catch-up after a stall. For example, at an exact 60 Hz the reset policy needs 2, 2 and 3 ticks for 33/33/34 ms, about 25.71 fps. That alone does not explain the iPhone's observed 19.99 fps.
 
-The initial development build used Xcode 27.3 and XcodeGen 2.49.1. One unsigned build caught a selector conflict, corrected before Swift 6 type-checking and one signed Release build. Signature and bundle contents passed verification. Xcode warned about iPad multitasking orientations. Use portrait full screen for this experiment. Installation was verified on both devices. The [iPhone recording and CSV](../../docs/rex-cadence.md#native-iphone-control) confirm all four passes. The iPad run remains open.
+The initial development build used Xcode 27.3 and XcodeGen 2.49.1. One unsigned build caught a selector conflict, corrected before Swift 6 type-checking and one signed Release build. Signature and bundle contents passed verification. Xcode warned about iPad multitasking orientations. Use portrait full screen for this experiment. Installation was verified on both devices. The [iPhone recording and CSV](../../docs/rex-cadence.md#native-iphone-control) confirm all four passes. The [iPad recording and CSV](../../docs/rex-cadence.md#native-ipad-control) cover an automated build 2 run in landscape.
