@@ -1,0 +1,69 @@
+# Preparing a native Hubble preview
+
+Build both targets at the same full Git commit in clean, isolated checkouts. Retain the installed version for rollback. The binaries run on the host serving the pane. Phones and tablets need no package of their own.
+
+## Build
+
+Run `python3 tests/test_package.py` first. Use the normal Cargo configuration and the checkout’s own target directory. The packager builds with the lockfile, collects license notices, checks the ZIP layout and revision, and runs the packaged executable with `--help` outside the checkout. It never installs or publishes the output.
+
+On Apple silicon, use the exact fingerprint of the intended Developer ID Application identity. The signing step uses a timestamp and hardened runtime on a staged copy. It leaves the Cargo binary untouched. Omit the option for a local developer build.
+
+```fish
+security find-identity -v -p codesigning
+python3 tools/package.py --gpu --developer-id FINGERPRINT
+```
+
+The Mac preview includes the experimental field renderer. Omit `--gpu` for a smaller CPU-only build. Keep CPU painting as the default because the device has a substantial memory cost (see [measurements](gpu-pipeline.md)). The ZIP includes upstream workspace licenses for crates missing them in Cargo, matched by source revision. Recheck those files on dependency updates.
+
+On Windows ARM64 use a native MSVC toolchain with Cargo and Python available.
+
+```powershell
+python tests/test_package.py
+python tools/package.py
+```
+
+Outputs go to `rust/target/dist/`. Keep both files together. Use a fresh output directory for another build of the same revision. The ZIP name identifies the source and target. The checksum identifies the exact artifact, including its timestamped signature.
+
+## Before distribution
+
+1. Record the full revision, toolchain, target, SHA-256, signing status and smoke results for each archive. Verify the checksum again after transferring it. Inspect the actual extracted binary on the target host.
+2. With approval to send the signed Mac ZIP to Apple, submit that exact ZIP using an existing Keychain profile. Keep the submission ID. If the wait is interrupted, check the ID before submitting again.
+
+   ```fish
+   xcrun notarytool submit PATH_TO_ZIP --keychain-profile PROFILE --wait
+   xcrun notarytool info SUBMISSION_ID --keychain-profile PROFILE
+   ```
+
+   Require an Accepted result before calling the build notarized. Follow [Apple’s notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). A ZIP does not carry a stapled ticket. Check an actual browser download on a clean Mac.
+3. Record whether the Windows executable has a valid Authenticode signature using `Get-AuthenticodeSignature`. Test the downloaded ZIP on Windows ARM64 with the documented runtime. Do not describe unsigned previews as signed releases.
+4. Follow the [installation guide](install.md) in a disposable configuration. Check field launch, dismissal, one idle activation, upgrade and rollback. Confirm the binary comes from the new versioned folder. Preserve existing installations and local plugin settings.
+5. Obtain release approval before tagging or publishing. Attach both archives, their checksums and platform-specific caveats. Keep the source-build path available.
+
+## GitHub release candidates and Clutch pins
+
+Use GitHub Releases for the versioned ZIPs. The repository already hosts the plugin revisions that select them. Each host downloads once per new binary hash. R2 would add a second publishing and retention policy. Revisit it if release download limits, private delivery, or custom caching become a requirement.
+
+[Native release candidates](../.github/workflows/native.yml) builds on four matching runners. It runs for workflow changes on the feature branch and main, for `native-v*` tags and manually once on the default branch. The read-only job retains ZIPs and checksums for seven days. The Mac CI builds are unsigned or ad-hoc test artifacts. Keep Developer ID and notarization credentials on the signing Mac. The workflow has no permission to publish releases.
+
+1. Choose a clean build revision. For local cross-architecture builds pass `--target x86_64-apple-darwin` or `--target x86_64-pc-windows-msvc` on the matching OS. The target Rust standard library, C toolchain and ability to execute the target are required. Prefer matching hardware for validation.
+2. Collect the verified Windows workflow artifacts and both final signed, Apple-accepted Mac packages in `rust/target/dist`. For a new release, update each `native/<target>.txt` with four space-separated fields in order. Use the proposed release tag, 12-character build commit, lowercase ZIP SHA-256 and lowercase extracted executable SHA-256. The release commit follows the binary builds so the hashes can be committed without circularity. Verify all four source revisions and any differences. Never replace an asset behind an existing pin.
+3. On the signing Mac run `python3 -B tools/release.py v0.1.0-preview.1` with the intended tag. It checks all four ZIPs, sidecars, headers, build records, executable hashes and both notarization tickets. Run `bash tests/managed.sh OLD_MAC_ARM_ZIP NEW_MAC_ARM_ZIP` with two trusted signed packages for a disposable upgrade and rollback test.
+4. Commit and push the pins. Only with release approval, add `--draft` to the verification command from a clean checkout to create a GitHub prerelease draft at that commit with eight assets. Review the draft, then publish separately. Verify anonymous download and Clutch Install on a clean profile before recommending migration. Do not use draft URLs or Actions artifacts in the installer.
+
+### First preview evidence
+
+The two ARM64 packages were built at `7d20a73ced7c`, Intel Mac at `f63bc5edb48d`, and Windows x64 on the native [GitHub runner](https://github.com/kevinswiber/hubble.rex/actions/runs/51441303253) at `2b3358cd1507`. Only packaging, tests, docs and CI changed between those commits. The Windows ARM VM ran the x64 Cargo executable, but packaging encountered access denied on the temporary extracted executable. Use the native runner result. Both ARM hosts rejected mismatched ZIPs and reused the prior cached executable in isolated restore tests. These checks used local files. Anonymous release downloads and end-to-end managed Clutch updates remain release checks.
+
+All four matching GitHub runners passed the packaging tests and ran their extracted executable with `--help` at `2b3358c`. On Apple silicon, a disposable Rex config ran the real Clutch install hook against a local Git clone of `9f74682`. A test curl command required the exact proposed GitHub URL and supplied the signed release ZIP from disk. Reloading the spec selected the verified executable under the temporary home with `scene=field`. This covers Clutch execution and URL construction. It leaves the actual GitHub download, managed Windows Clutch integration, and playback on physical Intel and x64 hardware unverified.
+
+### Published preview verification
+
+On 2026-12-23 [v0.1.0-preview.1](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.1.0-preview.1) shipped at `74644c4014c2210b4864e0aef23be7e34d0f7d1e`. The spec explicitly selects the tag because the default branch did not yet contain the managed installer. All four ZIPs and four checksum files matched GitHub's draft hashes, then matched again on anonymous public download.
+
+In separate temporary Rex configurations, Clutch installed the published spec from GitHub on Apple silicon and Windows ARM64. Both checked out the exact tag commit, selected the pinned binary, passed SHA-256 and startup checks, and selected the same command on a fresh config load. Mac selected `scene=field` and passed the notarization check. Windows selected `scene=field fps=30 trust=1`. For isolated Windows tests use a real empty file for GIT_CONFIG_GLOBAL. Git refused NUL as a config path. Neither live configuration was migrated. Revision approval UI, idle activation and x64 Clutch installs were outside these tests.
+
+### Live Clutch migration
+
+Both ARM64 servers approved and installed the tagged Hubble revision through Clutch with revision approval enabled. Each reported a one-minute timer, click wake and only `hubble-hd` for idle playback. The watcher logs and running executable paths confirmed a managed start in one attached session on each host. The Mac crossed the threshold during observation. On Windows the previous overlay had started just before the config changed. After its dismissal the reloaded watcher started the managed executable with the guest already idle for 106 seconds. This verifies activation on an idle guest. It does not time a second Windows threshold crossing.
+
+For migrations, register and approve the Hubble spec first. After the managed build succeeds, replace the manual package path and setup with the dependency and deferred options function in the [managed guide](managed-install.md). Keep custom render settings in the Hubble spec. Check the running executable as well as the watcher log, since the same saver name can refer to an older process. An attached Windows client viewing only a Mac session does not give the Windows watcher a local session.

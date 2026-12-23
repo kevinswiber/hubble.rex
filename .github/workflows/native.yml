@@ -1,0 +1,54 @@
+name: Native release candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/render-performance, main]
+    paths: [.github/workflows/native.yml]
+    tags: ['native-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Select matching Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable-${{ matrix.target }} --profile minimal
+          rustup default stable-${{ matrix.target }}
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+      - name: Test ZIP and machine checks
+        run: python -B tests/test_package.py
+      - name: Package and run extracted executable
+        shell: bash
+        run: |
+          args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then args+=(--gpu); fi
+          python -B tools/package.py --target "${{ matrix.target }}" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: candidate-${{ matrix.target }}
+          path: rust/target/dist/*.zip*
+          if-no-files-found: error
+          retention-days: 7

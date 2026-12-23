@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.jpg binary
+*.rgb binary
+palette-compact.bin binary

@@ -1,0 +1,5 @@
+run,place_ms,ticks,images,matched_poses,upload_bytes,sender_hz,cpu_pct,mean_offset_ms,place_wait_ms,expired,jumps,sender_p95_error_ms,sender_p99_error_ms,sender_max_ms,sender_short,sender_late,reader_p95_error_ms,reader_p99_error_ms,reader_max_ms,reader_short,reader_late
+A1,0,900,898,898,91746277,29.999,43.21,3.365,0.0,0,0,2.29,5.144,47.945,0,0,2.288,5.187,47.942,0,0
+B1,16,900,898,898,91746277,30.0,43.65,17.455,12548.623,0,0,1.741,1.994,36.241,0,0,1.742,1.996,36.26,0,0
+B2,16,900,898,898,91746277,30.0,42.71,17.47,12533.314,0,0,1.941,2.032,45.319,0,0,1.937,2.037,45.271,0,0
+A2,0,900,898,898,91746277,29.998,42.29,3.316,0.0,0,0,2.367,4.987,48.479,0,0,2.412,5.072,48.498,0,0

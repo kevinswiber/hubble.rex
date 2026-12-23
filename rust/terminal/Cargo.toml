@@ -1,0 +1,38 @@
+[package]
+name = "saver-terminal"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Terminal input and presentation for standalone screensavers"
+
+[dependencies]
+kitty-graphics = { package = "rex-saver", path = "..", features = ["shared"] }
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+libdeflater = "1.27"
+wgpu = { version = "31", optional = true }
+pollster = { version = "1", optional = true }
+bytemuck = { version = "1", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["event", "time"] }
+signal-hook = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+crossterm_winapi = "0.9"
+
+[dev-dependencies]
+base64 = "0.22"
+
+[features]
+# A trial: with this feature, gpu=1 paints the field on a GPU. Without it
+# the saver links no GPU code.
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+
+# Measures what a bare device costs in memory. docs/gpu-pipeline.md uses it.
+[[example]]
+name = "gpu_device"
+required-features = ["gpu"]
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
+rustix = { version = "1", features = ["shm", "mm"] }

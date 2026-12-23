@@ -1,0 +1,26 @@
+[workspace]
+members = ["terminal"]
+default-members = [".", "terminal"]
+resolver = "3"
+
+[package]
+name = "rex-saver"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Retained Kitty graphics for terminal screensavers"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+luajit = []
+shared = ["dep:rustix"]
+
+[dependencies]
+base64 = "0.22"
+libdeflater = "1.27"
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+rustix = { version = "1", features = ["shm", "mm"], optional = true }

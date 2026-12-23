@@ -1,0 +1,5 @@
+order,setting,gpu,load_before,load_after,images,elapsed_s,saver_cpu_pct,paint_cpu_ms,encode_cpu_ms,write_cpu_ms,other_cpu_ms,process_cpu_ms,paint_ms,encode_ms,write_ms,upload_bytes,gpu_frames,gpu_loads,gpu_load_ms,gpu_wait_ms
+1,desktop,0,4.78,6.19,2698,44.984,32.90,4.545,0.059,0.149,0.733,5.485,4.584,0.060,0.170,88,0,0,0.0,0.0
+2,desktop,1,6.19,10.91,2698,44.984,18.21,1.509,0.097,0.237,1.194,3.037,2.325,0.105,0.306,88,2692,27,3.7,1914.9
+3,phone,1,10.91,15.51,1349,44.969,17.00,1.495,1.555,0.602,2.015,5.667,2.386,1.667,1.849,91274,1347,27,4.7,1181.7
+4,phone,0,15.51,11.08,1349,44.969,29.97,7.062,0.945,0.489,1.494,9.990,7.216,0.953,1.326,91292,0,0,0.0,0.0

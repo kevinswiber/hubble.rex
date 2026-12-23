@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="976" height="388" viewBox="0 0 976 388" role="img" aria-labelledby="title desc">
+  <title id="title">Pose 680 repeated, then the recording caught up</title>
+  <desc id="desc">The iPad recording showed pose 680 five times, then 682, 685, 686 and 687. Hubble sent all eight positions in 234.994 ms. The recording reached the same endpoint in 233.334 ms. The viewer described smooth motion throughout.</desc>
+  <rect width="976" height="388" rx="16" fill="#0c131c"/>
+  <g font-family="system-ui, sans-serif" font-size="16" fill="#b8c9dd">
+    <text x="30" y="39" font-size="24" font-weight="600" fill="#f2f6fb">Pose 680 repeated, then the recording caught up</text>
+    <text x="30" y="67">Each row starts its own clock at pose 680. The numbers above the dots identify the image.</text>
+    <path d="M180 111v194 M330 111v194 M480 111v194 M630 111v194 M780 111v194 M930 111v194" stroke="#283747"/>
+    <g text-anchor="middle" font-size="15">
+      <text x="180" y="101">0 ms</text><text x="330" y="101">50</text>
+      <text x="480" y="101">100</text><text x="630" y="101">150</text>
+      <text x="780" y="101">200</text><text x="930" y="101">250</text>
+    </g>
+    <g fill="#80ebc7">
+      <text x="30" y="152" font-size="18" font-weight="600">Hubble</text>
+      <text x="30" y="176">234.994 ms</text>
+      <path d="M180 155H884.982" stroke="#80ebc7" stroke-opacity=".5" stroke-width="2"/>
+      <g text-anchor="middle" font-weight="600">
+      <circle cx="180" cy="155" r="6"/><text x="180" y="137">680</text>
+      <circle cx="286.116" cy="155" r="6"/><text x="286.116" y="137">681</text>
+      <circle cx="386.913" cy="155" r="6"/><text x="386.913" y="137">682</text>
+      <circle cx="485.337" cy="155" r="6"/><text x="485.337" y="137">683</text>
+      <circle cx="586.929" cy="155" r="6"/><text x="586.929" y="137">684</text>
+      <circle cx="682.479" cy="155" r="6"/><text x="682.479" y="137">685</text>
+      <circle cx="781.242" cy="155" r="6"/><text x="781.242" y="137">686</text>
+      <circle cx="884.982" cy="155" r="6"/><text x="884.982" y="137">687</text>
+      </g>
+      <path d="M180 168v8H386.913v-8" fill="none" stroke="#80ebc7" stroke-width="1.5"/>
+      <text x="283.5" y="197" text-anchor="middle">68.971 ms to 682</text>
+    </g>
+    <g fill="#ffbd79">
+      <text x="30" y="257" font-size="18" font-weight="600">Recording</text>
+      <text x="30" y="281">233.334 ms</text>
+      <path d="M180 260H880.002" stroke="#ffbd79" stroke-opacity=".5" stroke-width="2"/>
+      <g text-anchor="middle" font-weight="600">
+      <circle cx="180" cy="260" r="6"/><text x="180" y="242">680</text>
+      <circle cx="230.001" cy="260" r="6" fill="#0c131c" stroke="#ffbd79" stroke-width="2.5"/><text x="230.001" y="242">680</text>
+      <circle cx="380.001" cy="260" r="6" fill="#0c131c" stroke="#ffbd79" stroke-width="2.5"/><text x="380.001" y="242">680</text>
+      <circle cx="530.001" cy="260" r="6" fill="#0c131c" stroke="#ffbd79" stroke-width="2.5"/><text x="530.001" y="242">680</text>
+      <circle cx="680.001" cy="260" r="6" fill="#0c131c" stroke="#ffbd79" stroke-width="2.5"/><text x="680.001" y="242">680</text>
+      <circle cx="730.002" cy="260" r="6"/><text x="730.002" y="242">682</text>
+      <circle cx="780" cy="260" r="6"/><text x="780" y="242">685</text>
+      <circle cx="830.001" cy="260" r="6"/><text x="830.001" y="242">686</text>
+      <circle cx="880.002" cy="260" r="6"/><text x="880.002" y="242">687</text>
+      </g>
+      <path d="M180 273v8H680.001v-8" fill="none" stroke="#ffbd79" stroke-width="1.5"/>
+      <text x="430" y="302" text-anchor="middle">166.667 ms between the first and last 680</text>
+    </g>
+    <path d="M30 326H946" stroke="#283747"/>
+    <circle cx="37" cy="355" r="6" fill="none" stroke="#ffbd79" stroke-width="2.5"/>
+    <text x="55" y="361">Repeated video sample of the same image</text>
+    <text x="946" y="361" text-anchor="end">iPad · Filtered · 30 Hz · 0.2925</text>
+  </g>
+</svg>

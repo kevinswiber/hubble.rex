@@ -1,0 +1,14 @@
+group,trial,changes,long,long_with_sample,long_next_short,long_short_within_three,other,other_with_sample,other_next_short,other_short_within_three
+transfer,1,1379,4,4,3,4,1371,315,172,495
+transfer,2,1380,2,2,2,2,1374,360,146,397
+transfer,3,1378,2,1,2,2,1372,392,186,505
+transfer,4,1380,0,0,0,0,1376,356,156,435
+flight,2,1377,6,3,3,4,1367,359,236,643
+flight,3,1379,4,4,4,4,1371,509,183,505
+scale,1,1380,5,5,4,5,1371,362,238,654
+scale,2,1380,1,1,0,1,1375,373,298,776
+scale,3,1378,2,2,2,2,1372,444,201,563
+scale,4,1379,0,0,0,0,1375,300,160,452
+stream,1,1376,16,4,8,15,1356,391,287,747
+stream,2,1378,20,12,8,20,1354,321,301,726
+stream,3,1381,17,9,11,17,1360,326,347,834

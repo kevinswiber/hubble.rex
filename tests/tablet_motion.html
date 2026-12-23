@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Hubble · Motion check</title>
+<style>
+:root{--ink:#f0f5fa;--soft:#b6c6d8;--line:#304153;--mint:#80ebc7;--gold:#ffca75;--panel:#111d29}
+*{box-sizing:border-box}
+body{margin:0;background:#0c131c;color:var(--ink);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,1.05fr);max-width:1040px;width:92%;margin:auto;gap:clamp(24px,5vw,70px);align-items:center;min-height:100svh;padding:36px 0}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(32px,4vw,50px);line-height:1.08;letter-spacing:-.045em;margin:10px 0 14px;text-wrap:balance}
+h2{font-size:15px;font-weight:600;margin:23px 0 8px}
+p,td,figcaption{color:var(--soft)}
+strong{color:var(--ink)}
+.eyebrow,figcaption{font:13px/1.4 ui-monospace,monospace}
+.eyebrow{color:var(--mint);letter-spacing:.08em}
+figure img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line);background:#030609}
+figcaption{margin-top:12px;text-align:center}
+.options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;font-size:15px;font-weight:570;border-radius:10px;background:var(--panel);color:var(--soft);border:1px solid #3d5368;cursor:pointer;min-height:48px;padding:10px}
+button:hover:enabled{border-color:var(--ink)}
+button[aria-pressed=true]{border-color:#4d9a86;background:#163a35;color:var(--mint)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+#rates button{background:var(--mint);border-color:var(--mint);color:#082721}
+#rates button:hover:enabled{background:#acffe1}
+#status{font-size:14px;min-height:3em;margin-top:10px}
+#cancel{min-height:44px;padding:8px 15px}
+table{width:100%;text-align:right;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 0}
+th{font-weight:570}
+tr th:first-child{text-align:left}
+details{margin-top:15px;font-size:14px}
+summary{cursor:pointer;color:var(--mint);padding:11px 0}
+details p+p{margin-top:10px}
+dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;background:#000;border:0;padding:0;margin:0;overflow:hidden}
+dialog::backdrop{background:#000}
+canvas{width:100%;height:100%;object-fit:contain;display:block}
+#warmup{position:absolute;top:45%;width:100%;text-align:center}
+#stop{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));background:#0b1420bd;border-color:#ffffff42;color:var(--ink);min-height:44px;padding:8px 16px}
+@media(max-width:720px){
+ main{display:flex;flex-direction:column;align-items:stretch;justify-content:center;width:min(91%,500px);gap:24px;padding:24px 0}
+ figure{order:2}figure img{max-width:290px;margin:auto}
+ h1{font-size:34px}h2{margin-top:18px}
+}
+@media(max-width:380px){button{font-size:14px;padding:7px}th,td{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<figure>
+  <img id="poster" src="opening.png" alt="A frame from the selected flight over a field of galaxies" width="333" height="450">
+  <figcaption>Seed 3 · Filtered · 333 × 450 · PNG8</figcaption>
+</figure>
+<section aria-labelledby="title">
+<p class="eyebrow">HUBBLE / MOTION CHECK</p>
+<h1 id="title">One flight, two frame rates</h1>
+<p>Play the same six seconds twice. Watch a small galaxy as it moves across the screen. Both versions follow the same path at the same speed.</p>
+<h2 id="part">1. Choose a stretch of the iPad flight</h2>
+<div id="clips" class="options" role="group" aria-labelledby="part">
+  <button type="button" value="opening" data-mb="@opening_mb@" aria-pressed="true">Opening · 2–8 s</button>
+  <button type="button" value="middle" data-mb="@middle_mb@" aria-pressed="false">Middle · 12–18 s</button>
+</div>
+<h2 id="play">2. Compare the motion</h2>
+<div id="rates" class="options" role="group" aria-labelledby="play">
+  <button type="button" value="30">Play 30 Hz</button>
+  <button type="button" value="60">Play 60 Hz</button>
+</div>
+<p id="status" role="status" aria-atomic="true">Load the clip before playback. Tap the picture to stop.</p>
+<button id="cancel" type="button" hidden>Cancel</button>
+<h2 id="results">Browser timing for this stretch</h2>
+<table aria-labelledby="results">
+<thead><tr><th scope="col">Target</th><th scope="col">Draws/s</th><th scope="col">Longest gap</th><th scope="col">Late</th></tr></thead>
+<tbody>
+<tr id="hz30"><th scope="row">30 Hz</th><td>—</td><td>—</td><td>—</td></tr>
+<tr id="hz60"><th scope="row">60 Hz</th><td>—</td><td>—</td><td>—</td></tr>
+</tbody>
+</table>
+<details>
+<summary>What can this tell us?</summary>
+<p><strong>If both look smooth,</strong> the same scene can move smoothly without live delivery. Rex, the link and the viewer’s rendering path are still possible sources of jitter.</p>
+<p><strong>If only 60 Hz looks smooth,</strong> the size of each step at 30 Hz might be visible. Hubble rendered every extra frame. The 30 Hz run uses every other frame of the same clip.</p>
+<p><strong>Check the timing first.</strong> A gap between canvas updates counts as late above 50 ms at 30 Hz or 25 ms at 60 Hz. The browser can miss a display refresh even with regular calls. These numbers describe this page alone.</p>
+<p>The page loads one clip at a time. It uses no Rex session, requests no frames during playback and keeps your results on this device. Switching stretches clears the table.</p>
+</details>
+</section>
+</main>
+<dialog aria-label="Hubble playback">
+  <canvas width="333" height="450" aria-label="A flight through a field of galaxies"></canvas>
+  <p id="warmup">Checking browser timing…</p>
+  <button type="button" id="stop" autofocus>Stop</button>
+</dialog>
+<script>
+"use strict";
+const one = selector => document.querySelector(selector);
+const clips = [...document.querySelectorAll("#clips button")];
+const rates = [...document.querySelectorAll("#rates button")];
+const dialog = one("dialog"), canvas = one("canvas"), message = one("#status");
+const ctx = canvas.getContext("2d", {alpha: false});
+const count = canvas.width * canvas.height;
+const image = ctx.createImageData(canvas.width, canvas.height);
+const pixels = new Uint32Array(image.data.buffer);
+const next = () => new Promise(resolve => requestAnimationFrame(resolve));
+let selected, cache, active;
+
+function selectClip(button) {
+  if (selected === button || active) return;
+  selected = button;
+  cache = null;
+  clips.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+  document.querySelectorAll("td").forEach(cell => cell.textContent = "—");
+  one("#poster").src = selected.value + ".png";
+  message.textContent = "First play loads " + selected.dataset.mb + " MB for both rates. Tap the picture to stop.";
+}
+
+async function load(signal) {
+  const response = await fetch(selected.value + ".bin", {signal});
+  if (!response.ok) throw new Error("Clip unavailable");
+  const reader = response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+  const bytes = new Uint8Array(768 + 360 * count);
+  let used = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    if (used + value.length > bytes.length) {
+      await reader.cancel();
+      throw new Error("Excess image data");
+    }
+    bytes.set(value, used);
+    used += value.length;
+  }
+  if (used !== bytes.length) throw new Error("Incomplete image data");
+  // Expand the fixed palette in canvas byte order. Recover every index
+  // before starting the clock, keeping only one byte per sample in memory.
+  const colors = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; ++i) {
+    colors.set(bytes.subarray(i * 3, i * 3 + 3), i * 4);
+    colors[i * 4 + 3] = 255;
+  }
+  const frames = bytes.subarray(768);
+  for (let i = count; i < frames.length; ++i) frames[i] ^= frames[i - count];
+  return {frames, palette: new Uint32Array(colors.buffer)};
+}
+
+function draw(frame) {
+  const {palette, frames} = cache;
+  const offset = frame * count;
+  for (let i = 0; i < count; ++i) pixels[i] = palette[frames[offset + i]];
+  ctx.putImageData(image, 0, 0);
+}
+
+function finish(text) {
+  if (!active) return;
+  active.abort();
+  active = null;
+  if (dialog.open) dialog.close();
+  [...clips, ...rates].forEach(b => b.disabled = false);
+  one("#cancel").hidden = true;
+  message.textContent = text;
+}
+
+function report(rate, times) {
+  const gaps = times.slice(1).map((t, i) => t - times[i]);
+  const hz = gaps.length * 1000 / (times[times.length - 1] - times[0]);
+  const late = gaps.filter(g => g > 1500 / rate).length;
+  const values = [hz.toFixed(1), Math.max(...gaps).toFixed(1) + " ms", late];
+  one("#hz" + rate).querySelectorAll("td").forEach((cell, i) => cell.textContent = values[i]);
+  const issue = Math.abs(hz / rate - 1) > 0.05 || late > 0;
+  finish(rate + " Hz · " + times.length + " images drawn. " + (issue
+    ? "Browser timing varied. Check the gaps before judging motion."
+    : "Replay either rate from memory."));
+}
+
+async function play(rate) {
+  if (active) return;
+  const job = active = new AbortController();
+  [...clips, ...rates].forEach(b => b.disabled = true);
+  one("#cancel").hidden = false;
+  try {
+    if (!cache) {
+      message.textContent = "Loading " + selected.dataset.mb + " MB and preparing both rates…";
+      const clip = await load(job.signal);
+      if (job !== active) return;
+      cache = clip;
+    }
+    message.textContent = "Checking browser timing…";
+    // Settle the full-window layout without holding the first image on screen.
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    one("#warmup").hidden = false;
+    dialog.showModal();
+    // Count callbacks to avoid alternating one and three refreshes when
+    // timestamps fluctuate around a 30 Hz boundary. Never skip to catch up.
+    const warmup = [];
+    for (let i = 0; i < 25; ++i) {
+      const now = await next();
+      if (job !== active) return;
+      warmup.push(now);
+    }
+    const gaps = warmup.slice(1).map((t, i) => t - warmup[i]).sort((a,b) => a - b);
+    const hz = 1000 / gaps[12];
+    const hold = Math.round(hz / rate);
+    if (!Number.isFinite(hz) || hold < 1 || Math.abs(hz / (hold * rate) - 1) > 0.05) {
+      finish("The browser cannot pace " + rate + " Hz evenly right now. Try again or choose another rate.");
+      return;
+    }
+    const times = [];
+    for (let tick = 0; tick <= rate * 6 * hold; ++tick) {
+      await next();
+      if (job !== active) return;
+      if (tick % hold !== 0) continue;
+      if (tick === rate * 6 * hold) break;
+      if (tick === 0) one("#warmup").hidden = true;
+      draw(times.length * (60 / rate));
+      times.push(performance.now());
+    }
+    report(rate, times);
+  } catch (error) {
+    if (job === active) finish("Could not play this clip. Check the connection and try again.");
+  }
+}
+
+const stop = () => finish("Stopped. Choose a rate to start again.");
+one("#cancel").addEventListener("click", stop);
+dialog.addEventListener("click", stop);
+dialog.addEventListener("cancel", event => { event.preventDefault(); stop(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+clips.forEach(b => b.addEventListener("click", () => selectClip(b)));
+rates.forEach(b => b.addEventListener("click", () => play(Number(b.value))));
+selectClip(clips[0]);
+if (!window.DecompressionStream || !dialog.showModal) {
+  [...clips, ...rates].forEach(b => b.disabled = true);
+  message.textContent = "This comparison needs a browser with streaming gzip support and dialogs.";
+}
+</script>
+</body>
+</html>

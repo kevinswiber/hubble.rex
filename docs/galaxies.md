@@ -1,10 +1,11 @@
 # The kinds of galaxy
 
-Each big galaxy in `hubble-hd` is painted when it comes, so no two are the same. There are 17 kinds, and each picture here is three of one kind, as the saver draws them.
+Each big galaxy in `hubble-hd` is painted when it comes. There are 17 kinds, and each picture here shows three examples from LuaJIT. The [Rust field](rust-field.md) accepts the same names. It uses its own random sequence, so a seed produces different galaxies in the two programs.
 
-The `only` setting keeps the big galaxies to the kinds it names, with commas between:
+The `only` setting keeps the big galaxies to the kinds it names, with commas between. Try a pair or ring with either program.
 
-```sh
+```fish
+./rust/target/release/hubble-hd scene=field only=pair,ring
 luajit hubble-hd.lua only=pair,ring
 ```
 

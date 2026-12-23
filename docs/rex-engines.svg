@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="944" height="466" viewBox="0 0 944 466" role="img" aria-labelledby="title desc">
+  <title id="title">Where the CPU time went in two complete Hubble flights</title>
+  <desc id="desc">Hubble, Rex server and Mac app CPU totaled 99.4% of one core with LuaJIT and 117.0% with Rust. The server cost more with Rust. Mean peak saver memory fell from 381.1 to 88.0 MiB and the first sustained motion came after 515 and 84 ms respectively.</desc>
+  <rect width="944" height="466" rx="16" fill="#0c131c"/>
+  <g font-family="system-ui, sans-serif" font-size="16" fill="#adbed2">
+    <text x="30.0" y="40" fill="#eff6ff" font-size="23" font-weight="650" text-anchor="start">Rust shifts more of the work to the Rex server</text>
+    <text x="30.0" y="70" fill="#adbed2" font-size="16" font-weight="400" text-anchor="start">Mean CPU  ·  100% is one core</text>
+    <rect x="488.00" y="56" width="15.00" height="15" rx="3" fill="#ffca75"/>
+    <text x="512.0" y="70" fill="#adbed2" font-size="16" font-weight="400" text-anchor="start">Hubble</text>
+    <rect x="616.00" y="56" width="15.00" height="15" rx="3" fill="#86b9ff"/>
+    <text x="640.0" y="70" fill="#adbed2" font-size="16" font-weight="400" text-anchor="start">Rex server</text>
+    <rect x="777.00" y="56" width="15.00" height="15" rx="3" fill="#80ebc7"/>
+    <text x="801.0" y="70" fill="#adbed2" font-size="16" font-weight="400" text-anchor="start">Mac app</text>
+    <text x="30.0" y="129" fill="#eff6ff" font-size="17" font-weight="550" text-anchor="start">LuaJIT</text>
+    <rect x="126.00" y="102" width="341.88" height="42" rx="0" fill="#ffca75"/>
+    <text x="296.9" y="129" fill="#0c131c" font-size="16" font-weight="650" text-anchor="middle">58.0</text>
+    <rect x="467.88" y="102" width="55.73" height="42" rx="0" fill="#86b9ff"/>
+    <text x="495.7" y="129" fill="#0c131c" font-size="16" font-weight="650" text-anchor="middle">9.5</text>
+    <rect x="523.61" y="102" width="188.60" height="42" rx="0" fill="#80ebc7"/>
+    <text x="617.9" y="129" fill="#0c131c" font-size="16" font-weight="650" text-anchor="middle">32.0</text>
+    <text x="726.2" y="129" fill="#eff6ff" font-size="17" font-weight="650" text-anchor="start">99.4%</text>
+    <text x="30.0" y="192" fill="#eff6ff" font-size="17" font-weight="550" text-anchor="start">Rust</text>
+    <rect x="126.00" y="165" width="158.26" height="42" rx="0" fill="#ffca75"/>
+    <text x="205.1" y="192" fill="#0c131c" font-size="16" font-weight="650" text-anchor="middle">26.8</text>
+    <rect x="284.26" y="165" width="296.62" height="42" rx="0" fill="#86b9ff"/>
+    <text x="432.6" y="192" fill="#0c131c" font-size="16" font-weight="650" text-anchor="middle">50.3</text>
+    <rect x="580.88" y="165" width="235.12" height="42" rx="0" fill="#80ebc7"/>
+    <text x="698.4" y="192" fill="#0c131c" font-size="16" font-weight="650" text-anchor="middle">39.9</text>
+    <text x="830.0" y="192" fill="#eff6ff" font-size="17" font-weight="650" text-anchor="start">117.0%</text>
+    <rect x="30.00" y="235" width="884.00" height="1" rx="0" fill="#304354"/>
+    <text x="30.0" y="276" fill="#eff6ff" font-size="19" font-weight="600" text-anchor="start">Peak saver memory</text>
+    <text x="30.0" y="321" fill="#eff6ff" font-size="16" font-weight="400" text-anchor="start">LuaJIT</text>
+    <rect x="123.00" y="302" width="216.00" height="24" rx="4" fill="#223143"/>
+    <rect x="123.00" y="302" width="216.00" height="24" rx="4" fill="#9fc0d9"/>
+    <text x="351.0" y="320" fill="#eff6ff" font-size="16" font-weight="500" text-anchor="start">381.1 MiB</text>
+    <text x="30.0" y="367" fill="#eff6ff" font-size="16" font-weight="400" text-anchor="start">Rust</text>
+    <rect x="123.00" y="348" width="216.00" height="24" rx="4" fill="#223143"/>
+    <rect x="123.00" y="348" width="49.86" height="24" rx="4" fill="#9fc0d9"/>
+    <text x="184.9" y="366" fill="#eff6ff" font-size="16" font-weight="500" text-anchor="start">88.0 MiB</text>
+    <text x="500.0" y="276" fill="#eff6ff" font-size="19" font-weight="600" text-anchor="start">First sustained motion</text>
+    <text x="500.0" y="321" fill="#eff6ff" font-size="16" font-weight="400" text-anchor="start">LuaJIT</text>
+    <rect x="593.00" y="302" width="216.00" height="24" rx="4" fill="#223143"/>
+    <rect x="593.00" y="302" width="216.00" height="24" rx="4" fill="#9fc0d9"/>
+    <text x="821.0" y="320" fill="#eff6ff" font-size="16" font-weight="500" text-anchor="start">515 ms</text>
+    <text x="500.0" y="367" fill="#eff6ff" font-size="16" font-weight="400" text-anchor="start">Rust</text>
+    <rect x="593.00" y="348" width="216.00" height="24" rx="4" fill="#223143"/>
+    <rect x="593.00" y="348" width="35.16" height="24" rx="4" fill="#9fc0d9"/>
+    <text x="640.2" y="366" fill="#eff6ff" font-size="16" font-weight="500" text-anchor="start">84 ms</text>
+    <text x="30.0" y="411" fill="#adbed2" font-size="16" font-weight="400" text-anchor="start">Two 45-second runs per saver on one Mac. Different scenes, same pane and target of 60 Hz.</text>
+    <text x="30.0" y="439" fill="#adbed2" font-size="16" font-weight="400" text-anchor="start">Memory is the mean of each saver’s peaks. Motion comes from changes sampled in the Rex window.</text>
+  </g>
+</svg>

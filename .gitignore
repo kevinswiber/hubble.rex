@@ -1,3 +1,7 @@
 .DS_Store
 *.swp
 *.tmp
+
+/rust/target/
+/tests/__pycache__/
+/tools/__pycache__/
