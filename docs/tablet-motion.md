@@ -212,6 +212,26 @@ Record the labels and sender report on an unmetered connection. Allow about 80 s
 
 Compare measured intervals with request plus 8.33 ms. The 25 ms request would play at 30 fps under that hypothesis. If 32 and 34 ms both produce the same interval, or there is a large jump between them, investigate scheduling thresholds. Check the fixed integer cases separately from mixed delays. Keep compensation out of the live saver until the mechanism and applicability to that path are known.
 
+#### Seven delays on the iPad, 1600 × 2160
+
+**25 ms produced 29.99 fps. A fixed extra 8.33 ms does not explain the sweep.** Increasing the request from 32 to 34 ms barely changed the measured period. Both constant requests and the mixed 33⅓ ms request produced about 24 fps. The corresponding fixed-delay predictions are 24.79, 23.62 and 24.00 fps respectively.
+
+Each pass loaded the same 4,837,363 PTY bytes in 2.09–2.12 seconds including the two-second pause. Rex acknowledged all 45 frames before a single 30-byte start command. Independent scene and counter matches agreed on all 2,043 visible samples. Each transition advanced by one, including 44→00. We timed the first visible 01 through the final change. The harness allows half a second after the six-second window before stopping the animation.
+
+| Requested ms | Recording seconds | Steps | Mean ms | Mean fps | Fitted ms | Fitted fps |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16.67 | 4.910–11.213 | 252 | 25.01 | 39.98 | 24.99 | 40.02 |
+| 25.00 | 14.415–20.850 | 193 | 33.34 | 29.99 | 33.34 | 29.99 |
+| 32.00 | 24.010–30.462 | 155 | 41.62 | 24.02 | 41.68 | 23.99 |
+| 33.33 | 33.622–40.083 | 155 | 41.69 | 23.99 | 41.69 | 23.99 |
+| 34.00 | 43.335–49.712 | 153 | 41.68 | 23.99 | 41.68 | 23.99 |
+| 41.67 | 53.080–59.332 | 125 | 50.01 | 19.99 | 50.02 | 19.99 |
+| 50.00 | 62.508–68.970 | 111 | 58.21 | 17.18 | 58.35 | 17.14 |
+
+Mean fps divides steps by elapsed time. Fitted fps uses the reciprocal of the least-squares slope of the first recorded timestamp of each successive pose against its step number. This limits the influence of where the recorder sampled the first and last changes. For 25 ms, four complete returns to 01 took 1.500, 1.500, 1.502 and 1.500 seconds. The individual recorded intervals ranged from 25 to 43 ms. An accurate average does not establish perfectly uniform presentation.
+
+The fitted periods are close to 3, 4, 5, 5, 5, 6 and 7 multiples of 8⅓ ms. This suggests discrete timing steps. It does not identify a display refresh rate, a particular scheduler or a bug in Rex. This was one ascending sweep on a single setup. A useful follow-up is to bracket 25 ms with adjacent integer requests in reverse order and compare another viewer. Keep 25 ms as a candidate for this preloaded iPad path only. The live Rust saver controls its own placement timing.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
