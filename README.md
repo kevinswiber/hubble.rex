@@ -8,12 +8,12 @@ https://github.com/user-attachments/assets/d624b16a-b14a-42e0-8d14-45f2f52dd9e4
 
 ## Get started
 
-**Hubble HD runs without LuaJIT.** The `hubble-hd` executable is written in Rust. Rex uses its built-in Lua to launch it, so you don’t need to install Lua separately.
+The `hubble-hd` executable is written in Rust. Rex uses its built-in Lua to launch it.
 
 - **In Rex**, [install with Clutch](docs/managed-install.md) on the Mac or Windows host running [screensaver.rex](https://github.com/kevinswiber/screensaver.rex). Clutch downloads the matching Rust executable and verifies its checksum.
 - **In a terminal**, [download a native ZIP](docs/install.md) or [build from source](#running-it-by-hand). Windows also needs the [Visual C++ runtime](docs/install.md#choose-the-host).
 
-Only the original `hubble-hd.lua` script requires LuaJIT. It has a [separate setup guide](docs/luajit.md).
+> Note: An older [LuaJIT version](docs/luajit.md) is still available but may be deprecated soon.
 
 ## Running it by hand
 
