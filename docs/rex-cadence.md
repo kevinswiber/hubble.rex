@@ -87,7 +87,15 @@ At 30 fps the fixed timeline advanced every two callbacks. At 40 fps it alternat
 
 In an offline sensitivity check we replayed the target timestamps of passes 3 and 4. Starting at the first target, advance on the first callback at or beyond the deadline, then schedule from that callback's target. Zero added delay reproduced every CSV update index. Adding a hypothetical 0.5 ms to each new deadline made all 159 intervals in the first replay take three callbacks (19.98 fps), while all 239 in the second still took two (29.98 fps). Two callbacks span about 33.36 ms, so 33 ms fits and 33.5 ms misses. This is a possible mechanism, not a measured Rex overhead or evidence of a particular timer implementation.
 
-A useful discriminator in Rex would be constant 32 versus 34 ms on this iPhone. The simple model predicts roughly 30 versus 20 fps.
+### Test the predicted iPhone threshold
+
+Run the same counter in the Mac-hosted Rex pane shown on the iPhone. Record both passes, including the labels.
+
+```fish
+python3 tests/kitty_cadence.py --threshold
+```
+
+Only the delays change. Each of the 45 frames, including the first, gets 32 ms in pass one and 34 ms in pass two. Nominal rates are 31.25 and 29.41 fps. The reset model with a hypothetical 0.5 ms delay and the measured native iPhone callback spacing of 16.68 ms predicts 29.98 and 19.98 fps. Look for 45-step loops of 1.50 and 2.25 seconds versus the requested 1.44 and 1.53 seconds. Equal rates would challenge this particular threshold prediction. Even a match would not identify the actual overhead, since both delays already straddle two callback intervals without adding 0.5 ms.
 
 ## Native iPad control
 

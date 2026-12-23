@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Standalone Rex playback probe. Record 00–44 looping at two requested delays."""
 
+import argparse
 import base64
 import os
 import secrets
@@ -69,6 +70,11 @@ def wait(seconds, reply=b""):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--threshold", action="store_true",
+                        help="compare constant 32 and 34 ms delays instead of the 30 and 40 fps targets")
+    args = parser.parse_args()
+    passes = ((32,) * 3, (34,) * 3) if args.threshold else ((33, 33, 34), (25, 25, 25))
     if not os.isatty(0) or not os.isatty(1) or not os.path.samestat(os.fstat(0), os.fstat(1)):
         raise SystemExit("Run inside a Rex terminal pane")
     frames = [picture(n) for n in range(45)]
@@ -86,7 +92,7 @@ def main():
     try:
         tty.setraw(0)
         send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
-        for gaps in ((33, 33, 34), (25, 25, 25)):
+        for gaps in passes:
             send(f"\033[H\033[2KRequested {sum(gaps)/3:.2f} ms. Press any key to stop.".encode())
             for n, data in enumerate(frames):
                 action = f"a=f,z={gaps[n % 3]}" if n else "a=t"
