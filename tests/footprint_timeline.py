@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Run a program and print its memory footprint whenever it moves.
 
-    python3 tests/footprint_timeline.py PROGRAM [ARG...]
+    python3 tests/footprint_timeline.py [--seconds N] [--every S] PROGRAM [ARG...]
 
-It samples every 20 ms for up to ten seconds and prints a line each time the
-footprint has moved by more than 8 MiB. Times count from the launch.
-docs/gpu-pipeline.md uses it to time how long Metal keeps its memory after the
-last pass. macOS only.
+It samples every 20 ms for up to N seconds, ten by default, and prints a line
+each time the footprint has moved by more than 8 MiB or the system's memory
+pressure level has changed. With --every it also prints a line every S seconds.
+Each line gives the time since the launch, the footprint, the pressure level
+(1 is normal, 2 is warn and 4 is critical) and the swap in use.
+docs/gpu-pipeline.md uses it to time how long Metal keeps its memory, and to
+watch that memory while the Mac is short of it. macOS only.
 """
 
+import argparse
 import ctypes
 import subprocess
 import sys
@@ -35,20 +39,71 @@ class Rusage(ctypes.Structure):
     ]
 
 
+class SwapUsage(ctypes.Structure):
+    _fields_ = [
+        ("total", ctypes.c_uint64),
+        ("avail", ctypes.c_uint64),
+        ("used", ctypes.c_uint64),
+        ("pagesize", ctypes.c_uint32),
+        ("encrypted", ctypes.c_int),
+    ]
+
+
+libc = ctypes.CDLL(None)
+libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+
+
+def sysctl(name, value):
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if libc.sysctlbyname(name, ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
+        return None
+    return value
+
+
+def pressure_level():
+    value = sysctl(b"kern.memorystatus_vm_pressure_level", ctypes.c_int())
+    return None if value is None else value.value
+
+
+def swap_mib():
+    value = sysctl(b"vm.swapusage", SwapUsage())
+    return None if value is None else value.used / 1048576
+
+
 def main():
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--seconds", type=float, default=10, help="how long to sample")
+    parser.add_argument("--every", type=float, help="also print a line this often, in seconds")
+    parser.add_argument("program", nargs=argparse.REMAINDER, help="the program and its arguments")
+    args = parser.parse_args()
+    if not args.program:
+        parser.error("name a program to run")
+
     usage = Rusage()
-    child = subprocess.Popen(sys.argv[1:], stdout=subprocess.DEVNULL)
+    # The program's own output goes to stderr, so the timeline can be saved alone.
+    child = subprocess.Popen(args.program, stdout=sys.stderr)
     start = time.monotonic()
-    last = None
-    while child.poll() is None and time.monotonic() - start < 10:
+    last_mib = last_level = None
+    due = 0.0
+    while child.poll() is None:
+        elapsed = time.monotonic() - start
+        if elapsed >= args.seconds:
+            break
         if libproc.proc_pid_rusage(child.pid, RUSAGE_INFO_V0, ctypes.byref(usage)) == 0:
             mib = usage.phys_footprint / 1048576
-            if last is None or abs(mib - last) > 8:
-                print(f"{(time.monotonic() - start) * 1000:7.0f} ms  {mib:6.1f} MiB")
-                last = mib
+            level = pressure_level()
+            moved = last_mib is None or abs(mib - last_mib) > 8 or level != last_level
+            if moved or (args.every and elapsed >= due):
+                swap = swap_mib()
+                print(
+                    f"{elapsed * 1000:7.0f} ms  {mib:6.1f} MiB  level {level}"
+                    + ("" if swap is None else f"  swap {swap:.0f} MiB"),
+                    flush=True,
+                )
+                if moved:
+                    last_mib, last_level = mib, level
+                if args.every:
+                    due = (elapsed // args.every + 1) * args.every
         time.sleep(0.02)
     child.kill()
 

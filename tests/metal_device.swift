@@ -6,13 +6,17 @@
 // The number is how many command buffers the queue may hold. wgpu asks for
 // 4096. Each word after it runs one command buffer and waits for it:
 //
-//     empty   commits it with nothing in it
-//     fill    fills a 4 KB buffer, which is a copy pass
-//     clear   clears a 64-pixel target, which is a render pass
-//     read    clears a target the CPU shares and reads a pixel back from it
-//             with no copy pass
-//     hold    does no GPU work and sleeps ten seconds, so `footprint` can read
-//             the process
+//     empty    commits it with nothing in it
+//     fill     fills a 4 KB buffer, which is a copy pass
+//     clear    clears a 64-pixel target, which is a render pass
+//     read     clears a target the CPU shares and reads a pixel back from it
+//              with no copy pass
+//
+// Two more words do no GPU work of their own:
+//
+//     hold     sleeps ten seconds, so `footprint` can read the process
+//     pace=N   repeats the passes before it 60 times a second for N seconds,
+//              and prints how many rounds it ran in each second
 import Foundation
 import Metal
 
@@ -26,15 +30,9 @@ guard let device = MTLCreateSystemDefaultDevice(),
     let queue = device.makeCommandQueue(maxCommandBufferCount: count)
 else { fatalError("no Metal device") }
 
-var shared: MTLTexture?
-for word in words {
-    if word == "hold" {
-        print("pid \(getpid())")
-        fflush(stdout)
-        sleep(10)
-        continue
-    }
+func run(_ word: String) {
     guard let buffer = queue.makeCommandBuffer() else { fatalError("no command buffer") }
+    var shared: MTLTexture?
     switch word {
     case "empty":
         break
@@ -73,7 +71,43 @@ for word in words {
         target.getBytes(
             &pixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
         if pixel != [255, 0, 255, 255] { fatalError("read \(pixel), not the cleared color") }
-        shared = nil
+    }
+}
+
+func say(_ line: String) {
+    print(line)
+    fflush(stdout)
+}
+
+var passes: [String] = []
+for word in words {
+    if word == "hold" {
+        say("pid \(getpid())")
+        sleep(10)
+    } else if word.hasPrefix("pace="), let seconds = Double(word.dropFirst(5)) {
+        say("pid \(getpid())")
+        let start = Date()
+        var due = start
+        var second = 0
+        var rounds = 0
+        while true {
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed >= seconds { break }
+            if Int(elapsed) > second {
+                say("second \(second): \(rounds) rounds")
+                second = Int(elapsed)
+                rounds = 0
+            }
+            for pass in passes { autoreleasepool { run(pass) } }
+            rounds += 1
+            due = due.addingTimeInterval(1.0 / 60.0)
+            let wait = due.timeIntervalSinceNow
+            if wait > 0 { Thread.sleep(forTimeInterval: wait) } else { due = Date() }
+        }
+        say("second \(second): \(rounds) rounds")
+    } else {
+        run(word)
+        passes.append(word)
     }
 }
 withExtendedLifetime(queue) {}
