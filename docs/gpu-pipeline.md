@@ -143,7 +143,7 @@ The compositor's CPU isn't in the totals, as before. It used 18.8% of a core wit
 
 The footprint is what Activity Monitor shows as Memory. It includes memory the GPU holds for a process, which resident memory leaves out. The peak came about 37 seconds into each flight with `gpu=1`. Averaged after the first second, the footprint was about 420 MiB higher: 499 MiB against 80 at the desktop settings and 494 against 76 at the phone settings. [The trial](gpu-trial.md#what-it-costs) reported resident memory only.
 
-**Most of it is GPU memory that arrives with the device.** Six seconds into a run at the desktop settings `footprint` listed 383 MB of graphics memory in 91 regions, out of 482 MB. It listed all of it as dirty and none as reclaimable. Without the GPU the whole saver was 64 MB. The footprint had already reached 360 MiB at the first sample after the device was ready, 108 ms after launch.
+**Most of it is GPU memory that arrives with the saver's first draw.** Six seconds into a run at the desktop settings `footprint` listed 383 MB of graphics memory in 91 regions, out of 482 MB. It listed all of it as dirty and none as reclaimable. Without the GPU the whole saver was 64 MB. The footprint had already reached 360 MiB at the first sample after the GPU was ready, 108 ms after launch. The saver calls the GPU ready after a small first draw of its own.
 
 **It hardly follows the picture.** The peak was 531 to 543 MiB at the desktop size and 522 to 524 MiB at the phone size. We ran the desktop settings in the left pane of the split with parts of the scene off, and read it again at six seconds.
 
@@ -180,22 +180,28 @@ The first copy pass costs about 137 MiB and the first render pass about 199 MiB,
 | The device, with wgpu's strict WebGPU flag | 5.6 MiB | 15 MiB |
 | The device | 364 MiB | 17 MiB |
 | One cleared 64-pixel target, with the strict flag | 342 MiB | 17 MiB |
-| One cleared 64-pixel target | 364 to 387 MiB | 18 MiB |
+| One cleared 64-pixel target | 364 to 495 MiB | 18 MiB |
 
-When wgpu opens a device on Metal it tests indirect command buffers. The test draws once and copies the pixel out, which is a render pass and a copy pass. The strict flag turns the test off, and the device then costs 5.6 MiB until the first frame. With the test, the peak is 22 MiB higher than a first frame's. The memory hint, lower limits and clearing the instance flags each left the total at 364 MiB or more.
+When wgpu opens a device on Metal it tests indirect command buffers. The test runs a compute pass, draws once and copies the pixel out, so it pays for a render pass and a copy pass. The strict flag turns the test off, and the device then costs 5.6 MiB until the first frame. wgpu also clears a small buffer of its own in a queue's first submission, which is a copy pass. So one cleared target pays for both pools even with the test off. The memory hint, lower limits and clearing the instance flags each left the total at 364 MiB or more.
 
-**The test's memory doesn't stay.** With `hold` the program keeps its device for five seconds, and the sampler reads it every 20 ms. We ran each line four times, and the strict device once.
+**The test's memory doesn't stay.** With `hold` the program keeps its device for five seconds, and the sampler reads it every 20 ms. The sampler also prints the highest footprint the kernel recorded, which catches a peak that comes and goes between two samples.
 
-| Program | Footprint after launch |
-| --- | --- |
-| The device | 10 MiB by 50 ms |
-| The device, with the strict flag | Never above 6 MiB |
-| One cleared target | 335 MiB until 1.1 to 1.3 s, then 12 to 14 MiB |
-| One cleared target, with the strict flag | 342 MiB until 1.1 to 1.3 s, then 11 MiB |
+| Program | Runs | Peak | Footprint after launch |
+| --- | ---: | ---: | --- |
+| The device | 6 | 364 to 365 MiB | 10 MiB within 47 to 173 ms, and 8 MiB after two seconds |
+| The device, with the strict flag | 4 | 5.6 MiB | 5.6 MiB throughout |
+| One cleared target | 12 | 364 to 495 MiB | 335 MiB in eight runs and about 358 in four, until 1.1 to 1.4 s, then 12 to 15 MiB |
+| One cleared target, with the strict flag | 6 | 342 MiB | 342 MiB until 1.1 to 1.3 s, then 11 to 14 MiB |
 
-The test runs its passes on a command queue of its own and drops the queue when it is done. Its memory went with the queue and didn't wait a second. So the test raises the peak for a moment, and the 22 MiB is part of that moment. We had first counted it as memory the saver keeps. [The readings are here](gpu-device-memory.txt).
+**It goes when its queue goes.** The test runs its passes on a command queue of its own, and that queue is released when the test returns. Plain Metal does the same. With `drop` our Metal program releases its queue and keeps the device. In four runs its footprint was back to 8 MiB within 73 to 92 ms of the launch. With the queue kept it stayed at 340 MiB until 1.1 to 1.3 seconds.
 
-**So the saver holds about 340 MiB because it never stops drawing.** It runs a render pass and copy passes for every frame, so Metal never gets its second of quiet. wgpu's test isn't part of it. The rest, about 100 MiB at the peak, we didn't split.
+**The test can still raise the peak by far more than 22 MiB.** A program that draws as soon as its device is open peaked at 364 to 495 MiB over 22 runs, against 342 with the test off. It was 364 MiB in seven runs and over 400 in eleven. Ten of the runs were under `/usr/bin/time -l` and reached 420. The other twelve were under the sampler, which reads the same counter in the kernel, and reached 495. That looks like the program's own pools arriving before Metal has freed the test's. Plain Metal shows the same with no wgpu. With one queue dropped and a second drawing at once, it peaked at 388 to 452 MiB in six runs, against 340 with a single queue.
+
+**What it holds afterwards moves by a few MiB.** With the test on, one cleared target held 335 MiB in eight runs and about 358 in four. With it off it held 342 every time. Plain Metal held 332 MiB after a dropped queue and 340 with a single one, so the lower figure isn't wgpu's doing. We can't explain either figure.
+
+We got this wrong twice. We first counted 22 MiB of the test as memory the saver keeps. Then we called 22 MiB all that the test adds to a peak. Three runs agreed on it, and we passed over a 411 MiB reading in one timeline. Review caught both. [The readings are here](gpu-device-memory.txt).
+
+**So the saver holds about 340 MiB because it never stops drawing.** It runs a render pass and copy passes for every frame, so Metal never gets its second of quiet. wgpu's test moved what one cleared target holds by 7 MiB down or 17 up, and we didn't run the saver without the test. The rest, about 100 MiB at the peak, we didn't split.
 
 **The Rex app pays part of it too.** It draws with Metal. We read it ten times after the flights. It held 200 MB of this kind of memory in the first reading and 8 MB in the other nine. That is close to what one render pass costs. We didn't check what it was drawing.
 
@@ -296,6 +302,8 @@ end
 python3 tests/footprint_timeline.py "$lab/metal-device" 4096 clear fill hold
 python3 tests/footprint_timeline.py --seconds 3 rust/target/release/examples/gpu_device device hold
 python3 tests/footprint_timeline.py --seconds 3 rust/target/release/examples/gpu_device frame hold
+python3 tests/footprint_timeline.py --seconds 3 "$lab/metal-device" 4096 clear fill drop hold
+python3 tests/footprint_timeline.py --seconds 5 --every 1 "$lab/metal-device" 4096 clear fill drop clear fill pace=4
 ```
 
 For a running saver, `footprint -w (pgrep -n hubble-hd)` lists its memory by kind, with what is wired and what is swapped. `footprint (pgrep -x Rex)` does the same for the Mac app.
@@ -335,9 +343,9 @@ The first `footprint` readings came at 20:50, between the two series. The five s
 
 The pressure run came at 22:00. A watchdog was set to stop `memory_pressure` at the critical level, after 25 seconds or if swap grew by 2 GB. It stopped it at 25 seconds. The saver's readings in the test terminal came a minute later, with our pressure gone and the Mac still at the warn level.
 
-The readings of what stays after a device opens came the next morning. The Mac had restarted, so it was at the normal level with no swap in use. We read the peaks again then, and they agreed with the table above.
+The readings of what stays after a device opens came the next morning. The Mac had restarted, so it was at the normal level with no swap in use. We read the peaks again then, three runs of each. After review we took the runs behind the second table at 12:12, a second apart. The Mac was at the normal level when they began and at the warn level when they ended, with no swap in use. The sampler prints a point when the level changes, and the first such point came in the third run of plain Metal with its queue kept. So as far as it shows, the wgpu runs under the sampler came before the change, and the queue-drop runs, the paced runs and the runs under `/usr/bin/time` came after it. A change between two runs wouldn't show. We don't know whether it changed the readings.
 
-**The restart cleared the raw files.** The flights' raw runs, the memory readings and the pressure run were in a temporary folder. The CSV files here were built from the flights before that, and we had rebuilt them from the raw runs a second time and got the same bytes. The other readings of 22 December now exist only as the figures in this report.
+**The restart cleared the raw files.** The flights' raw runs, the memory readings and the pressure run were in a temporary folder. The CSV files here were built from the flights before that, and a reviewer had rebuilt them from the raw runs and got the same bytes. The other readings of 22 December now exist only as the figures in this report.
 
 ### Read the columns
 
