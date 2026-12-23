@@ -175,7 +175,7 @@ The three phone pairs, the traced one included, averaged 27.7% without and 17.2%
 
 **Memory, a larger `gpu` build, more CPU after painting and a wait in every frame.**
 
-- **Memory.** 33 to 41 MiB more resident memory at the peak in the first eight runs, and up to 48 MiB in the later ones. By footprint it is [about 450 MiB more](gpu-pipeline.md#memory). Metal charges about 340 MiB of that to a process while it draws and copies.
+- **Memory.** 33 to 41 MiB more resident memory at the peak in the first eight runs, and up to 48 MiB in the later ones. By footprint it is [about 450 MiB more](gpu-pipeline.md#memory). Metal charges about 340 MiB of that to a process while it draws and copies, and macOS keeps it wired.
 - **A larger program, in the `gpu` build only.** The saver is 1,305,216 bytes without the feature and 6,404,832 bytes with it. Without it the program links only `libSystem` and `libiconv`. With it, it also links Metal and QuartzCore. `Cargo.lock` lists the 118 extra packages either way.
 - **Work at the start.** The device was ready 36 to 144 ms after the painter started in the first four timed runs and 38 to 172 ms in the six later ones. The first run after a build needed 491 ms. The CPU paints meanwhile. It painted the first 2 to 9 images in those runs. The first batch still left one tick later in two of the four, after 52.1 and 69.2 ms. It left after 35 ms in the other two and in all four runs without the GPU.
 - **More CPU in the later stages,** as above.

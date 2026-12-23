@@ -8,7 +8,7 @@
 
 **[The stop rule](gpu-painter.md#what-to-do-next) doesn't trigger.** It says to stop if the pipeline's total CPU doesn't fall or power rises. The CPU fell at both settings and in every pair. CPU power fell by far more than GPU power rose. The whole system's power fell at the desktop settings and showed no direction at the phone settings.
 
-**It has one cost we hadn't seen: macOS charges the saver about 450 MiB more memory.** The saver's memory footprint peaked at 522 to 543 MiB with `gpu=1` and 82 to 93 MiB without. Its resident memory rose by only 36 to 39 MiB, which is what [the trial](gpu-trial.md) reported. [About 340 MiB of it is what Metal charges a process while it draws and copies](#memory). A Metal program with no wgpu pays the same for one small render pass and one copy pass, and gets it back a second after its last pass. The saver never stops drawing.
+**It has one cost we hadn't seen: macOS charges the saver about 450 MiB more memory.** The saver's memory footprint peaked at 522 to 543 MiB with `gpu=1` and 82 to 93 MiB without. Its resident memory rose by only 36 to 39 MiB, which is what [the trial](gpu-trial.md) reported. [About 340 MiB of it is what Metal charges a process while it draws and copies](#memory). A Metal program with no wgpu pays the same for one small render pass and one copy pass, and gets it back a second after its last pass. The saver never stops drawing. **Most of it is wired, so macOS can't compress it or swap it out.** A Metal program kept all of its 340 MiB through 54 seconds at the warn level of memory pressure, and the saver still held about 380 MB of it at that level.
 
 These are two series of eight 70-second flights on one Mac, with the Mac app as the only viewer. No phone took part.
 
@@ -188,7 +188,26 @@ When wgpu opens a device on Metal it tests indirect command buffers. The test dr
 
 **The Rex app pays part of it too.** It draws with Metal. We read it ten times after the flights. It held 200 MB of this kind of memory in the first reading and 8 MB in the other nine. That is close to what one render pass costs. We didn't check what it was drawing.
 
-**Leaving wgpu would avoid part of it at most.** The render pass's 199 MiB stays. A Metal program that reads its target back with no copy pass costs 203 MiB. The saver copies three ways through wgpu: to read each frame back, to send each frame's instances and to send each new texture. All three would have to go to save the 137 MiB. We don't know what Metal keeps there, whether macOS takes it back when memory is short or whether its size depends on the Mac.
+**macOS didn't take it back at the warn level.** The memory is wired while the process draws, which means the system can't compress it or swap it out. `footprint -w` shows how much of each kind is wired and how much has been swapped. It prints MB and means MiB.
+
+| Read while it drew | Pressure level | Graphics memory | Of it wired | Swapped |
+| --- | --- | ---: | ---: | ---: |
+| The Metal program, 60 rounds a second | Warn | 329 MB | 329 MB | 0 |
+| The saver in the test terminal, `gpu=1`, at 8 s | Warn | 382 MB | 381 MB | 0 |
+| The same run at 16 s | Warn | 370 MB | 370 MB | 0 |
+| The saver in the test terminal, `gpu=0` | Warn | None | | |
+
+We drew with the Metal program for 70 seconds and ran `memory_pressure -l warn` from second 10 to second 35. That takes real memory until macOS reports the warn level. A run in the Rex pane had read 383 MB of the same graphics memory, so the test terminal's figures stand for it. The level reached warn at second 15 and stayed there to the end. **The footprint stayed at 340 MiB for all 54 of those seconds.** The program ran 60 rounds in every second but one, which had 59. Swap in use didn't change. In the reading at the warn level macOS had compressed or swapped 2,624 KB of the program's other memory and none of the 329 MB. So the pressure reached this process and left that memory alone.
+
+**This Mac was at the edge of the warn level on its own.** It read warn before we added anything and normal a minute and a half later. After our pressure was gone it stayed at warn for at least five minutes, with about as much memory free as before. That may be left over from our test. The Mac had 6.7 GiB in swap throughout, and three virtual machines held about 23 GiB. So a wired 340 MiB probably costs something here: it is memory other programs can't use. We didn't record the level during the flights.
+
+We didn't try the critical level. On a Mac that already has 6.7 GiB in swap, that puts other programs at risk.
+
+**We found nothing from Apple about this memory. One public report shows the same pattern.** Our searches of Apple's Metal documentation and developer forums found nothing that names it or gives its size. [A report on the Text³ editor](https://github.com/Zanttux/text3/issues/527) found the same pattern with a Metal program of its own, on an M5 with 24 GB and the same macOS build. It concludes that Apple's GPU driver keeps one command pool for copy and compute passes and one for render passes. Each is charged at the first commit that uses it and freed about a second after the last. Its pools were 28.5 and 38.5 MiB, 67 MiB together. Ours are 137 and 199 MiB. **So the size seems to depend on the Mac. That M5's two pools were a fifth the size of this M4 Max's.** The M5's figures are that report's and not ours, and its probes and raw data aren't published.
+
+We read about two other things and tested neither. Metal 4 gives an app its own [command allocator](https://developer.apple.com/documentation/metal/understanding-the-metal-4-core-api), whose memory the app can reset and use again. wgpu 31 uses the older command queue. wgpu has [an open issue](https://github.com/gfx-rs/wgpu/issues/11506) about the time its test adds when a device opens. We found none about the memory. We didn't read one Apple forum thread, [on residency sets that aren't freed](https://developer.apple.com/forums/thread/839089), because it asked for a bot check.
+
+**Leaving wgpu would avoid part of it at most.** The render pass's 199 MiB stays. A Metal program that reads its target back with no copy pass costs 203 MiB. The saver copies three ways through wgpu: to read each frame back, to send each frame's instances and to send each new texture. All three would have to go to save the 137 MiB. The Text³ report says much the same of its 28.5 MiB: it goes only if every copy pass does, and that would take a patched wgpu.
 
 ## How these flights differ from the earlier ones
 
@@ -206,7 +225,7 @@ When wgpu opens a device on Metal it tests indirect command buffers. The test dr
 - **Battery power.** The Mac was on its adapter.
 - **Power at the wall or by rail.** CPU power is the kernel's estimate for each process. `powermetrics` needs administrator rights, and we didn't run it. Memory and display power are only in the system figure.
 - **What the window showed.** Nothing read it.
-- **What Metal keeps in the 340 MiB,** whether memory pressure frees it and whether its size depends on the Mac.
+- **The 340 MiB on another Mac, or at the critical pressure level.** A public report read 67 MiB on an M5. We haven't checked that, or its account of what the memory holds.
 - **GPU power to better than a few hundredths of a watt.**
 - **Heat and long runs.** Each flight lasted 70 seconds.
 - **The Lua launcher.** Only the command line set `gpu=1`.
@@ -214,9 +233,9 @@ When wgpu opens a device on Metal it tests indirect command buffers. The test dr
 
 ## What to do next
 
-**Keep it as an opt-in trial, and find out whether the memory matters.** The pipeline's CPU fell and so did the power we can count, so the stop rule lets it continue. The price now reads: a second painter, pixels that differ by a few levels, 118 more packages, a program five times the size, and about 450 MiB more memory at the peak by macOS's count.
+**Keep it as an opt-in trial, and weigh the memory.** The pipeline's CPU fell and so did the power we can count, so the stop rule lets it continue. The price now reads: a second painter, pixels that differ by a few levels, 118 more packages, a program five times the size, and about 450 MiB more memory at the peak by macOS's count. In the test terminal about 380 MB of it was wired.
 
-1. **Find out whether the memory matters.** Run the saver while memory is short and see whether macOS takes it back. Read the same figures on a smaller Mac. Leaving wgpu would save 137 MiB of it at most, and only if the frame, the instances and the textures all travel without a copy pass.
+1. **Decide whether 17 points of a core and 1 W are worth about 380 MB of wired memory.** The saver still held it at the warn level of memory pressure. A public report read 67 MiB on an M5, so it may be smaller on a smaller Mac. Take our own readings on one. Leaving wgpu would save 137 MiB of it at most, and only if the frame, the instances and the textures all travel without a copy pass.
 2. **Measure a phone.** These settings saved 9 points and 0.1 W on a Mac. The phone's own cost is what matters there.
 3. **Measure on battery,** where the system reading is the answer and not a cross-check.
 4. **Read the window,** to settle pacing.
@@ -266,7 +285,23 @@ end
 python3 tests/footprint_timeline.py "$lab/metal-device" 4096 clear fill hold
 ```
 
-For a running saver, `footprint (pgrep -n hubble-hd)` lists its memory by kind. `footprint (pgrep -x Rex)` does the same for the Mac app.
+For a running saver, `footprint -w (pgrep -n hubble-hd)` lists its memory by kind, with what is wired and what is swapped. `footprint (pgrep -x Rex)` does the same for the Mac app.
+
+The memory under pressure. The last command takes real memory from the whole Mac, so run it only on a machine you can afford to slow down. Stop it with Control-C after 25 seconds, or sooner if the level reads 4.
+
+```fish
+python3 tests/footprint_timeline.py --seconds 70 --every 1 "$lab/metal-device" 4096 clear fill pace=70 &
+sleep 10
+memory_pressure -l warn
+```
+
+While the level reads 2, `footprint -w (pgrep -n metal-device)` in a second terminal shows the wired column. The saver in the test terminal, read the same way:
+
+```fish
+python3 tests/terminal.py --rust --expect-timer --stats --seconds 26 --pane 108x31x27x55 scene=field mode=filtered format=auto scale=0.375 fps=60 seed=3 speed=1 adaptive=0 gpu=1 seconds=24 &
+sleep 8
+footprint -w (pgrep -n hubble-hd)
+```
 
 ### The runs
 
@@ -284,6 +319,8 @@ We flew on 22 December 2026 between 20:31 and 21:09 on an Apple M4 Max with ten 
 Three eight-second flights checked the harness: one before each series, and one before the phone flights of series 1. They aren't in the files. Rex was in front before and after every flight. The first sample came 5 to 13 ms after launch.
 
 The first `footprint` readings came at 20:50, between the two series. The five six-second runs with parts of the scene off came right after the last flight. One of them repeated another's settings. The small programs came after those. The plain Metal passes, their timing and the Rex app's readings came 25 to 45 minutes after the last flight. We kept the Rex app's first reading and its last six.
+
+The pressure run came at 22:00. A watchdog was set to stop `memory_pressure` at the critical level, after 25 seconds or if swap grew by 2 GB. It stopped it at 25 seconds. The saver's readings in the test terminal came a minute later, with our pressure gone and the Mac still at the warn level.
 
 ### Read the columns
 

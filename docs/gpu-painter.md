@@ -159,7 +159,7 @@ The trial should do four things.
 
 **Stop if the pipeline's total CPU doesn't fall or power rises.** The price of keeping it is a second painter, pixels that no longer match and 118 more packages.
 
-[The trial](gpu-trial.md) has built the first two steps and measured the saver on its own. [The pipeline flights](gpu-pipeline.md) did steps 3 and 4. The pipeline's CPU fell by 17 points at the desktop settings and 9 at the phone settings, and the CPU and GPU power we can count fell, so the stop rule didn't trigger. They also found that macOS charges the saver about 450 MiB more memory at the peak.
+[The trial](gpu-trial.md) has built the first two steps and measured the saver on its own. [The pipeline flights](gpu-pipeline.md) did steps 3 and 4. The pipeline's CPU fell by 17 points at the desktop settings and 9 at the phone settings, and the CPU and GPU power we can count fell, so the stop rule didn't trigger. They also found that macOS charges the saver about 450 MiB more memory at the peak, most of it wired.
 
 ## Not measured
 
