@@ -8,7 +8,7 @@
 
 The GPU path has slow frames of its own. Its first frame took 12 to 90 ms. A frame that meets new textures used up to 14 ms of CPU. At a very small frame it costs more than the CPU painter. The pixels were close but not identical.
 
-This is a comparison inside a test. The saver still paints on the CPU, and `hubble-hd` links none of this. [We would try it live before deciding, and we wouldn't replace the painter](#what-to-do-next).
+This is a comparison inside a test. When we ran it the saver painted on the CPU only, and `hubble-hd` linked none of this. [We said we would try it live before deciding](#what-to-do-next). [The trial](gpu-trial.md) now does that behind `gpu=1`.
 
 ## What we compared
 
@@ -159,6 +159,8 @@ The trial should do four things.
 
 **Stop if the pipeline's total CPU doesn't fall or power rises.** The price of keeping it is a second painter, pixels that no longer match and 118 more packages.
 
+[The trial](gpu-trial.md) has built the first two steps and measured the saver on its own. Steps 3 and 4 are still to do.
+
 ## Not measured
 
 - **A live flight.** No clock, worker thread, encoder, terminal or Rex took part.
@@ -192,6 +194,8 @@ env HUBBLE_GPU_FIRST=gpu $flight
 env $phone HUBBLE_GPU_HZ=30 $flight
 env $phone HUBBLE_GPU_HZ=30 HUBBLE_GPU_FIRST=gpu $flight
 ```
+
+The trial changed one thing these tests report. A texture is now made during the walk that first meets it, so a rerun counts that time in `walk_ns` as well as in `upload_ns`. The committed rows predate that. After the change, a rerun of the desktop poses gave the same 180 checksums for both painters.
 
 Each flight test runs both painters and takes about 95 seconds. For the pose test, set `HUBBLE_PROFILE_FRAMES` to an existing directory to save both paintings of five poses as PNG files, with their difference multiplied by 64. It refuses to overwrite a file.
 
