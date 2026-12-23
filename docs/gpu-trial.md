@@ -122,7 +122,7 @@ All eight passed the terminal's checks and ended with `gpu_failed=0`. [The runs 
 
 **Desktop: 34.0% without and 19.6% with, on average.** The two pairs saved 15.8 and 13.1 points. **Phone: 26.6% without and 17.3% with.** The two pairs saved 9.7 and 8.9 points. The phone runs spread more. Two runs of the same setting differed by 3.6 and 4.4 points.
 
-**We can't tell the settings apart on pacing.** In these desktop runs the saver had 2 and 1 gaps over 25 ms without the GPU and 5 and 3 with it. The test terminal waited more than 25 ms for a frame 2 and 2 times without and 10 and 4 times with. In the traced pair below, its reader's longest interval was 22.2 ms without and 33.5 ms with. Each of those pairs leans toward `gpu=1`. [The later runs](#seven-later-desktop-runs) didn't repeat it: one run without the GPU had 7 gaps, and six with it had 2 to 10. The longest gap shows nothing either: 26.5 and 52.2 ms without and 46.8 and 26.3 ms with.
+**We can't tell the settings apart on pacing.** In these desktop runs the saver had 2 and 1 gaps over 25 ms without the GPU and 5 and 3 with it. The test terminal waited more than 25 ms for a frame 2 and 2 times without and 10 and 4 times with. In the traced pair below, its reader's longest interval was 22.2 ms without and 33.5 ms with. Each of those pairs leans toward `gpu=1`. [The later runs](#seven-later-desktop-runs) had one run without the GPU, with 7 gaps, and six with it, with 2 to 10. Over the eleven timed desktop runs the saver averaged 5.0 gaps with the GPU and 3.3 without, and only three ran without. That is a lean and not a result. Counting gaps in the pipeline measurement would settle it. The longest gap shows nothing either: 26.5 and 52.2 ms without and 46.8 and 26.3 ms with.
 
 **The phone runs show no direction.** They had 1 and 0 gaps over 50 ms without the GPU and 0 and 2 with it.
 
@@ -130,7 +130,7 @@ All eight passed the terminal's checks and ended with `gpu_failed=0`. [The runs 
 
 ### Seven later desktop runs
 
-**The saving held on the final code. Runs with `gpu=1` spread more than the first ones showed.** [Review](#does-it-hand-over-and-back) changed what a failed frame does, so we ran seven more 45-second desktop runs. Three used the final build. Four then alternated the build as measured with the final one, all with `gpu=1`.
+**The saving held on the final code. Runs with `gpu=1` spread more than the first ones showed.** [Review](#does-it-hand-over-and-back) changed what a failed frame does, so we ran seven more 45-second desktop runs. Three used the final build. Four then compared the build as measured with the final one, all with `gpu=1`, in the order measured, final, final, measured.
 
 | Run | Build | Setting | Load before | Saver CPU, one core | Gaps over 25 ms | Peak memory | Device ready |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -144,7 +144,7 @@ All eight passed the terminal's checks and ended with `gpu_failed=0`. [The runs 
 
 All seven passed and ended with `gpu_failed=0`.
 
-**The change cost nothing we can see.** The build as measured used 21.9% and 18.0%. The final build used 20.6% and 21.4% between those two.
+**We can't rule out a small cost from the change, and we doubt there is one.** In the last four runs the build as measured used 21.9% and 18.0%, and the final build used 20.6% and 21.4% between those two. Over every desktop run with `gpu=1`, the final build averaged 21.3% over four runs and the build as measured 19.5% over five. That is 1.9 points apart. The loads and the order differ. A successful frame gained only a panic guard and one field read, so we don't think the code explains it. On the final build alone the saving is 12.3 points here, or 9.7 on Rex's base.
 
 **Over all nine desktop runs `gpu=1` used 18.0 to 21.9% and averaged 20.3%.** That counts the traced run below. The four runs with `gpu=0` used 32.9 to 34.8% and averaged 33.6%. The saving averages 13.3 points. One build gave 18.0% and 21.9% a few minutes apart, so a single pair can't place the saving closer than a few points.
 
@@ -176,16 +176,17 @@ The three phone pairs, the traced one included, averaged 27.7% without and 17.2%
 **Memory, a larger `gpu` build, more CPU after painting and a wait in every frame.**
 
 - **Memory.** 33 to 41 MiB more at the peak in the first eight runs, and up to 48 MiB in the later ones.
-- **A larger program, in the `gpu` build only.** The saver is 1,305,216 bytes without the feature and 6,404,400 bytes with it. Without it the program links only `libSystem` and `libiconv`. With it, it also links Metal and QuartzCore. `Cargo.lock` lists the 118 extra packages either way.
+- **A larger program, in the `gpu` build only.** The saver is 1,305,216 bytes without the feature and 6,404,832 bytes with it. Without it the program links only `libSystem` and `libiconv`. With it, it also links Metal and QuartzCore. `Cargo.lock` lists the 118 extra packages either way.
 - **Work at the start.** The device was ready 36 to 144 ms after the painter started in the first four timed runs and 38 to 172 ms in the six later ones. The first run after a build needed 491 ms. The CPU paints meanwhile. It painted the first 2 to 9 images in those runs. The first batch still left one tick later in two of the four, after 52.1 and 69.2 ms. It left after 35 ms in the other two and in all four runs without the GPU.
 - **More CPU in the later stages,** as above.
 - **A wait in every frame.** The worker sleeps 0.7 to 0.9 ms per frame for the GPU.
 - **Two painters and two sets of pixels.** [The comparison](gpu-painter.md#how-close-are-the-pixels) covers how they differ.
 
-Four things are left as they are for a trial.
+Five things are left as they are for a trial.
 
 - **A failed GPU stays off** for the rest of the run. Textures made before the failure stay until their images are dropped. The device stays until the saver exits, because letting go of it waits for the GPU.
 - **A command buffer that fails on Metal isn't caught,** as [above](#does-it-hand-over-and-back).
+- **A caught panic still prints its message,** which may land on the saver's screen.
 - **Nothing joins the device thread at exit.** The portrait worker isn't joined today either. Every run here exited cleanly.
 - **Only the command line sets it.** We didn't try the Lua launcher.
 
@@ -207,7 +208,7 @@ Four things are left as they are for a trial.
 
 **The stop rule stands.** Stop if the pipeline's total CPU doesn't fall or power rises. The server and the app do the same work either way, so the pipeline should fall by about what the saver saves.
 
-**Expect about 10 points at the desktop settings, not 13.** With `gpu=0` the saver used 32.9 to 34.8% of a core here. In the complete flights it used 26.4 and 26.6% at the same pane, scale, rate and seed. We don't know why it ran hotter here. The test terminal isn't Rex, and the machine was busier. Over all the desktop runs `gpu=1` cut the saver's CPU by 40% on average, and by 35 to 46% by run. On 26.5% that is 10.5 points, between 9.2 and 12.3. We had estimated 10 to 14. It is still a prediction. The GPU the saver now uses is the one the app draws with.
+**Expect about 10 points at the desktop settings, not 13.** With `gpu=0` the saver used 32.9 to 34.8% of a core here. In the complete flights it used 26.4 and 26.6% at the same pane, scale, rate and seed. We don't know why it ran hotter here. The test terminal isn't Rex, and the machine was busier. Over all the desktop runs `gpu=1` cut the saver's CPU by 40% on average, and by 35 to 47% by run. On 26.5% that is 10.5 points, between 9.2 and 12.3. We had estimated 10 to 14. It is still a prediction. The GPU the saver now uses is the one the app draws with.
 
 ## Reproduce
 
@@ -278,7 +279,7 @@ In the order they ran. The load is the one-minute average just before and just a
 
 **We flew the flights twice and use the second set.** During the first set the load rose from 13 to 39, and those flights didn't record the wait for the GPU. Their desktop pair saved 13.5 and 16.8 points. Their phone pair flew under the heaviest load and saved 7.8 and 9.5. We didn't keep their rows. In that set's first flight many GPU frames stalled 15 frames apart, and so did some CPU frames. The pattern didn't return on the quieter machine.
 
-The code changed three times, never in what a successful frame does. After the first flights we added the wait counter. After all the runs we moved the painter's constructor into a helper for the test without a device. After review we changed what a failed frame does, gave the first draw its own five-second limit and guarded each frame against a panic inside wgpu. Every measurement but the seven later runs is from before that last change. The three GPU tests and the short terminal check passed again on the final code.
+The code changed three times, never in what a successful frame does. After the first flights we added the wait counter. After all the runs we moved the painter's constructor into a helper for the test without a device. After review we changed what a failed frame does, gave the first draw its own five-second limit and guarded each frame against a panic inside wgpu. Runs 9, 10, 11, 13 and 14 used the final code. Every other measurement is from before that last change. The three GPU tests and the short terminal check passed again on the final code.
 
 ### Read the columns
 
