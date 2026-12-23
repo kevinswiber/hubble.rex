@@ -72,3 +72,9 @@ The plugin checks used a separate executable path with spaces, a private named p
 Seven launches covered the original LuaJIT command, a module upgrade, the Rust desktop, phone and iPad commands, a return to LuaJIT and finally the character saver. Each opened a floating pane, stayed on the alternate screen in the same process through a resize from 80 × 24 to 103 × 37, and returned focus on `q`. We verified the registered argument lists and foreground programs. The mobile choices ran on Windows without mobile viewers.
 
 The first private session completed the legacy launch. The next status query timed out at our three-second CLI limit after a successful reload. A fresh private session with Rex's normal ten-second timeout verified both registrations and completed the remaining six launches. The two sessions were empty before removal. The visible app check was a separate direct launch. Windows x64, idle activation and sustained client playback remain untested.
+
+## What a second machine needs
+
+The Windows ZIP from `cce17632b56e` contains the same executable that passed the console checks. We inspected the packaged binaries with `llvm-objdump -p` on the Windows executable and `otool -L` on the Mac executable. Neither listed LuaJIT or an external image encoder. Windows listed `VCRUNTIME140.dll`. The Mac listed only the system libraries `libSystem` and `libiconv`.
+
+The Windows test machine already had the [Visual C++ runtime](install.md#choose-the-host). A successful launch there leaves open whether a fresh Windows installation has it. Check that dependency before distributing a release. The preview archives have SHA-256 checksums. The Windows executable has no embedded signature and the Mac executable has an ad hoc linker signature.

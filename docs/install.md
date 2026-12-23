@@ -11,6 +11,8 @@ Choose the archive for the machine that will run Hubble. An iPad viewing a Mac s
 | `aarch64-apple-darwin` | Mac with Apple silicon |
 | `aarch64-pc-windows-msvc` | Windows on ARM64 |
 
+The Windows build needs the Microsoft Visual C++ v14 runtime. If Windows reports a missing `VCRUNTIME140.dll`, install the **ARM64** package from [Microsoft's Visual C++ Redistributable downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and try again.
+
 Use a build from a source you trust. Compare the ZIP's SHA-256 with the supplied checksum. On a Mac use `shasum -a 256` on the ZIP. In PowerShell use `Get-FileHash -Algorithm SHA256`. Extract the ZIP into a new directory and keep the whole versioned folder together. Leave your current installation in place until you have tried the new one.
 
 ## Try the field

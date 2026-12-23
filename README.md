@@ -21,7 +21,7 @@ None of this is a photograph. The program paints every galaxy itself. The projec
 
 ## Requirements
 
-For **Rust**, use a terminal with Kitty graphics. You can [use a native ZIP](docs/install.md) if you have one or build `hubble-hd` with Rust, Cargo and a C compiler. The executable runs without LuaJIT, FFI or a separate encoder library. The [field guide](docs/rust-field.md) covers setup and platform limits.
+For **Rust**, use a terminal with Kitty graphics. You can [use a native ZIP](docs/install.md) if you have one or build `hubble-hd` with Rust, Cargo and a C compiler. The executable runs without LuaJIT, Lua FFI or a separate encoder library. The Windows ARM64 build uses the [Visual C++ runtime](docs/install.md#choose-the-host). The [field guide](docs/rust-field.md) covers setup and platform limits.
 
 For the **LuaJIT** version, install LuaJIT and check your terminal and zlib.
 
