@@ -190,3 +190,7 @@ The control explicitly selects a preloaded frame every 100 ms with `a=a,c=N` for
 In the guest, independent reads of the decimal digits and checked strip agreed in all 330 valid samples. All 80 selected values appeared in order, ending at 34. The second pass stayed at 00 for 166 samples from 9.205 through 18.134 s. Sampling was too slow to certify every 30 Hz transition, but the eight-second absence of any movement is a different outcome from occasional missing frames.
 
 Explicit selection works in this configuration. Automatic playback is unconfirmed on this Windows build. Keep live image replacement as the saver path. Check another Windows build or physical machine before generalizing. The test cannot identify whether the client, server negotiation or VM environment explains the difference.
+
+#### Windows follow-up
+
+The guest still reported a 120 Hz Parallels display, console session and Parallels power plan during the mobile refill work. No VM settings were changed. The Windows Rex Max FPS value remains unknown. Keep the VM configuration fixed for the next comparison. First check 30 Hz explicit selection in the guest and record the app cap. A low cap could limit throughput, but the earlier successful 10 Hz selection and stationary automatic control give little reason to change host resources to diagnose that difference.

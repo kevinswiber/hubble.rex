@@ -299,6 +299,31 @@ Xcode recorded one pair per viewer. A notification appeared above the iPhone cou
 
 **The loop saves bytes by reusing pictures.** Live wrote 37.89 MB to the PTY per pass. Selection wrote 9,474,552 bytes to preload, then 9,324 bytes during playback. The Mac received all acknowledgements in about half a second, followed by a two-second settling pause. A continuous flight needs a new image every tick. Next, compare live delivery with explicit selection while replacing already displayed frames in a bounded set. Keep the camera and total unique images identical. Check for visible changes during replacement and account for every refill byte before changing the saver.
 
+### Explicit selection while replacing frames
+
+On 23 December 2026, a 45-slot ring delivered all 360 requested poses in order in both recordings. The iPad had fewer long holds. The iPhone had more. Keep this experimental.
+
+```fish
+python3 tests/rex_motion.py --ring ~/.local/share/caddy-sites/hubble.zoinks.dev/field/motion/middle.bin
+```
+
+The same two viewers, versions, panes and 30 Hz clip as above ran live first. The Mac preloaded 45 frames (25.7 MiB decoded RGBA), waited two seconds after acknowledgements and displayed frame 00 for one second. Each tick selects slot 1–45 in order. Ticks 1–315 also overwrite the slot just left with a full PNG needed 44 ticks later. The selector and replacement share one outgoing batch. The last 44 ticks only select. No automatic animation or frame deletion is needed during playback.
+
+| Device | Mode | Observed poses | Gaps >50 ms | Longest | Sender p95 interval error |
+| --- | --- | ---: | ---: | ---: | ---: |
+| iPhone | Live | 358 | 17 | 83.3 ms | 14.95 ms |
+| iPhone | Ring | 360 | 30 | 68.3 ms | 15.46 ms |
+| iPad | Live | 356 | 8 | 258.3 ms | 16.18 ms |
+| iPad | Ring | 360 | 1 | 58.3 ms | 10.00 ms |
+
+Use the [ring counter trace](rex-ring.csv) with the same 600 Hz procedure as above. Exclude the opening hold for ring mode. The iPad live recording showed pose 85 in 14 consecutive samples from 5.010 to 5.227 s before pose 86 at 5.268 s. The corresponding Mac writes completed 31 ms apart. This rules out a sender pause of that length. The recording cannot locate the delay downstream.
+
+For intervals within poses 1–315, mean absolute error from 33⅓ ms went from 11.99 to 13.08 ms on iPhone and 5.65 to 3.23 ms on iPad. During the final selection-only stretch (316–359), all 43 recorded iPhone intervals were exactly 20 video time units. The iPad had 40 of 43 within one unit of target. The tail is short and always comes last. It suggests refill work matters, without isolating the cause.
+
+Ring mode used 4,837,363 preload bytes and 33,071,870 playback bytes at the PTY, essentially the same total as 37.89 MB live. No wire traffic was measured. The fixture repeats but sends a full image for every pose. It excludes rendering cost. A 90-pose repeat cannot detect substitution of an identical image from a previous loop.
+
+Next isolate the timing of replacement. Keep all 315 uploads and the same slots, send the selection on the deadline, and start the replacement halfway to the next deadline. Record missed deadlines separately and reverse the order before recommending a change. One pair per device is insufficient to set a default.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.

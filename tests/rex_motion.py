@@ -100,8 +100,12 @@ def command(keys, body=b""):
     return b"\033_G" + keys.encode("ascii") + body + b"\033\\"
 
 
-def upload(image, png, frame=0, quiet=2, gaps=GAPS):
+def upload(image, png, frame=0, quiet=2, gaps=GAPS, slot=None):
     first = f"a=f,z={gaps[frame % 3]}," if frame else "a=t,"
+    if slot is not None:
+        if not frame or slot < 1:
+            raise ValueError("replacement needs a one-based frame slot")
+        first += f"r={slot},"
     first += f"t=d,f=100,i={image},"
     more = "a=f," if frame else ""
     return b"".join(command((first if i == 0 else more) + f"q={quiet},m={int(i + 3072 < len(png))};",
@@ -235,6 +239,17 @@ def passes(image, frames, cols, rows, loops=2):
     return [first] + live[1:] + live * (loops - 1), selects, [control(image, f"s=3,v={loops + 1}")]
 
 
+def ring_pass(image, frames, loops):
+    """Select first, then refill the slot we just left, 44 ticks ahead."""
+    for tick in range(loops * N):
+        data = control(image, f"c={tick % AHEAD + 1}")
+        future = tick + AHEAD - 1
+        if tick and future < loops * N:
+            data += upload(image, frames[future % N], future, quiet=1,
+                           slot=future % AHEAD + 1)
+        yield data
+
+
 def buffered_pass(image, frames, loops=2, retire_old=True, gaps=BUFFER_GAPS):
     """One tick per sender write. Play the acknowledged prefix while appending."""
     # The sender has no playback cursor. Retire on the 30 Hz sender timeline
@@ -252,10 +267,10 @@ def buffered_pass(image, frames, loops=2, retire_old=True, gaps=BUFFER_GAPS):
 
 
 def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
-            deletion=False, frames24=None, sweep=False, rolling_pair=False, selection=False):
+            deletion=False, frames24=None, sweep=False, rolling_pair=False, selection=False, ring=False):
     buffered = buffered or refill or clock or rolling_pair
     loops = CLOCK_LOOPS if clock or rolling_pair else 2
-    if selection:
+    if selection or ring:
         loops = 4
     stalls = tuple(i + cycle for cycle in range(0, loops * N, 2 * N) for i in STALL_TICKS)
     size = pane()
@@ -294,6 +309,11 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
         duration = CLOCK_LOOPS * 3
         start_loop = [control(image, f"s=3,v={CLOCK_LOOPS + 1}")]
         scripts = (None, start_loop, start_loop)
+    elif ring:
+        modes = (0, 1)
+        names = ("Live PNG", "Rolling selection")
+        prefix = frames[:AHEAD]
+        scripts = (passes(image, frames, cols, rows, loops)[0], list(ring_pass(image, frames, loops)))
     elif selection:
         modes = (0, 1)
         scripts = passes(image, frames, cols, rows, loops)
@@ -393,6 +413,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
     pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--ring", action="store_true",
+                      help="compare live PNG with explicit selection while refilling 45 slots")
     pair.add_argument("--selection", action="store_true",
                       help="compare live PNG with explicit selection of identical preloaded frames")
     pair.add_argument("--sweep", action="store_true",
@@ -418,7 +440,7 @@ def main():
         parser.error("--observe requires the Mac hosting Rex")
     intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
              if args.buffered or args.refill else "Three six-second passes.")
-    if args.selection:
+    if args.selection or args.ring:
         intro = "Two 12-second passes. Watch 00–89 repeat four times at 30 Hz."
     elif args.sweep:
         intro = "Seven six-second passes. Same 00–44 loop, varying only the requested delay."
@@ -433,7 +455,7 @@ def main():
     else:
         intro += " Expect one restart halfway through each."
     print(intro, "Press a key or click to stop.", flush=True)
-    frames = list(pictures(args.clip, marked=args.selection or args.rolling or args.sweep or args.clock or args.deletion or args.cadence))
+    frames = list(pictures(args.clip, marked=args.ring or args.selection or args.rolling or args.sweep or args.clock or args.deletion or args.cadence))
     frames24 = list(pictures(args.clip, marked=True, fps=24)) if args.cadence else None
     target = meter.helper() if args.observe else None
     if target and not target.apps:
@@ -442,13 +464,13 @@ def main():
         samples = [take()] if take else []
         size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock,
                                 deletion=args.deletion, frames24=frames24, sweep=args.sweep, rolling_pair=args.rolling,
-                                selection=args.selection)
+                                selection=args.selection, ring=args.ring)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
                     samples.append(take())
         finally:
-            loops = 4 if args.selection else CLOCK_LOOPS if args.clock else 2
+            loops = 4 if args.selection or args.ring else CLOCK_LOOPS if args.clock else 2
             description = f"Each pass requests {loops} x 3s loops at 30 Hz."
             if args.rolling:
                 description = "30 Hz sender, 45 preloaded poses and 495 appends per pass."

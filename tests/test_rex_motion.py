@@ -221,6 +221,32 @@ class Motion(unittest.TestCase):
             _, windows = motion.compare([bytes([n]) for n in range(90)], **options)
         return [w for w in windows if w.name != "Load"], preload.call_args_list, [c.args[0] for c in send.call_args_list]
 
+    def test_ring_selects_current_pose_before_replacing_retired_slot(self):
+        frames = [bytes([n]) for n in range(90)]
+        slots = frames[:45]
+        ticks = list(motion.ring_pass(40, frames, 4))
+        self.assertEqual(len(ticks), 360)
+        for n, data in enumerate(ticks):
+            slot = n % 45
+            select = motion.control(40, f"c={slot + 1}")
+            self.assertTrue(data.startswith(select))
+            self.assertEqual(slots[slot], frames[n % 90])
+            if 1 <= n <= 315:
+                keys, body = data[len(select)+3:-2].split(b";")
+                retired = (n - 1) % 45
+                self.assertIn(f",r={retired+1},".encode(), keys)
+                self.assertIn(b"a=f,", keys)
+                self.assertIn(b",q=1,", keys)
+                slots[retired] = base64.b64decode(body, validate=True)
+            else:
+                self.assertEqual(data, select)
+        for reverse in (False, True):
+            runs, loads, wire = self.paired_trials(ring=True, reverse=reverse)
+            self.assertEqual([len(c.args[1]) for c in loads], [45])
+            self.assertEqual([w.count for w in runs], [360, 360])
+            self.assertEqual(sum(b"a=f," in b for b in wire), 315)
+            self.assertFalse(any(b"s=3," in b for b in wire))
+
     def test_selection_reuses_frames_at_live_cadence(self):
         for reverse in (False, True):
             runs, loads, wire = self.paired_trials(selection=True, reverse=reverse)
