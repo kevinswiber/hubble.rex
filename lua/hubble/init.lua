@@ -305,6 +305,25 @@ local function setting(can, name, value)
   return table.concat(wanted, ",")
 end
 
+-- Only the OS target is machine state. Clutch restores the pin with the checkout.
+-- No subprocess or network access during config load.
+function M.managed_binary()
+  local home = assert(env(WINDOWS and "LOCALAPPDATA" or "HOME"), "hubble: missing home directory")
+  local base = home:gsub("\\", "/") .. (WINDOWS and "" or "/.local/share") .. "/rex/hubble/managed/"
+  local function line(path)
+    local file = assert(io.open(path, "r"), "hubble: run Plugins: Build to install the native saver")
+    local value = file:read("*l") or ""
+    file:close()
+    return (value:gsub("\r$", ""))
+  end
+  local target = line(base .. "target")
+  local suffix = WINDOWS and "-pc-windows-msvc" or "-apple-darwin"
+  assert(target == "aarch64" .. suffix or target == "x86_64" .. suffix, "hubble: invalid platform")
+  local digest = line(M.dir .. "/native/" .. target .. ".txt"):match(" ([0-9a-f]+)$")
+  assert(digest and #digest == 64, "hubble: invalid release pin")
+  return base .. digest .. (WINDOWS and "/hubble-hd.exe" or "/hubble-hd")
+end
+
 ---Set the options. Not needed for the defaults.
 ---@param opts? HubbleOptions
 ---@return table M

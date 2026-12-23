@@ -134,6 +134,59 @@ test("the Clutch example keeps the character saver when Rust setup fails", funct
   end
 end)
 
+test("Clutch selects the pinned build for the installed host without running a process", function()
+  for _, windows in ipairs({ false, true }) do
+    for _, arch in ipairs({ "aarch64", "x86_64" }) do
+      local config = { config = windows and "\\" or "/" }
+      local base = windows and "C:/A B/rex/hubble/managed/" or "/A B/.local/share/rex/hubble/managed/"
+      local target = arch .. (windows and "-pc-windows-msvc" or "-apple-darwin")
+      local digest = string.rep("a", 64)
+      local path = base .. digest .. (windows and "/hubble-hd.exe" or "/hubble-hd")
+      local function open(file)
+        local text
+        if file == base .. "target" then
+          text = target
+        elseif file:sub(-#target - 4) == target .. ".txt" then
+          text = "v1 abc " .. digest
+        elseif file == path then
+          text = "x"
+        else
+          error("unexpected path " .. file)
+        end
+        return {
+          read = function()
+            return text
+          end,
+          close = function() end,
+        }
+      end
+      local rust = load_with("lua/hubble/init.lua", {
+        package = config,
+        io = { open = open },
+        os = {
+          getenv = function(key)
+            eq(key, windows and "LOCALAPPDATA" or "HOME")
+            return windows and "C:\\A B" or "/A B"
+          end,
+        },
+      })
+      local spec = load_with("examples/clutch/managed.lua", {
+        package = config,
+        require = function()
+          return rust
+        end,
+      })
+      eq(spec.build[#spec.build], windows and "native/install.ps1" or "native/install.sh")
+      spec.config(spec, spec.opts)
+      local cmd = rust.savers()["hubble-hd"].command
+      eq(cmd[1], path)
+      eq(table.concat(cmd, " ", 2), windows and "scene=field fps=30 trust=1" or "scene=field")
+      target = "../other"
+      raises(rust.managed_binary, "invalid platform")
+    end
+  end
+end)
+
 test("a native package never advertises a missing LuaJIT script", function()
   local packaged = load_with("lua/hubble/init.lua", {
     io = {

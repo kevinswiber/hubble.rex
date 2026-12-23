@@ -119,7 +119,7 @@ With LuaJIT, lowering `fps` alone mostly saves small commands that move images. 
 
 ## As a Rex screensaver
 
-Install it on the host running screensaver.rex. For Rust, follow the [ZIP instructions](docs/install.md) or [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
+Install it on the host running screensaver.rex. For Rust, see the [managed Clutch preview](docs/managed-install.md) for automatic installation after publication, follow the [ZIP instructions](docs/install.md) or [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
 
 A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs the Rust executable or the script and LuaJIT at the configured paths there.
 
@@ -273,7 +273,7 @@ The LuaJIT version paints each new galaxy a little at a time between frames. The
 
 Run `python3 tools/package.py` from a clean Git checkout on the target machine. On Windows use `python tools/package.py`. The [packager](tools/package.py) uses the Python standard library, Git and the native Rust build tools. It builds with `--locked`, checks that the executable starts, and writes a versioned ZIP and SHA-256 file under `rust/target/dist/`. It refuses to overwrite existing outputs.
 
-The ZIP includes the [installation guide](docs/install.md), the executable, Rex module, character saver, Clutch example, revision and dependency notices. The packager checks the ARM64 header for both supported targets and runs the extracted binary from a temporary folder. See the [native release checklist](docs/native-release.md) for Developer ID signing, notarization and distribution checks.
+The ZIP includes the [installation guide](docs/install.md), the executable, Rex module, character saver, Clutch example, revision and dependency notices. The packager checks the ARM64 or x64 header for the selected platform and runs the extracted binary from a temporary folder. See the [native release checklist](docs/native-release.md) for Developer ID signing, notarization and distribution checks.
 
 ### Tests
 
