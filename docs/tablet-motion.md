@@ -153,6 +153,21 @@ python3 tests/rex_motion.py --deletion "$scratch/site/middle.bin"
 
 Check the interval from 01 to 89, jumps in the counter and holds before 89. Compare the last append times and longest append intervals in the report. The overall write statistics include 45 extra deletion-only ticks in Delete. If speedups appear only with deletion, investigate the viewer cursor during renumbering. If both accelerate, removing frames is unnecessary to reproduce it. Short trials cannot rule out drift over a longer flight. Keep caps retained data at 90 frames (51.4 MiB of RGBA before overhead).
 
+#### Deletion result on iPad, 1600 × 2160
+
+**Playback jumped with or without deletions.** All four trials showed every preloaded pose (00–44) in order. The first missing poses were all in the appended half (45–89). Independent matches of the counter and the galaxy scene, excluding the counter strip, agreed on all 738 recorded samples with the image visible. Sender logs showed no late writes. The final append finished at 1.469–1.471 seconds in every trial. The longest append interval across trials was 39.85 ms.
+
+| Trial | Recorded poses out of 90 | First missing | Largest step | Time 01→44 | Time 44→79 | Last pose |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 Keep | 72 | 46 | 59→65 | 1.668 s | 0.883 s | 89 |
+| 2 Delete | 82 | 46 | 74→78 | 1.610 s | 1.133 s | 89 |
+| 3 Delete | 66 | 48 | 59→67 | 1.618 s | 0.867 s | 79 |
+| 4 Keep | 80 | 45 | 52→56 | 1.702 s | 1.083 s | 89 |
+
+The two segments cover different numbers of camera steps. Normalized to steps per second, the first ran at 25.3–26.7 and the second at 30.9–40.4. These rates describe camera progress, not the number of images displayed per second. At 23.843 s in the recording, trial 3 reached 79 and held it for 63 samples spanning 3.002 seconds. The other three trials held 89 as intended. One early stop cannot establish a deletion bug.
+
+Keep the rolling queue experimental. Capture can omit images, and the sender lacks per-append presentation feedback. The boundary suggests testing when frames become available during loading. Vary the prefix length while holding the clip and deletion policy fixed and see whether the first jump moves with it. The preloaded cadence comparison below is independent.
+
 ### Test 24 Hz separately
 
 ```fish
