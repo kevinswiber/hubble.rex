@@ -48,11 +48,28 @@ In Rex for Windows, use PowerShell. Windows needs `trust=1` to skip the graphics
 
 Press a key or click after half a second to dismiss. The seed repeats the course. Omit it for a new course each time. Use `--help` for the full settings list. With no arguments the executable runs the original single-galaxy study.
 
+On a Mac preview built with GPU support, add `gpu=1` to try accelerated painting. CPU painting remains the default. The GPU uses extra memory and does not reduce the volume of terminal graphics sent to remote viewers. Windows packages are CPU-only.
+
+## Select an installed version
+
+Extract the versioned folder under the directory for your host below. Replace `FOLDER` with its name. These first-install commands create a stable path used by the packaged Clutch example. Stop if `current` already exists.
+
+```fish
+cd ~/.local/share/rex/hubble
+test -x FOLDER/bin/hubble-hd; and ln -sh FOLDER current
+```
+
+```powershell
+Set-Location "$env:LOCALAPPDATA\rex\hubble"
+if (!(Test-Path FOLDER/bin/hubble-hd.exe -PathType Leaf)) { throw 'Missing binary' }
+New-Item -ItemType Junction -Path current -Target (Resolve-Path FOLDER).Path
+```
+
 ## Add it to Rex
 
-**With [Clutch](https://github.com/kevinswiber/clutch.rex)**, copy `examples/clutch/hubble.lua` from the extracted folder to `plugins/hubble.lua` in your Rex configuration directory. If that file already exists, merge the changes. Replace `/absolute/path/to/hubble.rex` with the absolute path of the extracted folder containing `bin`. On Windows use forward slashes, for example `C:/Tools/Hubble`.
+**With [Clutch](https://github.com/kevinswiber/clutch.rex)**, copy `examples/clutch/hubble.lua` from the extracted folder to `plugins/hubble.lua` in your Rex configuration directory. If that file already exists, merge the changes. The packaged example uses the link above. For a custom location, set `checkout` to the absolute path containing `bin`. To opt in on a GPU-capable Mac, replace the settings line with `settings = { gpu = 1 },`.
 
-In your screensaver plugin spec, keep `"kevinswiber/hubble.rex"` in `dependencies` and add Hubble to the list of savers inside the existing `opts` function. To select Hubble for idle playback, also set `opts.saver = hubble.name()`.
+In your screensaver plugin spec, keep `"kevinswiber/hubble.rex"` in `dependencies` and add Hubble to the list of savers inside the existing `opts` function. To select Hubble for idle playback, set `opts.saver = hubble.name()` and choose a delay such as `opts.idle_minutes = 1`.
 
 ```lua
 local hubble = require("hubble")
@@ -81,4 +98,4 @@ The Clutch example keeps `hubble`, the character saver, available if Rust setup 
 
 ### Update or roll back
 
-Extract each version into a separate folder. Test it first, update the folder in your configuration, then check and reload again. Restore the previous folder to roll back. To return to a LuaJIT installation, restore its original plugin and settings. The native package omits the LuaJIT script.
+Extract each version into a separate folder. Test the new executable directly first. Record the old link target. From the same parent directory, confirm `current` is a symbolic link on Mac or a junction on Windows. If it is an ordinary directory, stop. On Mac use `ln -sfn NEW_FOLDER current`. In PowerShell rename the junction with `Rename-Item current previous` (choose an unused name), then repeat the junction command with the new folder. Check and reload Rex and verify the command as above. To roll back, point the link at the old folder and reload. Leave versioned folders intact while any old process is running. To return to a LuaJIT installation, restore its original plugin and settings. The native package omits the LuaJIT script.

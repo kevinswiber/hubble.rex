@@ -27,11 +27,17 @@ class NativePackageTest(unittest.TestCase):
                     self.assertEqual(archive.read("test/BUILD.txt"), b"revision abc\ntarget host\n")
                     spec = archive.read("test/examples/clutch/hubble.lua")
                     self.assertIn(b'"/bin/hubble-hd"', spec)
+                    self.assertIn(b"/rex/hubble/current", spec)
+                    self.assertNotIn(b"/absolute/path", spec)
                     self.assertNotIn(b"rust/target", spec)
                     self.assertIn(b"trust=1", archive.read("test/README.md"))
                     for path in ("lua/hubble/init.lua", "savers/hubble.lua", "LICENSE"):
                         self.assertEqual(archive.read("test/" + path), (package.ROOT / path).read_bytes())
                     self.assertEqual(len(archive.namelist()), 8)
+
+    def test_windows_refuses_gpu_before_build(self):
+        with self.assertRaisesRegex(SystemExit, "Mac packages"):
+            package.build("aarch64-pc-windows-msvc", gpu=True)
 
     def test_mac_requirement_is_inline(self):
         with patch.object(package.subprocess, "run") as run:

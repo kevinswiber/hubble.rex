@@ -10,8 +10,10 @@ On Apple silicon, use the exact fingerprint of the intended Developer ID Applica
 
 ```fish
 security find-identity -v -p codesigning
-python3 tools/package.py --developer-id FINGERPRINT
+python3 tools/package.py --gpu --developer-id FINGERPRINT
 ```
+
+The Mac preview includes the experimental field renderer. Omit `--gpu` for a smaller CPU-only build. Keep CPU painting as the default because the device has a substantial memory cost (see [measurements](gpu-pipeline.md)). The ZIP includes upstream workspace licenses for crates missing them in Cargo, matched by source revision. Recheck those files on dependency updates.
 
 On Windows ARM64 use a native MSVC toolchain with Cargo and Python available.
 

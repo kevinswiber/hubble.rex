@@ -31,6 +31,19 @@ def revision():
     return output("git", "rev-parse", "HEAD").strip()
 
 
+# Workspace licenses omitted from the published crate archives. Pin each
+# fallback to the source revision in Cargo's .cargo_vcs_info.json.
+LICENSES = {
+    "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df": "objc2",
+    "b4167b582b2f75f9a1be75495c41b765344fd03c": "objc2",
+    "8852b424193ca41602281b3d7540d7c8ed51e49a": "objc2",
+    "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b": "objc2",
+    "8d214f5477365ffcbcbb7de058c86ed9a518efb7": "objc2",
+    "8271551172eb6fa4cba47369aedd93790c623df9": "profiling",
+    "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4": "spirv",
+}
+
+
 def notices(packages):
     """Keep notices for build dependencies too, including the bundled C library."""
     sections = []
@@ -41,6 +54,12 @@ def notices(packages):
         prefixes = ("license", "copying", "copyright", "notice")
         names = sorted(f.name for f in folder.iterdir()
                        if f.is_file() and f.name.lower().startswith(prefixes))
+        vcs = folder / ".cargo_vcs_info.json"
+        if not names and vcs.is_file():
+            rev = json.loads(vcs.read_text(encoding="utf-8"))["git"]["sha1"]
+            if rev in LICENSES:
+                folder = ROOT / "tools/licenses"
+                names = [LICENSES[rev] + ".txt"]
         if not names:
             raise SystemExit(f"Check missing license files for {pkg['name']}.")
         if pkg["name"] == "libdeflate-sys":
@@ -51,10 +70,16 @@ def notices(packages):
     return ("\n\n".join(sections) + "\n").encode()
 
 
-def build(host):
+def build(host, gpu=False):
     args = ["--locked", "--manifest-path", MANIFEST]
+    if gpu:
+        if not host.endswith("-apple-darwin"):
+            raise SystemExit("--gpu is only available for Mac packages.")
+        args.extend(["--features", "saver-terminal/gpu"])
     info = json.loads(output("cargo", "metadata", *args, "--format-version", "1",
                              "--filter-platform", host))
+    if gpu != any(pkg["name"] == "wgpu" for pkg in info["packages"]):
+        raise SystemExit("Unexpected GPU dependencies for this package.")
     target = ROOT / "rust/target"
     if Path(info["target_directory"]).resolve() != target.resolve():
         raise SystemExit("Build in the checkout's own rust/target directory.")
@@ -84,7 +109,13 @@ def bundle(name, timestamp, exe, third_party, commit, host):
     data = {path: (ROOT / path).read_bytes() for path in FILES}
     binary = f"bin/{exe.name}"
     data[binary] = exe.read_bytes()
-    data[SPEC] = spec.replace(source, b"/bin/hubble-hd")
+    installed = b"""local windows = package.config:sub(1, 1) == "\\\\"
+local checkout = windows and (assert(os.getenv("LOCALAPPDATA")):gsub("\\\\", "/") .. "/rex/hubble/current")
+  or (assert(os.getenv("HOME")) .. "/.local/share/rex/hubble/current")
+"""
+    if not spec.splitlines()[1].startswith(b"local windows ="):
+        raise SystemExit("Check the Clutch example header.")
+    data[SPEC] = installed + spec[spec.index(b"local binary ="):].replace(source, b"/bin/hubble-hd")
     data["README.md"] = (ROOT / "docs/install.md").read_bytes()
     data["BUILD.txt"] = f"revision {commit}\ntarget {host}\n".encode()
     data["THIRD-PARTY.txt"] = third_party
@@ -149,7 +180,7 @@ def verify_bundle(data, name, commit, host, exe, signed):
             raise SystemExit("Extracted executable failed the field smoke test.")
 
 
-def package(identity=None):
+def package(identity=None, gpu=False):
     if identity and (sys.platform != "darwin" or identity == "-"):
         raise SystemExit("--developer-id requires a Mac and a Developer ID Application identity.")
     commit = revision()
@@ -160,7 +191,7 @@ def package(identity=None):
     check = archive.with_suffix(".zip.sha256")
     if archive.exists() or check.exists():
         raise SystemExit(f"Move the existing {archive.name} and its checksum before packaging again.")
-    exe, licenses = build(host)
+    exe, licenses = build(host, gpu)
     stamp = int(output("git", "show", "-s", "--format=%ct", commit))
     with tempfile.TemporaryDirectory(prefix="hubble-stage-") as tmp:
         staged = Path(tmp) / exe.name
@@ -187,8 +218,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--developer-id", metavar="IDENTITY",
                         help="sign the staged Mac executable with a Developer ID Application identity")
+    parser.add_argument("--gpu", action="store_true", help="include opt-in Mac field acceleration")
     args = parser.parse_args()
     try:
-        package(args.developer_id)
+        package(args.developer_id, args.gpu)
     except (OSError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

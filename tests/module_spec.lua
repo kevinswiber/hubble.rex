@@ -255,6 +255,9 @@ test("Rust requires a readable absolute path", function()
     local rust = rust_module(path, windows)
     if windows then
       raises(function()
+        rust.setup({ rust = path, settings = { trust = 1, gpu = 1 } })
+      end, "CPU-only")
+      raises(function()
         rust.setup({ rust = path })
       end, "cannot probe for graphics on Windows")
     end
@@ -275,6 +278,9 @@ test("Rust checks its own settings before opening a pane", function()
   local function check(settings)
     rust.setup({ rust = binary, settings = settings })
   end
+  check({ gpu = 1 })
+  eq(rust.savers()["hubble-hd"].command[2], "scene=field")
+  eq(rust.savers()["hubble-hd"].command[3], "gpu=1")
   for _, format in ipairs({ "auto", "shm", "shm-zlib", "png", "png8", "zlib" }) do
     check({ format = format, trust = 0, mbps = 0 })
     eq(rust.options.settings.format, format)
@@ -292,6 +298,7 @@ test("Rust checks its own settings before opening a pane", function()
     scale = { 0.1249, 1.01 },
     mbps = { -0.1, 1e6 + 1 },
     trust = { 2, -1 },
+    gpu = { 0.1, 2 },
     adaptive = { 0.1, 2 },
     format = { "jpeg", false },
   }) do
