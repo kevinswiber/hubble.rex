@@ -273,7 +273,7 @@ The LuaJIT version paints each new galaxy a little at a time between frames. The
 
 Run `python3 tools/package.py` from a clean Git checkout on the target machine. On Windows use `python tools/package.py`. The [packager](tools/package.py) uses the Python standard library, Git and the native Rust build tools. It builds with `--locked`, checks that the executable starts, and writes a versioned ZIP and SHA-256 file under `rust/target/dist/`. It refuses to overwrite existing outputs.
 
-The ZIP includes the [installation guide](docs/install.md), the executable, Rex module, character saver, Clutch example, revision and dependency notices. The script leaves publishing and platform signing to the release process.
+The ZIP includes the [installation guide](docs/install.md), the executable, Rex module, character saver, Clutch example, revision and dependency notices. The packager checks the ARM64 header for both supported targets and runs the extracted binary from a temporary folder. See the [native release checklist](docs/native-release.md) for Developer ID signing, notarization and distribution checks.
 
 ### Tests
 

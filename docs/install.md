@@ -15,7 +15,22 @@ The Windows build needs the Microsoft Visual C++ v14 runtime. If Windows reports
 
 Use a build from a source you trust. Compare the ZIP's SHA-256 with the supplied checksum. On a Mac use `shasum -a 256` on the ZIP. In PowerShell use `Get-FileHash -Algorithm SHA256`. Extract the ZIP into a new directory and keep the whole versioned folder together. Leave your current installation in place until you have tried the new one.
 
-The Apple silicon preview uses an ad-hoc signature. It has no Developer ID signature or notarization. Gatekeeper may block a browser download even when its checksum matches. For a local build, compile the reviewed source with Cargo instead of changing system security settings.
+Check the release notes for the exact ZIP's signing and notarization status. Local Mac builds can have an ad-hoc signature. A Developer ID signature alone does not establish notarization. Gatekeeper may block an unnotarized download even when its checksum matches. Windows previews may be unsigned. If the OS blocks a preview, build the reviewed source locally instead of disabling security checks.
+
+On macOS, from the directory containing the ZIP and its matching checksum, replace `NAME` with the complete archive filename including `.zip`. Stop if verification fails.
+
+```fish
+shasum -a 256 -c NAME.sha256
+```
+
+In PowerShell, use the same filename convention.
+
+```powershell
+$zip = 'NAME'
+$expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim()
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
+if ($expected -ne "$hash  $zip") { throw 'Checksum or filename mismatch' }
+```
 
 ## Try the field
 

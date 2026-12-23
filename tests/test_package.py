@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -31,6 +32,39 @@ class NativePackageTest(unittest.TestCase):
                     for path in ("lua/hubble/init.lua", "savers/hubble.lua", "LICENSE"):
                         self.assertEqual(archive.read("test/" + path), (package.ROOT / path).read_bytes())
                     self.assertEqual(len(archive.namelist()), 8)
+
+    def test_host_architecture(self):
+        mac = "aarch64-apple-darwin"
+        windows = "aarch64-pc-windows-msvc"
+        mach = bytes.fromhex("cffaedfe 0c000001")
+        pe = b"MZ" + bytes(58) + bytes.fromhex("40000000 50450000 64aa")
+        package.check_machine(mach, mac)
+        package.check_machine(pe, windows)
+        for binary, host in [(pe, mac), (mach, windows), (pe[:-2]+b"\x64\x86", windows),
+                             (mach[:4]+bytes.fromhex("07000001"), mac), (b"MZ", windows)]:
+            with self.assertRaises(SystemExit):
+                package.check_machine(binary, host)
+
+    def test_extracted_smoke_check_rejects_mismatch_before_launch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "hubble-hd"
+            host = "aarch64-apple-darwin"
+            exe.write_bytes(bytes.fromhex("cffaedfe 0c000001"))
+            data = package.bundle("test", 1700000000, exe, b"notices", "abc", host)
+            with patch.object(package, "verify_mac") as verify, \
+                    patch.object(package.subprocess, "check_output", return_value="scene=field") as run:
+                package.verify_bundle(data, "test", "abc", host, exe, True)
+                path = verify.call_args.args[0]
+                self.assertNotEqual(path, exe)
+                self.assertEqual(run.call_args.args[0], [str(path), "--help"])
+                self.assertEqual(run.call_args.kwargs["cwd"], path.parent.parent)
+                with self.assertRaisesRegex(SystemExit, "revision"):
+                    package.verify_bundle(data, "test", "other", host, exe, True)
+                exe.write_bytes(b"other")
+                with self.assertRaisesRegex(SystemExit, "differs"):
+                    package.verify_bundle(data, "test", "abc", host, exe, True)
+                run.assert_called_once()
+                verify.assert_called_once()
 
     def test_keep_bundled_c_library_notice(self):
         with tempfile.TemporaryDirectory() as directory:
