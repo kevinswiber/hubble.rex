@@ -221,6 +221,27 @@ class Motion(unittest.TestCase):
             _, windows = motion.compare([bytes([n]) for n in range(90)], **options)
         return windows[1::2], preload.call_args_list, [c.args[0] for c in send.call_args_list]
 
+    def test_rolling_changes_only_viewer_delay(self):
+        for reverse in (False, True):
+            runs, loads, wire = self.paired_trials(rolling_pair=True, reverse=reverse)
+            expected = [(33, 33, 34), (25, 25, 25)]
+            if reverse:
+                expected.reverse()
+            self.assertEqual([c.args[3] for c in loads], expected)
+            self.assertEqual([len(c.args[1]) for c in loads], [45, 45])
+            ticks = [b for b in wire if b"a=f," in b or b"d=f," in b]
+            self.assertEqual(len(ticks), 1080)
+            for i, run in enumerate(runs):
+                self.assertAlmostEqual(run.end - run.start, 18)
+                self.assertEqual(sum(b - a > .2 for a, b in zip(run.times, run.times[1:])), 12)
+                data = b"".join(ticks[i*540:(i+1)*540])
+                self.assertEqual(data.count(b"d=f,"), 524)
+                self.assertEqual(tuple(map(int, re.findall(rb"a=f,z=(\d+),", data))), expected[i]*165)
+            for a, b in zip(runs[0].times, runs[1].times):
+                self.assertAlmostEqual(a - runs[0].start, b - runs[1].start)
+            normalized = [re.sub(rb"a=f,z=\d+,", b"a=f,", b) for b in ticks]
+            self.assertEqual(normalized[:540], normalized[540:])
+
     def test_sweep_changes_only_preloaded_delays(self):
         for reverse in (False, True):
             runs, loads, wire = self.paired_trials(sweep=True, reverse=reverse)

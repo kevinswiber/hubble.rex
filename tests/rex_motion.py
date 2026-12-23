@@ -35,6 +35,7 @@ N = 90
 CLOCK_LOOPS = 6
 GAPS = (33, 34, 33)  # milliseconds, 100 ms for each three poses
 BUFFER_GAPS = (33, 33, 34)
+ROLLING_GAPS = (BUFFER_GAPS, (25,) * 3)
 GAPS_24 = (42, 41, 42)
 # Same images at every delay. Bracket 33⅓ ms to distinguish a timing
 # threshold from a fixed extra interval. Each triple repeats 15 times.
@@ -234,9 +235,9 @@ def passes(image, frames, cols, rows):
     return [first] + live[1:] + live, selects, [control(image, "s=3,v=3")]
 
 
-def buffered_pass(image, frames, loops=2, retire_old=True):
+def buffered_pass(image, frames, loops=2, retire_old=True, gaps=BUFFER_GAPS):
     """One tick per sender write. Play the acknowledged prefix while appending."""
-    # The sender has no playback cursor. Retire based on the requested clock
+    # The sender has no playback cursor. Retire on the 30 Hz sender timeline
     # with a lag allowance. Each deletion renumbers the next oldest as 1.
     retire = command(f"a=d,d=f,i={image},r=1,q=1")
     ticks = loops * N if retire_old else loops * N - AHEAD
@@ -246,14 +247,14 @@ def buffered_pass(image, frames, loops=2, retire_old=True):
             data += retire
         index = AHEAD + tick
         if index < loops * N:
-            data += upload(image, frames[index % N], index, quiet=1, gaps=BUFFER_GAPS)
+            data += upload(image, frames[index % N], index, quiet=1, gaps=gaps)
         yield data
 
 
 def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
-            deletion=False, frames24=None, sweep=False):
-    buffered = buffered or refill or clock
-    loops = CLOCK_LOOPS if clock else 2
+            deletion=False, frames24=None, sweep=False, rolling_pair=False):
+    buffered = buffered or refill or clock or rolling_pair
+    loops = CLOCK_LOOPS if clock or rolling_pair else 2
     stalls = tuple(i + cycle for cycle in range(0, loops * N, 2 * N) for i in STALL_TICKS)
     size = pane()
     rows, cols = size[:2]
@@ -312,6 +313,10 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
             modes = (1, 2)
             names = ("", "Preloaded", "Paced refill")
             scripts = (None, [control(image, f"s=3,v={loops + 1}")], rolling)
+        if rolling_pair:
+            modes = (1, 2)
+            names = ("", "Rolling 33.33 ms", "Rolling 25 ms")
+            scripts = (None, rolling, list(buffered_pass(image, frames, loops, gaps=ROLLING_GAPS[1])))
     windows = []
     original = termios.tcgetattr(0)
     loaded = False
@@ -322,6 +327,8 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
         if deletion and reverse:
             order = (2, 1, 1, 2)
         for n, mode in enumerate(order, 1):
+            if rolling_pair:
+                gaps = ROLLING_GAPS[mode - 1]
             if sweep:
                 gaps = SWEEP[mode - 1]
             if frames24 is not None:
@@ -341,7 +348,7 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
                 send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
             wait(time.monotonic() + 1, size)
             windows.append(run_pass(names[mode], scripts[mode], size, stalls if buffered else (),
-                                    paced=deletion or ((refill or clock) and mode == 2), duration=duration))
+                                    paced=rolling_pair or deletion or ((refill or clock) and mode == 2), duration=duration))
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
@@ -387,6 +394,8 @@ def main():
                       help="isolate frame deletion in four single-clip loading-mode trials")
     pair.add_argument("--cadence", action="store_true",
                       help="compare fully preloaded 30 Hz and 24 Hz camera samples")
+    pair.add_argument("--rolling", action="store_true",
+                      help="compare 33/33/34 and 25 ms viewer delays during identical paced refill schedules")
     pair.add_argument("--clock", action="store_true",
                       help="compare preloaded loops with paced refill for 18 seconds each, with pose numbers")
     pair.add_argument("--refill", action="store_true",
@@ -408,12 +417,14 @@ def main():
         intro = "Four trials. Each plays 00–89 once, then holds. No injected stalls."
     elif args.cadence:
         intro = "Two 18-second preloaded passes. 30 Hz uses 00–89, 24 Hz uses 00–71."
+    elif args.rolling:
+        intro = "Two 18-second rolling passes. Watch 00–89 repeat. Both inject twelve 200 ms sender stalls."
     elif args.clock:
         intro = "Two 18-second passes. Watch the 00–89 counter repeat six times per pass."
     else:
         intro += " Expect one restart halfway through each."
     print(intro, "Press a key or click to stop.", flush=True)
-    frames = list(pictures(args.clip, marked=args.sweep or args.clock or args.deletion or args.cadence))
+    frames = list(pictures(args.clip, marked=args.rolling or args.sweep or args.clock or args.deletion or args.cadence))
     frames24 = list(pictures(args.clip, marked=True, fps=24)) if args.cadence else None
     target = meter.helper() if args.observe else None
     if target and not target.apps:
@@ -421,7 +432,7 @@ def main():
     with (meter.samples(target.pid) if target else nullcontext()) as take:
         samples = [take()] if take else []
         size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock,
-                                deletion=args.deletion, frames24=frames24, sweep=args.sweep)
+                                deletion=args.deletion, frames24=frames24, sweep=args.sweep, rolling_pair=args.rolling)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
@@ -429,14 +440,16 @@ def main():
         finally:
             loops = CLOCK_LOOPS if args.clock else 2
             description = f"Each pass requests {loops} x 3s loops at 30 Hz."
-            if args.sweep:
+            if args.rolling:
+                description = "30 Hz sender, 45 preloaded poses and 495 appends per pass."
+            elif args.sweep:
                 description = "Requested mean delays. Each pass uses one start command."
             elif args.deletion:
                 description = "45 preloaded + 45 appended. Delete adds 74 retirement commands."
             elif args.cadence:
                 description = "Six requested loops per pass. No writes during playback after start."
             print(f"Pane {size[2]}x{size[3]}. Sender only. {description}")
-            if args.buffered or args.refill or args.clock:
+            if args.buffered or args.refill or args.clock or args.rolling:
                 print("Buffered writes include frame deletions. Playback and viewer lag are unmeasured.")
             for window in windows:
                 print(window.describe())

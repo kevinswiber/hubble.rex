@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Standalone Rex playback probe. Record 00–44 looping at two requested delays."""
+
+import base64
+import os
+import secrets
+import select
+import signal
+import struct
+import termios
+import time
+import tty
+import zlib
+
+
+def picture(n):
+    """Indexed PNG with a decimal counter and a machine-readable pose_watch strip."""
+    digits = ("75557", "26227", "71747", "71717", "55711",
+              "74717", "74757", "71111", "75757", "75717")
+    word = n << 8 | ((n * 37 & 255) ^ 0xa5)
+    bits = [(word >> shift) & 1 for shift in reversed(range(24))]
+    rows = [bytes(52)] * 2
+    bar = bytes(2) + bytes([1]*26) + bytes(24)
+    rows += [bar, bytes(3) + bytes(bits) + bytes(25),
+             bytes(3) + bytes(1-b for b in bits) + bytes(25), bar]
+    rows += [bytes(52)] * 5
+    for a, b in zip(digits[n // 10], digits[n % 10]):
+        cells = f"{int(a):03b}0{int(b):03b}"
+        rows += [bytes(12) + bytes(int(c) for c in cells for _ in range(4)) + bytes(12)] * 4
+    rows += [bytes(52)] * 5
+
+    def chunk(key, data):
+        return struct.pack(">I", len(data)) + key + data + struct.pack(">I", zlib.crc32(key + data))
+
+    raw = b"".join(b"\0" + row for row in rows)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBB3x", 52, len(rows), 8, 3))
+           + chunk(b"PLTE", bytes(3) + b"\xff"*3) + chunk(b"IDAT", zlib.compress(raw))
+           + chunk(b"IEND", b""))
+    return base64.b64encode(png)
+
+
+def send(data):
+    while data:
+        size = os.write(1, data)
+        if not size:
+            raise OSError("terminal closed")
+        data = data[size:]
+
+
+def packet(keys):
+    return b"\033_G" + keys + b"\033\\"
+
+
+def wait(seconds, reply=b""):
+    end = time.monotonic() + seconds
+    while select.select([0], [], [], max(0, end - time.monotonic()))[0]:
+        data = os.read(0, 512)
+        if not data or not reply.startswith(data):
+            raise SystemExit("Stopped on input or unexpected terminal reply")
+        reply = reply[len(data):]
+        if not reply:
+            return
+    if reply:
+        raise SystemExit("Missing frame acknowledgement")
+
+
+def main():
+    if not os.isatty(0) or not os.isatty(1) or not os.path.samestat(os.fstat(0), os.fstat(1)):
+        raise SystemExit("Run inside a Rex terminal pane")
+    frames = [picture(n) for n in range(45)]
+    cols, rows = os.get_terminal_size()
+    if cols < 24 or rows < 4:
+        raise SystemExit("Use a larger pane")
+    image = secrets.randbelow(800000) + 100000
+    original = termios.tcgetattr(0)
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, system_exit)
+
+    def cmd(keys):
+        send(packet(f"{keys},i={image},q=2".encode()))
+
+    try:
+        tty.setraw(0)
+        send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
+        for gaps in ((33, 33, 34), (25, 25, 25)):
+            send(f"\033[H\033[2KRequested {sum(gaps)/3:.2f} ms. Press any key to stop.".encode())
+            for n, data in enumerate(frames):
+                action = f"a=f,z={gaps[n % 3]}" if n else "a=t"
+                send(packet(f"{action},t=d,f=100,i={image},q=0,m=0;".encode() + data))
+                frame = f",r={n+1}" if n else ""
+                wait(1.5, packet(f"i={image}{frame};OK".encode()))
+            cmd(f"a=a,r=1,z={gaps[0]}")
+            cmd("a=a,s=1")
+            cmd("a=a,c=1")
+            send(b"\033[2;1H")
+            cmd(f"a=p,p=1,c={cols},r={rows-1},C=1,z=1")
+            wait(1)
+            cmd("a=a,s=3,v=16")
+            wait(8)
+            cmd("a=a,s=1")
+            cmd("a=d,d=I")
+    finally:
+        try:
+            cmd("a=d,d=I")
+            send(b"\033[?1006l\033[?1000l\033[?25h\033[?1049l")
+        finally:
+            termios.tcsetattr(0, termios.TCSANOW, original)
+
+
+def system_exit(*_):
+    raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

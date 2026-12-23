@@ -232,6 +232,26 @@ Mean fps divides steps by elapsed time. Fitted fps uses the reciprocal of the le
 
 The fitted periods are close to 3, 4, 5, 5, 5, 6 and 7 multiples of 8⅓ ms. This suggests discrete timing steps. It does not identify a display refresh rate, a particular scheduler or a bug in Rex. This was one ascending sweep on a single setup. A useful follow-up is to bracket 25 ms with adjacent integer requests in reverse order and compare another viewer. Keep 25 ms as a candidate for this preloaded iPad path only. The live Rust saver controls its own placement timing.
 
+#### Does 25 ms also work while adding and deleting frames?
+
+The preloaded sweep identified a candidate delay. Rolling playback has a different failure mode. A viewer that honors 25 ms exactly consumes 40 poses per second while we add only 30. Even without stalls, a 45-frame head start would disappear in about 4.5 seconds. Conversely, at 24 poses per second the sender can start deleting unseen frames once the viewer falls more than 15 poses behind. We have no viewer cursor.
+
+Record the whole pane from before launch through the report on an unmetered connection. Allow about 45 seconds and 114 MB of terminal output. Use the same clip as the sweep.
+
+```fish
+python3 tests/rex_motion.py --rolling "$scratch/site/middle.bin"
+```
+
+The first pass requests 33/33/34 ms, the second 25/25/25 ms. Add `--reverse` to swap them. Each starts with 45 acknowledged frames and plays in loading mode (`s=2`). Both send the same six repetitions of 00–89, append 495 frames and retire the oldest frame 524 times. The sender schedules 30 updates/s and delays ticks at 1, 2, 3 and 4 seconds of each six-second segment by 200 ms. Recovery spaces writes at least 25 ms apart, independently of the viewer delay.
+
+Measure successive returns to the same pose (target 3 seconds), missing poses, long holds and catch-up after pauses. Compare the opening to the last two loops. A matching average can hide waits at the tail. Treat the recording as sampled presentation and keep the live saver unchanged.
+
+The private Mac Rex pane acknowledged both prefixes and completed 540 writes per pass in 18.00 seconds each. Both sent 52,025,545 bytes after preload and had 12 late intervals, longest 233.75 and 233.88 ms respectively. The offline test checks both orders and compares the commands after removing the animation delays. These checks establish sender behavior only.
+
+#### Separate viewer check
+
+The [standalone probe](../tests/kitty_cadence.py) replaces the galaxy clip with 45 tiny indexed PNG counters and removes all refill traffic. See the [draft Rex report](rex-cadence.md) for the reproduction and expected loop times. Run the same probe on both viewers to distinguish device differences from changes in the clip. A Mac result with the probe alone cannot distinguish those effects.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
