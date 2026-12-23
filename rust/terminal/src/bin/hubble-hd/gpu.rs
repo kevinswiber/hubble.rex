@@ -48,13 +48,6 @@ pub mod tap {
     };
     use std::cell::{Cell, RefCell};
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub enum Mode {
-        Off,
-        /// Record the list and skip the CPU's own drawing.
-        Only,
-    }
-
     #[derive(Default)]
     pub struct Tape {
         pub prims: Vec<Prim>,
@@ -66,31 +59,38 @@ pub mod tap {
         tape: Tape,
         // Textures met in this frame, by address. A handful at most.
         frame: Vec<(usize, Key)>,
+        // Textures already handed to this thread's one renderer.
         known: Vec<Key>,
     }
 
     thread_local! {
-        static MODE: Cell<Mode> = const { Cell::new(Mode::Off) };
+        /// While set, record each call and skip the CPU's own drawing.
+        static ON: Cell<bool> = const { Cell::new(false) };
         static STATE: RefCell<State> = RefCell::default();
     }
 
     /// Pass the previous list back to reuse its allocation.
-    pub fn start(mode: Mode, mut reuse: Vec<Prim>) {
+    pub fn start(mut reuse: Vec<Prim>) {
         reuse.clear();
         STATE.with_borrow_mut(|s| {
             s.tape.prims = reuse;
             s.frame.clear();
         });
-        MODE.set(mode);
+        ON.set(true);
     }
 
     pub fn finish() -> Tape {
-        MODE.set(Mode::Off);
+        ON.set(false);
         STATE.with_borrow_mut(|s| std::mem::take(&mut s.tape))
     }
 
+    /// Hand every texture over again. A new renderer has none of them.
+    pub fn forget() {
+        STATE.with_borrow_mut(|s| s.known.clear());
+    }
+
     fn record(prim: impl FnOnce(&mut State) -> Prim) -> bool {
-        if MODE.get() == Mode::Off {
+        if !ON.get() {
             return false;
         }
         STATE.with_borrow_mut(|s| {
@@ -294,7 +294,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
+    /// One per thread. The tap remembers which textures it has handed over.
     pub fn new() -> Result<Self, String> {
+        tap::forget();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
