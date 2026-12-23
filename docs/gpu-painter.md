@@ -4,7 +4,7 @@
 
 **In a simulated 45-second flight it saved about 17% of one core.** Each painter flew alone, sleeping between frames as the saver does. At the desktop size at 60 Hz the GPU path saved 2.9 ms per frame. At the phone size at 30 Hz it saved 5.8 to 5.9 ms per frame.
 
-**A live desktop flight would save less, about 10 to 14%.** The live saver spends less on painting than the test did. The desktop figure also rests on one undisturbed flight.
+**A live desktop flight would probably save less. We estimate 10 to 14%.** The live saver spends less on painting than the test did. The desktop figure also rests on one undisturbed flight.
 
 The GPU path has slow frames of its own. Its first frame took 12 to 90 ms. A frame that meets new textures used up to 14 ms of CPU. At a very small frame it costs more than the CPU painter. The pixels were close but not identical.
 
@@ -51,7 +51,7 @@ Each cell gives the two runs. p95 is the 171st of the 180 values in order. The s
 
 **The phone frame has a third of the desktop's samples and costs the painter 77 to 79% as much.** The painter [sizes everything from the frame's height](../rust/terminal/src/bin/hubble-hd/field/sky.rs), and the phone frame is 441 rows against 444. Each galaxy and glow covers about as many samples in both. The small frame records as many primitives as the desktop, 6,464 against 6,397 on average, and costs a seventh as much. The painter's cost follows the samples each primitive covers.
 
-**Fifteen poses carry a quarter to a third of the GPU path's CPU.** Fifteen of the 180 desktop poses meet a texture the renderer hasn't seen. They used 24% and 30% of the GPU path's CPU. We count a pose or frame as meeting new textures when the handover step took more than 1 µs. With nothing to hand over it took under 1 µs on every pose, and a real handover took at least 57 µs. On the other 165 the GPU path used 0.83 and 0.82 ms. The first run's 165 include the [unexplained pose](#the-slow-poses) at 18.25 s, and without it that mean is 0.79 ms. On the 165, the walk used 0.26 ms of the thread's CPU. The quickest of the three replays took 0.57 and 0.56 ms of elapsed time: 0.10 and 0.11 ms to build the draws, 0.05 and 0.06 ms to submit, 0.37 and 0.34 ms waiting for the frame and 0.05 ms to copy it out. A desktop frame holds about 6,400 primitives. The renderer drew them in 24 draws on average and never more than 32.
+**Fifteen poses carry 24 to 30% of the GPU path's CPU.** Fifteen of the 180 desktop poses meet a texture the renderer hasn't seen. They used 24% and 30% of the GPU path's CPU. The test doesn't record how many textures a pose hands over, so we go by time. A pose counts as meeting new textures when the handover step took more than 1 µs. On every pose that step took either under 0.3 µs or at least 57 µs. On the other 165 the GPU path used 0.83 and 0.82 ms. The first run's 165 include the [unexplained pose](#the-slow-poses) at 18.25 s, and without it that mean is 0.79 ms. On the 165, the walk used 0.26 ms of the thread's CPU. The quickest of the three replays took 0.57 and 0.56 ms of elapsed time: 0.10 and 0.11 ms to build the draws, 0.05 and 0.06 ms to submit, 0.37 and 0.34 ms waiting for the frame and 0.05 ms to copy it out. A desktop frame holds about 6,400 primitives. The renderer drew them in 24 draws on average and never more than 32.
 
 **We saw no cost from the hooks.** As a control, the [original profile](rust-field.md#reproduce-the-checks) ran between the pose runs. Its mean was 3.33 and 3.28 ms without the `gpu` feature and 3.25 and 3.37 ms with it. [Its rows](gpu-painter-control.csv) are kept as well. Three earlier profiles of the same painter, poses and size measured [3.114 ms](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu), [3.123 ms](rendering-decisions.md#can-we-prepare-galaxies-more-cheaply) and [3.268 ms](rendering-decisions.md#can-a-color-table-speed-up-large-galaxies).
 
@@ -95,7 +95,7 @@ Each row is one painter flying alone. The share of a core is its total CPU over 
 
 **The GPU path's cost barely changed between the two sizes.** It used 1.9 to 2.0 ms per frame in all four flights.
 
-**New textures cost little over a flight.** A flight meets new textures at the same fifteen frames in both orders, and six of the fifteen cost more than 5 ms. At the desktop size those fifteen frames used 89.0 and 85.9 ms of CPU in total, first frame included. That is 0.2% of a core. They still matter for a deadline. After the first frame, the worst used 11.4 and 13.6 ms of CPU at the desktop size and 9.6 and 12.7 ms at the phone size. One more frame in the last flight, 2165, spent 22.5 µs in the handover step. The same frame spent 42 ns there in the first flight, so we don't count it.
+**New textures cost little over a flight.** We count a flight frame as meeting new textures when the handover step took more than 1 µs in both flights of its size. That gives fifteen frames, and six of them cost more than 5 ms. At the desktop size those fifteen used 89.0 and 85.9 ms of CPU in total, first frame included. That is 0.2% of a core. They still matter for a deadline. After the first frame, the worst used 11.4 and 13.6 ms of CPU at the desktop size and 9.6 and 12.7 ms at the phone size. One frame fails the rule. Frame 2165 spent 22.5 µs in the handover step in the last flight and 42 ns in the first.
 
 **Few paintings took longer than a period.** These are painting times, not deadlines. The test doesn't record when a frame was due or shown, and portraits run before the painting clock starts. In the first desktop flight one CPU painting took 18.4 ms, just over the 16.7 ms period. The painter's p99 was 10.7 ms. The GPU path's only painting over a period was its first, at 90.5 ms, and its p99 was 7.4 ms. At the phone size no CPU painting took longer than the 33.3 ms period. The GPU path's first did in one of the two flights, at 45.6 ms. In the disturbed flight 89 CPU paintings took longer than a period.
 
@@ -122,9 +122,9 @@ The shaders copy the CPU's rounding where they can. A glow truncates each channe
 
 These are estimates from a test. No flight ran with a terminal or Rex.
 
-**Desktop at 60 Hz: about 10 to 14% of one core, not the test flight's 17%.** In [complete flights with the default raw transfer](rex-complete.md) the saver used 26.5% of a core, the Rex server 49.9% and the Mac app 38.6%. That comes to 115%. The saver spent 4.41 and 4.44 ms of CPU per image on everything it does. Portraits take about 0.7 ms of that, going by the 1.82 to 1.85 CPU seconds they cost our controls over 2,700 images. That leaves about 3.75 ms per image for painting, the shared copy and the writes.
+**Desktop at 60 Hz: we estimate 10 to 14% of one core, below the test flight's 17%.** In [complete flights with the default raw transfer](rex-complete.md) the saver used 26.5% of a core, the Rex server 49.9% and the Mac app 38.6%. That comes to 115%. The saver spent 4.41 and 4.44 ms of CPU per image on everything it does. Portraits take about 0.7 ms of that. Our controls spent 1.82 to 1.85 CPU seconds on the eight portraits their 180 poses need, and a 45-second flight at 60 Hz spreads the same eight over 2,700 images. That leaves about 3.75 ms per image for painting, the shared copy and the writes.
 
-**The test flight ran hotter than that.** Its painter alone used 4.83 ms per frame, and we don't know why. So its saving of 2.88 ms per frame, or 17%, can't happen live. Suppose live painting took the whole 3.75 ms.
+**The test flight ran hotter than that.** Its painter alone used 4.83 ms per frame, and we don't know why. So its saving of 2.88 ms per frame, or 17%, is unlikely to carry over. To match it, a live GPU path would have to cost under 0.9 ms per frame with nothing spent on the copy or the writes. Back to back at this size it averaged 1.00 and 1.08 ms. Suppose live painting took the whole 3.75 ms.
 
 | If the live GPU path cost | It would save |
 | --- | ---: |
@@ -134,14 +134,16 @@ These are estimates from a test. No flight ran with a terminal or Rex.
 
 The copy and the writes aren't free, so each row is a little high. Back to back the GPU path saved 2.3 ms per pose, which would be 14% at 60 Hz. The poses are 15 frames apart at 60 Hz, so they meet the first frame and new textures 15 times as often as a flight does. That counts against the GPU path.
 
+**The 10 to 14% is our judgment, not a measurement.** It takes the first two rows, lowered a little for the copy and the writes, and the back-to-back 14%. The third row is a ceiling. What the GPU path would cost live is the unknown.
+
 **Phone at 30 Hz: about 17% of one core.** The flights saved 5.89 and 5.80 ms per frame. The saver used [about 40%](rust-field.md#cpu-at-the-phone-settings) at those settings with PNG8 output. That is about 13.5 ms per image for painting, encoding, writing and portraits together, so the test's 7.7 to 7.9 ms for painting fits inside it. Back to back the saving was 1.7 ms per pose. That would be 5% at 30 Hz, but back to back doesn't match how a 30 Hz flight runs.
 
-The terminal's work stays the same. The saver still encodes and hands over every frame, and Rex still decodes it. Preparing each galaxy's portrait also stays on the CPU. The control runs here spent 1.82 to 1.85 CPU seconds on the eight portraits of the 45 seconds. The test paints them one at a time between poses. The saver uses a worker thread.
+The terminal's work stays the same. The saver still encodes and hands over every frame, and Rex still decodes it. Preparing each galaxy's portrait also stays on the CPU. The control runs here spent 1.82 to 1.85 CPU seconds on the eight portraits their 180 poses need. The test paints them one at a time between poses. The saver uses a worker thread.
 
 ## What it would cost
 
 - **Two painters.** A host without a usable GPU still needs the CPU painter. That includes a remote Linux host, a container and some virtual machines. The CPU painter would also stay as the reference for every checksum.
-- **Work at the start.** The adapter, device and four pipelines were ready 23 to 51 ms after the test asked for them. The GPU path's first frame then took 12 to 90 ms. Eight of the twelve runs took under 18 ms and the other four took 24 to 90 ms. The two slowest, 90.5 and 45.6 ms, came in flights where the CPU painter flew first, so the device had waited through a whole flight. With the GPU first they took 24.2 and 12.5 ms. One pose run took 62.3 ms with no such wait. Neither figure includes the rest of a process start, and we didn't measure a live start. For scale, the complete flights sent their first batch after 52 ms and showed first motion after 87 to 88 ms. A port could paint on the CPU until the device is ready.
+- **Work at the start.** The adapter, device and four pipelines were ready 23 to 51 ms after the test asked for them. The GPU path's first frame then took 12 to 90 ms. Eight of the twelve runs took under 18 ms and the other four took 24 to 90 ms. Among the four flights, the two slowest first frames, 90.5 and 45.6 ms, came where the CPU painter flew first, so the device had waited through a whole flight. With the GPU first they took 24.2 and 12.5 ms. One pose run took 62.3 ms with no such wait. Neither figure includes the rest of a process start, and we didn't measure a live start. For scale, the complete flights sent their first batch after 52 ms and showed first motion after 87 to 88 ms. A port could paint on the CPU until the device is ready.
 - **More dependencies.** `Cargo.lock` grows from 35 packages to 153. The test executable grows from 2,178,176 to 7,231,856 bytes with wgpu's default backends.
 
 ## What to do next
@@ -191,7 +193,7 @@ env $phone HUBBLE_GPU_HZ=30 $flight
 env $phone HUBBLE_GPU_HZ=30 HUBBLE_GPU_FIRST=gpu $flight
 ```
 
-A flight takes about 95 seconds. For the pose test, set `HUBBLE_PROFILE_FRAMES` to an existing directory to save both paintings of five poses as PNG files, with their difference multiplied by 64. It refuses to overwrite a file.
+Each flight test runs both painters and takes about 95 seconds. For the pose test, set `HUBBLE_PROFILE_FRAMES` to an existing directory to save both paintings of five poses as PNG files, with their difference multiplied by 64. It refuses to overwrite a file.
 
 The control is the original profile, with and without the feature.
 
