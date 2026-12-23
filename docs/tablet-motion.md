@@ -248,6 +248,30 @@ Measure successive returns to the same pose (target 3 seconds), missing poses, l
 
 The private Mac Rex pane acknowledged both prefixes and completed 540 writes per pass in 18.00 seconds each. Both sent 52,025,545 bytes after preload and had 12 late intervals, longest 233.75 and 233.88 ms respectively. The offline test checks both orders and compares the commands after removing the animation delays. These checks establish sender behavior only.
 
+#### Rolling playback on the iPad, 1600 × 2160
+
+**Keep 25 ms out of the saver.** It produced 29.99 fps in the preloaded sweep. With rolling refill it ran ahead and then paused repeatedly. The 33⅓ ms pass also advanced unevenly, but had much shorter holds.
+
+Both passes sent 52,025,545 bytes after preload in 540 writes over 18 seconds. Sender p95 interval error was 9.15 / 10.65 ms, longest interval 235.35 / 234.81 ms, with 14 / 17 late intervals including the 12 deliberate pauses. The largest recorded hold exceeded either sender gap.
+
+| Viewer request | Visible poses of 540 | First 01 to final 89 in recording | Consecutive returns to 01, seconds | Longest interval between changes |
+| --- | ---: | --- | --- | ---: |
+| 33⅓ ms | 505 | 5.085–22.317 s | 3.160, 2.552, 2.983, 2.843, 3.035 | 51.7 ms |
+| 25 ms | 474 | 26.868–43.333 s | 2.360, 2.618, 2.950, 3.027, 2.718 | 458.3 ms |
+
+Independent counter and scene matches agreed on all 846 and 806 visible samples. We unwrapped 89→00 to count poses from zero across six loops. Both reached pose 539. The totals include the initial 00. Interval measurements exclude the opening and final holds. A pose absent from the recording may have been missed by the recorder or the viewer.
+
+At sender tick *t* we append pose *t* + 45. If the viewer catches up while that append is delayed, it can wait on *t* + 44. All four recorded holds over 250 ms occurred at exactly those boundaries in the 25 ms pass.
+
+| Delayed tick | Last available pose | Counter | Recording interval, seconds | 25 ms hold | 33⅓ ms interval across same boundary |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 210 | 254 | 74 | 33.755–34.097 | 342 ms | 42 ms |
+| 300 | 344 | 74 | 36.748–37.207 | 458 ms | 17 ms |
+| 390 | 434 | 74 | 39.767–40.025 | 258 ms | 42 ms |
+| 450 | 494 | 44 | 41.750–42.100 | 350 ms | 33 ms |
+
+The recording continued to sample the same pose through each hold, with no sample gap above 50 ms there. This is consistent with exhausting the buffer. We cannot see the actual playback cursor, the arrival time of each append or how much of the wait came from the client, transport or scheduling. A larger preload could postpone exhaustion while increasing memory and startup costs. Keep live placement as the default. Use the standalone probe below to compare viewer clocks before spending more on rolling playback.
+
 #### Separate viewer check
 
 The [standalone probe](../tests/kitty_cadence.py) replaces the galaxy clip with 45 tiny indexed PNG counters and removes all refill traffic. See the [draft Rex report](rex-cadence.md) for the reproduction and expected loop times. Run the same probe on both viewers to distinguish device differences from changes in the clip. A Mac result with the probe alone cannot distinguish those effects.
