@@ -435,6 +435,32 @@ fn compare_desktop_scales() {
 }
 
 #[test]
+fn release_only_fully_faded_portraits_without_passage() {
+    let mut field = Field::new(
+        3,
+        FieldOptions {
+            through: 0.,
+            enter: 0.5,
+            ..FieldOptions::default()
+        },
+    );
+    field.journey.advance(0., &field.options);
+    let group = &mut field.journey.groups[0];
+    group.entry = 0.;
+    group.members[0].ratio = 1.;
+    let seed = group.members[0].seed;
+    field.install(0., seed, Mipmaps::new(Raster::new([8, 8])));
+    // Radius doubles every six camera seconds, passing 1.45 between 9 and 10.
+    field.journey.advance(9., &field.options);
+    assert!(field.journey.groups[0].members[0].portrait.is_some());
+    field.journey.advance(10., &field.options);
+    let hero = &field.journey.groups[0].members[0];
+    assert_eq!(hero.seed, seed);
+    assert!(hero.portrait.is_none());
+    assert!(field.request(10.).is_none_or(|job| job.seed != seed));
+}
+
+#[test]
 fn start_portraits_on_wall_time_and_blend_on_camera_time() {
     for (speed, horizon) in [(0.05, 6.3), (1., 12.), (4., 16.)] {
         let mut field = Field::new(

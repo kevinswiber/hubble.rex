@@ -46,7 +46,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     turn=1 turn_at=0.07         Rotation and starting radius in pane heights
     through=1 enter=0.42        Nearby stars, entry radius. through=0 skips passage
     gas=1.8 relief=1 detail=2   Gas, light on dust lanes and texture detail (0..2)
-    companions=1 novae=10       Satellites and supernova rate per minute
+    companions=1 novae=10       Satellites and target supernovae per minute
     crowd=1 stars=5             Distant galaxies and foreground stars
   --stats                       Print transfer, sender cadence and timing totals on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)
@@ -95,8 +95,8 @@ impl Format {
 /// reject these settings at parse time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FieldOptions {
-    /// Camera seconds per elapsed second. Star lifetimes and rotation
-    /// rates are measured on the elapsed clock even during slow flight.
+    /// Camera seconds per elapsed second. Star lifetimes follow camera time.
+    /// Rotation rates use elapsed time even during slow flight.
     pub speed: f64,
     pub space: f64,
     pub group: usize,

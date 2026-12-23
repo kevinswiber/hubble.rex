@@ -42,6 +42,8 @@ LAYERS = {1: "deep", 2: "middle", 3: "near", 4: "pass", 5: "veil", 6: "through",
 GRAPHICS = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 FRAME_END = b"\x1b[?2026l"
 LEFT_ALTERNATE_SCREEN = b"\x1b[?1049l"
+# Both savers enable click reporting, hide the cursor and enter the alternate screen.
+RESTORED = (b"\x1b[?1000l", b"\x1b[?1006l", b"\x1b[?25h", LEFT_ALTERNATE_SCREEN)
 TAIL_SIZE = 2048  # Screen restoration plus the full --stats line.
 
 
@@ -129,9 +131,10 @@ parser.add_argument("--expect-timer", action="store_true", help="require a timed
 parser.add_argument("--luajit", default="luajit", help="the LuaJIT to run it with")
 parser.add_argument("--rust", action="store_true", help="run the standalone Rust release build")
 parser.add_argument("--click", action="store_true", help="dismiss with a mouse click instead of q")
+parser.add_argument("--signal", choices=("HUP", "INT", "TERM"), help="dismiss Rust with a signal instead of q")
 parser.add_argument("--no-graphics", action="store_true", help="play a terminal that can't show images")
 parser.add_argument("--no-png", action="store_true", help="accept raw RGB but reject the PNG query")
-parser.add_argument("--shm-reader", choices=("reject", "false-ok", "delay", "stall", "wake", "hangup"),
+parser.add_argument("--shm-reader", choices=("reject", "false-ok", "delay", "pause", "stall", "wake", "hangup"),
                     help="simulate a local reader failing a query, delaying a frame or holding it until timeout or wake")
 parser.add_argument("--pane", default="108x31x27x55", help="COLUMNSxROWSxCELL_WIDTHxCELL_HEIGHT, in cells and pixels")
 parser.add_argument("--stats", action="store_true", help="also say what it cost: processor, memory, and what it sent")
@@ -154,6 +157,9 @@ parser.add_argument("--check-motion", action="store_true", help="require a movin
 parser.add_argument("--frame-edits", action="store_true", help="support and require a replacement using Kitty frame edits")
 parser.add_argument("settings", nargs="*", help="settings for the saver, such as seed=7")
 options = parser.parse_args()
+if options.rust:
+    # Crossterm also enables drag, all-motion and RXVT mouse reports.
+    RESTORED += (b"\x1b[?1002l", b"\x1b[?1003l", b"\x1b[?1015l")
 settings = dict(word.split("=", 1) for word in options.settings if "=" in word)
 fps = min(60, max(1, int(float(settings.get("fps", 60)))))
 mbps = float(settings.get("mbps", 0))
@@ -204,6 +210,9 @@ probe_png = ((requested in ("png", "png8") and not trusted and not options.no_gr
 png = indexed or requested == "png" or (probe_png and not options.no_png)
 shm_error = options.shm_reader == "stall" or (refused and not auto)
 png_error = options.no_png and not auto
+if options.signal and (not options.rust or options.click or options.shm_reader == "hangup"
+                       or options.expect_timer or options.no_graphics or shm_error or png_error):
+    parser.error("--signal requires a successful Rust flight with no other dismissal")
 if options.shm_reader and not probe_shm:
     parser.error("--shm-reader requires a shared memory probe")
 if probe_shm:
@@ -356,6 +365,8 @@ while time.monotonic() - started < options.seconds + 6:
         key_at = time.monotonic()
         if options.shm_reader == "hangup":
             os.kill(child, signal.SIGHUP)
+        elif options.signal:
+            os.kill(child, getattr(signal, "SIG" + options.signal))
         else:
             os.write(terminal, b"\x1b[<0;1;1M" if options.click else b"q")
 if closed_at is None:
@@ -385,14 +396,14 @@ if (auto or indexed or probe_shm) and not options.timing_only:
 if shm_error:
     stall = options.shm_reader == "stall"
     reason = b"did not release shared image" if stall else b"no Kitty shared memory confirmation"
-    if status != 1 or reason not in output or LEFT_ALTERNATE_SCREEN not in output:
+    if status != 1 or reason not in output or not all(mode in output for mode in RESTORED):
         problems.append("failed to exit and restore the screen after a shared memory error")
     if len(frames) != int(stall) or (stall and b"a=d,d=I,i=2," not in output):
         problems.append("unexpected placement or missing image deletion on a stalled transfer")
     if not stall and any(b"a=q" not in cmd[1] for cmd in GRAPHICS.finditer(output)):
         problems.append("sent an image despite a failed shared memory query")
 elif png_error:
-    if status != 1 or b"no Kitty PNG reply" not in output or LEFT_ALTERNATE_SCREEN not in output:
+    if status != 1 or b"no Kitty PNG reply" not in output or not all(mode in output for mode in RESTORED):
         problems.append("failed to exit and restore the screen on a rejected PNG query")
     if any(b"a=q" not in cmd[1] for cmd in GRAPHICS.finditer(output)):
         problems.append("sent an image despite a failed PNG query")
@@ -800,8 +811,8 @@ if not options.no_graphics and not png_error and not shm_error:
         problems.append(f"exited before the key with status {status}: {output[-200:]!r}")
     elif status != 0:
         problems.append(f"it left with status {status}")
-    elif LEFT_ALTERNATE_SCREEN not in output[-TAIL_SIZE:]:
-        problems.append("it didn't put the terminal back")
+    elif missing := [mode for mode in RESTORED if mode not in output[-TAIL_SIZE:]]:
+        problems.append(f"it didn't put the terminal back: {missing}")
     elif options.expect_timer:
         print("closed on the timer without a key")
     else:

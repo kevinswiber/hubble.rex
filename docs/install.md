@@ -15,6 +15,8 @@ The Windows build needs the Microsoft Visual C++ v14 runtime. If Windows reports
 
 Use a build from a source you trust. Compare the ZIP's SHA-256 with the supplied checksum. On a Mac use `shasum -a 256` on the ZIP. In PowerShell use `Get-FileHash -Algorithm SHA256`. Extract the ZIP into a new directory and keep the whole versioned folder together. Leave your current installation in place until you have tried the new one.
 
+The Apple silicon preview uses an ad-hoc signature. It has no Developer ID signature or notarization. Gatekeeper may block a browser download even when its checksum matches. For a local build, compile the reviewed source with Cargo instead of changing system security settings.
+
 ## Try the field
 
 Open a Rex pane in the extracted folder. On a Mac, run the following.

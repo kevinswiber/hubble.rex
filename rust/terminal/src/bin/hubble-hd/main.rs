@@ -1,6 +1,8 @@
 //! Hubble HD and its controlled flights for a Kitty graphics terminal.
 mod camera;
 mod catalog;
+#[cfg(unix)]
+mod closing;
 mod config;
 #[cfg(test)]
 mod cost;
@@ -20,7 +22,7 @@ mod trace;
 use config::{Config, HELP};
 use std::{
     env,
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write},
     process::ExitCode,
 };
 
@@ -33,20 +35,39 @@ fn main() -> ExitCode {
     let config = match Config::parse(args.iter().map(String::as_str)) {
         Ok(c) => c,
         Err(err) => {
-            eprintln!("hubble-hd: {err}");
+            let _ = writeln!(io::stderr(), "hubble-hd: {err}");
             return ExitCode::from(2);
         }
     };
     if config.trace && io::stderr().is_terminal() {
-        eprintln!("hubble-hd: redirect the trace to a file with --trace 2>flight.csv");
+        let _ = writeln!(
+            io::stderr(),
+            "hubble-hd: redirect the trace to a file with --trace 2>flight.csv"
+        );
         return ExitCode::from(2);
     }
     let mut trace = trace::Trace::default();
     let mut summary = config
         .stats
         .then(|| trace::Summary::start(config.mode == config::Mode::Filtered, config.fps));
+    // Install before raw mode and the initial Kitty query.
+    #[cfg(unix)]
+    let closing = match closing::Closing::watch() {
+        Ok(closing) => closing,
+        Err(e) => {
+            let _ = writeln!(io::stderr(), "hubble-hd: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = saver_terminal::run(config.trust, |out| {
-        present::run(config, out, &mut trace, summary.as_mut())
+        present::run(
+            config,
+            out,
+            &mut trace,
+            summary.as_mut(),
+            #[cfg(unix)]
+            closing,
+        )
     });
     match result {
         Ok((stats, format)) => {
@@ -60,7 +81,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("hubble-hd: {e}");
+            // The terminal may be what failed, and eprintln would panic.
+            let _ = writeln!(io::stderr(), "hubble-hd: {e}");
             ExitCode::FAILURE
         }
     }

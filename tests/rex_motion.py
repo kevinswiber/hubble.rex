@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compare three ways of playing the first three seconds of a Hubble tablet clip.
+"""Compare ways of playing the first three seconds of a Hubble tablet clip.
 
 Run in a Rex pane on the Mac. Use an unmetered connection. Each pass restarts
-once at three seconds. A key or resize stops the comparison.
+once at three seconds. Use --buffered for two passes with sender stalls. A key or resize stops the comparison.
 """
 
 import argparse
@@ -33,6 +33,10 @@ import rex_traffic as meter
 WIDTH, HEIGHT = 333, 450
 N = 90
 GAPS = (33, 34, 33)  # milliseconds, 100 ms for each three poses
+BUFFER_GAPS = (33, 33, 34)
+AHEAD = 45  # 1.5 seconds of poses
+TRAIL = 15  # leave half a second for possible viewer lag
+STALL_TICKS = (30, 60, 90, 120)
 MODES = ("Live PNG", "Frame numbers", "Rex clock")
 
 
@@ -69,8 +73,8 @@ def command(keys, body=b""):
     return b"\033_G" + keys.encode("ascii") + body + b"\033\\"
 
 
-def upload(image, png, frame=0, quiet=2):
-    first = f"a=f,z={GAPS[frame % 3]}," if frame else "a=t,"
+def upload(image, png, frame=0, quiet=2, gaps=GAPS):
+    first = f"a=f,z={gaps[frame % 3]}," if frame else "a=t,"
     first += f"t=d,f=100,i={image},"
     more = "a=f," if frame else ""
     return b"".join(command((first if i == 0 else more) + f"q={quiet},m={int(i + 3072 < len(png))};",
@@ -125,12 +129,12 @@ def wait(until, size):
             return
 
 
-def preload(image, frames, size):
+def preload(image, frames, size, gaps=GAPS):
     """Require the expected one-based frame ID from Rex for every append."""
     total = 0
     for i, png in enumerate(frames):
         wait(0, size)
-        data = upload(image, png, i, quiet=0)
+        data = upload(image, png, i, quiet=0, gaps=gaps)
         expected = command(f"i={image}" + (f",r={i+1}" if i else "") + ";OK")
         send(data)
         total += len(data)
@@ -145,7 +149,7 @@ def preload(image, frames, size):
             reply += part
         if reply != expected:
             raise Stopped(f"input or unexpected reply at frame {i+1}")
-    gap = control(image, f"r=1,z={GAPS[0]}")
+    gap = control(image, f"r=1,z={gaps[0]}")
     send(gap)
     return total + len(gap)
 
@@ -170,11 +174,14 @@ class Window:
                        else "  one start command, playback unmeasured")
 
 
-def run_pass(name, script, size):
+def run_pass(name, script, size, stalls=()):
     start = time.monotonic()
     times = []
     for index, data in enumerate(script):
-        wait(start + index / 30, size)
+        deadline = start + index / 30
+        wait(deadline, size)
+        if index in stalls:
+            wait(deadline + 0.2, size)  # then catch up on the same timeline
         send(data)
         times.append(time.monotonic())
     wait((times[0] if len(times) == 1 else start) + 6, size)
@@ -196,37 +203,64 @@ def passes(image, frames, cols, rows):
     return [first] + live[1:] + live, selects, [control(image, "s=3,v=3")]
 
 
-def compare(frames, reverse=False):
+def buffered_pass(image, frames):
+    """One tick per sender write. Play the acknowledged prefix while appending."""
+    # The sender has no playback cursor. Retire based on the requested clock
+    # with a lag allowance. Each deletion renumbers the next oldest as 1.
+    retire = command(f"a=d,d=f,i={image},r=1,q=1")
+    for tick in range(2 * N):
+        data = control(image, "s=2") if tick == 0 else b""
+        if tick > TRAIL:
+            data += retire
+        index = AHEAD + tick
+        if index < 2 * N:
+            data += upload(image, frames[index % N], index, quiet=1, gaps=BUFFER_GAPS)
+        yield data
+
+
+def compare(frames, reverse=False, buffered=False):
     size = pane()
     rows, cols = size[:2]
     if rows < 3 or cols < 24:
         raise ValueError("use a wider or taller pane")
     image = 100000 + secrets.randbelow(800000)
     scripts = passes(image, frames, cols, rows)
+    modes = (0, 1, 2)
+    names = MODES
+    prefix = frames
+    gaps = GAPS
+    if buffered:
+        if (AHEAD + TRAIL + 1) * WIDTH * HEIGHT * 4 > 40 * 1024**2:
+            raise ValueError("buffer exceeds 40 MiB of decoded RGBA")
+        modes = (0, 1)
+        names = ("Live PNG", "Buffered PNG")
+        prefix = frames[:AHEAD]
+        gaps = BUFFER_GAPS
+        scripts = (scripts[0], list(buffered_pass(image, frames)))
     windows = []
     original = termios.tcgetattr(0)
     loaded = False
     try:
         tty.setraw(0, termios.TCSANOW)
         send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
-        for n, mode in enumerate((2, 1, 0) if reverse else (0, 1, 2), 1):
+        for n, mode in enumerate(modes[::-1] if reverse else modes, 1):
             if mode and not loaded:
-                send(b"\033[H\033[2KLoading 90 frames...")
+                send(f"\033[H\033[2KLoading {len(prefix)} frames...".encode())
                 start = time.monotonic()
-                length = preload(image, frames, size)
+                length = preload(image, prefix, size, gaps)
                 loaded = True
                 wait(time.monotonic() + 2, size)
-                windows.append(Window("Load", start, time.monotonic(), N, length, []))
-            title = f"{n}. {MODES[mode]}"
+                windows.append(Window("Load", start, time.monotonic(), len(prefix), length, []))
+            title = f"{n}. {names[mode]}"
             send(b"\033[H\033[2K" + title.encode())
             if mode:
                 send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
             wait(time.monotonic() + 1, size)
-            windows.append(run_pass(MODES[mode], scripts[mode], size))
+            windows.append(run_pass(names[mode], scripts[mode], size, STALL_TICKS if buffered else ()))
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
-                if n == 2 and reverse:
+                if buffered or (n == 2 and reverse):
                     send(delete(image))
             else:
                 send(delete(image + 2))
@@ -260,28 +294,33 @@ def traffic(samples, windows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
-    parser.add_argument("--reverse", action="store_true", help="play the three passes in reverse order")
+    parser.add_argument("--buffered", action="store_true",
+                        help="compare live PNG against a rolling 1.5s buffer with the same sender stalls")
+    parser.add_argument("--reverse", action="store_true", help="play the passes in reverse order")
     parser.add_argument("--observe", action="store_true", help="also sample the Mac Rex Tailscale helper")
     args = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stdout.isatty() or not os.path.samestat(os.fstat(0), os.fstat(1)):
         parser.error("run in the Rex terminal pane you are watching")
     if args.observe and sys.platform != "darwin":
         parser.error("--observe requires the Mac hosting Rex")
-    print("Three six-second passes. Expect one restart halfway through each. Press a key or click to stop.",
-          flush=True)
+    intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
+             if args.buffered else "Three six-second passes.")
+    print(intro, "Expect one restart halfway through each. Press a key or click to stop.", flush=True)
     frames = list(pictures(args.clip))
     target = meter.helper() if args.observe else None
     if target and not target.apps:
         raise ValueError("no built-in Tailscale apps connected, omit --observe for a visual test")
     with (meter.samples(target.pid) if target else nullcontext()) as take:
         samples = [take()] if take else []
-        size, windows = compare(frames, args.reverse)
+        size, windows = compare(frames, args.reverse, args.buffered)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
                     samples.append(take())
         finally:
             print(f"Pane {size[2]}x{size[3]}. Sender only. Each pass requests two 3s loops at 30 Hz.")
+            if args.buffered:
+                print("Buffered writes include frame deletions. Playback and viewer lag are unmeasured.")
             for window in windows:
                 print(window.describe())
     if target:

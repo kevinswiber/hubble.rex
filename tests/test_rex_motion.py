@@ -75,6 +75,67 @@ class Motion(unittest.TestCase):
                     with self.assertRaises(motion.Stopped):
                         motion.preload(40, [b"a", b"b"], None)
 
+    def test_rolling_buffer_retires_oldest_before_append(self):
+        frames = [bytes([i]) for i in range(90)]
+        queue = list(range(45))
+        script = list(motion.buffered_pass(40, frames))
+        self.assertEqual(len(script), 180)
+        for tick, data in enumerate(script):
+            expected = motion.control(40, "s=2") if not tick else b""
+            if tick > 15:
+                self.assertEqual(queue.pop(0), tick - 16)
+                expected += motion.command("a=d,d=f,i=40,r=1,q=1")
+            index = tick + 45
+            if index < 180:
+                queue.append(index)
+                gap = (33, 33, 34)[index % 3]
+                expected += motion.command(f"a=f,z={gap},t=d,f=100,i=40,q=1,m=0;",
+                                           base64.b64encode(frames[index % 90]))
+            self.assertEqual(data, expected)
+            self.assertIn(tick, queue)
+            self.assertLess(len(queue) * motion.WIDTH * motion.HEIGHT * 4, 40 * 1024**2)
+        self.assertEqual(queue, list(range(164, 180)))
+        with patch.object(motion, "WIDTH", 1000), patch.object(motion, "pane", return_value=(24, 80)):
+            with self.assertRaisesRegex(ValueError, "40 MiB"):
+                motion.compare(frames, buffered=True)
+
+    def test_buffered_comparison_uses_identical_stall_schedule(self):
+        def wait(deadline, size):
+            nonlocal now
+            now = max(now, deadline)
+
+        for reverse in (False, True):
+            now = 0
+            replies = [motion.command("i=100000;OK")]
+            replies.extend(motion.command(f"i=100000,r={i};OK") for i in range(2, 46))
+            with patch.object(motion, "pane", return_value=(30, 80, 1600, 2160)), \
+                    patch.object(motion.secrets, "randbelow", return_value=0), \
+                    patch.object(motion.termios, "tcgetattr", return_value="saved"), \
+                    patch.object(motion.tty, "setraw"), patch.object(motion.termios, "tcsetattr") as restore, \
+                    patch.object(motion.select, "select", return_value=([0], [], [])), \
+                    patch.object(motion.os, "read", side_effect=replies), \
+                    patch.object(motion.time, "monotonic", side_effect=lambda: now), \
+                    patch.object(motion, "wait", side_effect=wait), patch.object(motion, "send") as send:
+                _, windows = motion.compare([b"x"] * 90, reverse, buffered=True)
+            names = [w.name for w in windows]
+            self.assertEqual(names, ["Load", "Buffered PNG", "Live PNG"] if reverse
+                             else ["Live PNG", "Load", "Buffered PNG"])
+            self.assertEqual(windows[names.index("Load")].count, 45)
+            for w in windows:
+                if w.name != "Load":
+                    self.assertEqual(len(w.times), 180)
+                    self.assertAlmostEqual(w.end - w.start, 6)
+                    stalls = [i for i, (a, b) in enumerate(zip(w.times, w.times[1:]), 1) if b-a > .1]
+                    self.assertEqual(stalls, [30, 60, 90, 120])
+                    for i in stalls:
+                        self.assertAlmostEqual(w.times[i] - w.start, i / 30 + .2)
+            wire = b"".join(call.args[0] for call in send.call_args_list)
+            self.assertIn(motion.control(100000, "r=1,z=33"), wire)
+            self.assertIn(b"a=f,z=34,t=d,f=100,i=100000,q=0", wire)
+            self.assertEqual(wire.count(motion.control(100000, "s=2")), 1)
+            self.assertIn(motion.control(100000, "s=1") + motion.delete(100000), wire)
+            restore.assert_called_once_with(0, motion.termios.TCSANOW, "saved")
+
     def test_traffic_edges_do_not_enter_playback(self):
         samples = [(i, 0, n) for i, n in enumerate([0, 100, 150, 270, 300, 305, 310, 500])]
         windows = [motion.Window("Load", 0.7, 2.6, 90, 10, []),

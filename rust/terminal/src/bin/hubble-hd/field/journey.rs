@@ -155,6 +155,24 @@ impl Journey {
                 earliest + (35. + 50. * f64::from(self.novae.unit())) * opt.speed / opt.novae;
         }
 
+        // Group members have different radii. Retain their event history,
+        // but return each portrait slot as soon as its fade is complete.
+        // Even the largest member (0.8 * 1.2) needs more than the two
+        // seconds after entry during which request() can start a job.
+        if opt.through == 0. {
+            for group in &mut self.groups {
+                if group.entry >= now {
+                    break;
+                }
+                let radius = opt.enter * ((now - group.entry) / NEAR_SECONDS).exp2() as f32;
+                for hero in &mut group.members {
+                    if radius * hero.ratio >= FADE_END {
+                        hero.portrait = None;
+                    }
+                }
+            }
+        }
+
         // Without passage even the smallest member has faded by 25
         // camera seconds after the earliest permitted entry.
         let lifetime = if opt.through > 0. { EXIT } else { 25. };
@@ -167,6 +185,8 @@ impl Journey {
         }
     }
 }
+
+const FADE_END: f32 = 1.45;
 
 impl Group {
     pub fn position(
@@ -208,7 +228,7 @@ impl Group {
             let visible = if opt.through > 0. {
                 smooth(0.1, 0.5, (opt.enter * h) / radius)
             } else {
-                (1. - ((pose.radius / h - 0.5) / 0.95).clamp(0., 1.)).powf(1.6)
+                (1. - ((pose.radius / h - 0.5) / (FADE_END - 0.5)).clamp(0., 1.)).powf(1.6)
             };
             if visible == 0. {
                 continue;

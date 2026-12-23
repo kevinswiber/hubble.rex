@@ -4,6 +4,7 @@
 use crate::{Encoder, Image, channels, compress, invalid};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{self, Read, Write};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub const AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
@@ -12,6 +13,36 @@ fn require_shared_memory() -> io::Result<()> {
         return Err(io::ErrorKind::Unsupported.into());
     }
     Ok(())
+}
+
+/// Names the reader may not have taken yet.
+static PUBLISHED: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
+
+fn published() -> MutexGuard<'static, Option<Vec<String>>> {
+    PUBLISHED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn forget(name: &str) {
+    if let Some(names) = published().as_mut() {
+        names.retain(|n| n != name);
+    }
+}
+
+/// Permanently stop publication and remove every outstanding object.
+/// Only for a process about to exit without unwinding.
+pub fn abandon() {
+    if let Some(names) = published().take() {
+        for name in names {
+            unlink(&name);
+        }
+    }
+}
+
+fn unlink(name: &str) {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let _ = rustix::shm::unlink(name);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = name;
 }
 
 /// No kernel object exists while an image is queued or being discarded.
@@ -162,11 +193,16 @@ impl Prepared {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             use rustix::shm::{self, Mode, OFlags};
+            // Forced shutdown must see the name as soon as the object exists.
+            let mut registry = published();
+            let names = registry.as_mut().ok_or(io::ErrorKind::Interrupted)?;
             let fd = shm::open(
                 self.name.as_str(),
                 OFlags::CREATE | OFlags::EXCL | OFlags::RDWR,
                 Mode::RUSR | Mode::WUSR,
             )?;
+            names.push(self.name.clone());
+            drop(registry);
             let lease = Lease(Some(self.name));
             // On Linux use ordinary writes so a full /dev/shm returns an error.
             #[cfg(target_os = "linux")]
@@ -210,6 +246,7 @@ impl Lease {
             match shm::open(name.as_str(), OFlags::RDONLY, Mode::empty()) {
                 Ok(_) => Ok(false),
                 Err(rustix::io::Errno::NOENT) => {
+                    forget(name);
                     self.0 = None;
                     Ok(true)
                 }
@@ -226,9 +263,9 @@ impl Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(name) = &self.0 {
-            let _ = rustix::shm::unlink(name.as_str());
+            unlink(name);
+            forget(name);
         }
     }
 }

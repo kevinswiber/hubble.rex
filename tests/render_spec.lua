@@ -2,6 +2,22 @@
 local ffi = require("ffi")
 local load_saver = assert(loadfile("hubble-hd.lua"))
 
+-- Long gaps should leave the view where it was and keep the next frame moving.
+local wall = 10
+local now = load_saver("library").flight_clock(function()
+  return wall
+end)
+local start = now()
+for _, gap in ipairs({ 6, 36000 }) do
+  wall = wall + gap
+  assert(now() == start)
+  wall = wall + 0.125
+  start = start + 0.125
+  assert(now() == start)
+end
+wall = wall + 5
+assert(now() == start + 5)
+
 local function check(scale, samples_wide, samples_high)
   local saver = load_saver("library", "scale=" .. scale)
   local field = saver.Field.new(802, 450)

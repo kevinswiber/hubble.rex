@@ -101,7 +101,7 @@ All shared formats require macOS or Linux, `mode=filtered`, `trust=0` and `mbps=
 
 For a [local diagnostic](stored-blocks.md#try-the-rust-comparison) only, add `--trace --stored-blocks` to explicit `format=shm-zlib` and redirect stderr to a CSV. This keeps the zlib wrapper but sends all the RGB bytes. With [one local Mac viewer](rex-stored.md) it used 2.74 times the shared bytes and 7.3% more CPU overall. Leave this flag off when comparing normal transfers.
 
-Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick, discards a stale pose after a long wait and exits with an error if the name is still present after 750 ms. It cleans up on refusal, timeout, keyboard or mouse dismissal and handles hangup, interrupt and termination signals cooperatively. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
+Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick and discards a stale pose after a long wait. If the terminal never takes the first image, the saver exits with an error after 750 ms. Once it has taken one, a late release means a busy terminal. The saver then waits up to 10 seconds, removes the name and sends a current image. It cleans up on refusal, timeout, keyboard or mouse dismissal and on hangup, interrupt and termination signals. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
 After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. Both shared and inline Filtered transfers can [repaint a queued pose on resize](rex-profile.md#can-we-avoid-a-held-pose-on-resize) when `adaptive=0` and `mbps=0`. `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts the payload stored in shared objects before page rounding, raw RGB for `shm`, compressed RGB for `shm-zlib` and a complete PNG for `shm-png8`. `upload_bytes` counts the image commands separately.
 
@@ -177,9 +177,9 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 
 To measure only painting, use the [fixed camera profile](rendering-decisions.md#two-shortcuts-we-left-out). For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
 
-For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module. The `auto` cases also check the exact probe order, reported format and actual image payload.
+For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, a pause after the first image, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module. The `auto` cases also check the exact probe order, reported format and actual image payload.
 
-For `wake` and `hangup`, the test must dismiss the saver before the 750 ms shared image timeout. The harness starts its timer before a 200 ms launch delay. A 1.45 s wake check reached the timeout and produced no exit statistics. The 0.93 s check below reached the dismissal path. Use `stall` to test the timeout itself.
+For `wake` and `hangup`, the test must dismiss the saver before the 750 ms timeout on the first shared image. The harness starts its timer before a 200 ms launch delay. A 1.45 s wake check reached the timeout and produced no exit statistics. The 0.93 s check below reached the dismissal path. Use `stall` to test the timeout itself.
 
 ```fish
 set trial python3 tests/terminal.py --rust --pane 128x36x8x16
@@ -195,12 +195,23 @@ for transfer in shm shm-zlib shm-png8
     set shared mode=filtered format=$transfer scale=0.375
     $trial --seconds 2 --check-trace --check-motion $shared
     $trial --seconds 2 --shm-reader delay --resize 96x27 --check-motion $shared
+    $trial --seconds 4 --shm-reader pause $shared
     for behavior in reject false-ok stall
         $trial --seconds 2 --shm-reader $behavior $shared
     end
     for behavior in wake hangup
         $trial --seconds 0.93 --click --shm-reader $behavior $shared
     end
+end
+```
+
+On Unix, the Rust saver handles HUP, INT and TERM in every format. The saver ends at its next tick, as it does for a key. If no tick comes within 1.5 seconds, because the terminal is gone or has stopped reading, a separate thread removes any shared image and ends the process. A blocked output stream can prevent terminal restoration in this fallback. For the legacy LuaJIT saver, use a key or click. External TERM and HUP can leave that terminal in raw mode.
+
+```fish
+for signal in HUP INT TERM
+    $trial --seconds 1.5 --signal $signal mode=filtered format=png8 scale=0.375
+    $trial --seconds 1.5 --signal $signal $automatic
+    $trial --seconds 1.5 --signal $signal mode=dense
 end
 ```
 

@@ -177,6 +177,7 @@ typedef struct { unsigned short rows, columns, width, height; } hubble_size;
 typedef struct { long seconds, nanoseconds; } hubble_time;
 typedef struct { int fd; short events, revents; } hubble_poll;
 int ioctl(int, unsigned long, ...);
+int isatty(int);
 int clock_gettime(int, hubble_time *);
 int poll(hubble_poll *, unsigned int, int);
 long read(int, void *, size_t);
@@ -229,22 +230,39 @@ int SetDllDirectoryA(const char *);
 end
 
 ---The time, in seconds, from a clock that only goes forward.
-local now
+local system_time
 if WINDOWS then
   local ticks, rate = ffi.new("int64_t[1]"), ffi.new("int64_t[1]")
   C.QueryPerformanceFrequency(rate)
   local second = tonumber(rate[0])
-  function now()
+  function system_time()
     C.QueryPerformanceCounter(ticks)
     return tonumber(ticks[0]) / second
   end
 else
   local time_box = ffi.new("hubble_time")
-  function now()
+  function system_time()
     C.clock_gettime(MAC and 6 or 1, time_box)
     return tonumber(time_box.seconds) + tonumber(time_box.nanoseconds) / 1e9
   end
 end
+
+-- After sleep or a stalled terminal, resume from the last view. Trying to draw
+-- hours of exponential growth in one step can leave the painter stuck.
+local function flight_clock(read_time)
+  local last = read_time()
+  local elapsed = last
+  return function()
+    local at = read_time()
+    local step = at - last
+    last = at
+    if step <= 5 then
+      elapsed = elapsed + step
+    end
+    return elapsed
+  end
+end
+local now = flight_clock(system_time)
 
 -- Drawing takes longer than a frame, so it is done a little at a time between frames: anything
 -- slow calls `pause` often, and it comes back once there is time again.
@@ -3067,7 +3085,7 @@ else
       if count < 0 then
         -- The terminal is gone, or busy.
         if ffi.errno() ~= 4 and ffi.errno() ~= (MAC and 35 or 11) then
-          os.exit(1)
+          error("terminal write failed", 0)
         end
         C.poll(nil, 0, 2)
       else
@@ -3081,7 +3099,7 @@ else
     if C.poll(poll_box, 1, max(0, math.ceil(seconds * 1000))) > 0 then
       local count = tonumber(C.read(INPUT, read_box, 4096))
       if count <= 0 then
-        os.exit(1)
+        error("terminal input closed", 0)
       end
       return ffi.string(read_box, count)
     end
@@ -3102,15 +3120,24 @@ else
   end
 
   function raw()
-    local pipe = assert(io.popen("stty -g < /dev/tty"))
+    if C.isatty(INPUT) == 0 or C.isatty(OUTPUT) == 0 then
+      error("standard input and output must be terminals", 0)
+    end
+    -- Change the same terminal we read from, and only after saving its mode.
+    local pipe = assert(io.popen("stty -g"))
     local mode = pipe:read("*l")
     pipe:close()
-    os.execute("stty -icanon -echo -isig min 0 time 0 < /dev/tty")
-    return function()
-      if mode then
-        os.execute("stty '" .. mode:gsub("[^%w:=%-]", "") .. "' < /dev/tty")
-      end
+    if not mode or not mode:match("^[%w:=%-]+$") then
+      error("could not save terminal mode", 0)
     end
+    local function restore()
+      return os.execute("stty '" .. mode .. "'") == 0
+    end
+    if os.execute("stty -icanon -echo -isig min 0 time 0") ~= 0 then
+      restore()
+      error("could not set terminal mode", 0)
+    end
+    return restore
   end
 end
 
@@ -3696,24 +3723,32 @@ local function main()
     io.stderr:write("hubble-hd: ", tostring(mistake), "\n")
     os.exit(1)
   end
-  local restore = raw()
-  local ok, err
-  if OPTIONS.trust > 0 or has_graphics() then
+  local restore, entered
+  local ok, err = pcall(function()
+    restore = raw()
+    if OPTIONS.trust <= 0 and not has_graphics() then
+      error(
+        "This terminal doesn't say that it can show images, which this needs. If it can, trust=1 goes ahead "
+          .. "without asking. savers/hubble.lua draws the same thing in characters, for screensaver.rex.",
+        0
+      )
+    end
+    entered = true
     send(ENTER)
-    ok, err = pcall(function()
-      local edits = UPLOAD_RATE and OPTIONS.trust == 0 and has_frame_edits()
-      repeat
-        measure()
-      until not play(edits)
-    end)
-    send(LEAVE)
-  else
-    ok, err =
-      false,
-      "This terminal doesn't say that it can show images, which this needs. If it can, trust=1 goes ahead "
-        .. "without asking. savers/hubble.lua draws the same thing in characters, for screensaver.rex."
+    local edits = UPLOAD_RATE and OPTIONS.trust == 0 and has_frame_edits()
+    repeat
+      measure()
+    until not play(edits)
+  end)
+  if entered then
+    local left, reason = pcall(send, LEAVE)
+    if ok then
+      ok, err = left, reason
+    end
   end
-  restore()
+  if restore and restore() == false then
+    ok, err = false, "could not restore terminal mode"
+  end
   if not ok then
     io.stderr:write("hubble-hd: ", tostring(err), "\n")
     os.exit(1)
@@ -3749,6 +3784,7 @@ if ... == "library" then
     CURVE = CURVE,
     UNIT = UNIT,
     now = now,
+    flight_clock = flight_clock,
   }
 end
 main()

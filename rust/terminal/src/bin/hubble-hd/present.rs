@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use crate::closing::Closing;
 use crate::{
     camera::{DEEP_SECONDS, NEAR_SECONDS, Size, crop, span},
     config::{Adaptive, Config, Format, Mode, SceneKind},
@@ -13,6 +15,12 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// A terminal can answer the probe and still never take an image. Give up on
+/// the first one quickly. After that a late release means a busy terminal, so
+/// wait much longer, then send a fresh image in place of the lost one.
+const FIRST_RELEASE: Duration = Duration::from_millis(750);
+const LATER_RELEASE: Duration = Duration::from_secs(10);
 
 struct Visible {
     request: Request,
@@ -364,23 +372,8 @@ pub fn run(
     out: &mut impl Write,
     trace: &mut Trace,
     mut summary: Option<&mut Summary>,
+    #[cfg(unix)] closing: Closing,
 ) -> io::Result<(Stats, Format)> {
-    // This standalone program owns its signals for its lifetime. A pane close
-    // must drop an outstanding lease, even while the terminal holds a query.
-    #[cfg(unix)]
-    let closing = {
-        use signal_hook::{
-            consts::{SIGHUP, SIGINT, SIGTERM},
-            flag,
-        };
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if (config.format.is_shared() || config.format == Format::Auto) && config.can_share() {
-            for signal in [SIGHUP, SIGINT, SIGTERM] {
-                flag::register(signal, stop.clone())?;
-            }
-        }
-        stop
-    };
     config.format = select_format(config, out)?;
     let band_limit = if config.mbps > 0.
         && config.mode != Mode::Filtered
@@ -424,6 +417,7 @@ pub fn run(
     let mut busy = false;
     let mut pending: Option<Upload> = None;
     let mut waiting: Option<(Lease, Duration)> = None;
+    let mut reader_took_one = false;
     let mut missed_releases = 0;
     let mut failure = None;
     let failed = || io::Error::other("painter stopped");
@@ -456,7 +450,7 @@ pub fn run(
         Ok(())
     })? {
         #[cfg(unix)]
-        if closing.load(std::sync::atomic::Ordering::Relaxed) {
+        if closing.requested() {
             break;
         }
         let slot = clock.scheduled();
@@ -516,7 +510,10 @@ pub fn run(
         // remain live even if the reader stops taking shared images.
         if let Some((lease, deadline)) = &mut waiting {
             match lease.released() {
-                Ok(true) => waiting = None,
+                Ok(true) => {
+                    waiting = None;
+                    reader_took_one = true;
+                }
                 Ok(false) if elapsed < *deadline => {
                     missed_releases += 1;
                     stats.shm_waits += 1;
@@ -531,6 +528,9 @@ pub fn run(
                     }
                     continue;
                 }
+                // Dropping the lease removes the name. The misses above mark
+                // the queued pose as stale, so the next image is a current one.
+                Ok(false) if reader_took_one => waiting = None,
                 result => {
                     failure = Some(result.err().unwrap_or_else(|| {
                         io::Error::new(
@@ -629,7 +629,12 @@ pub fn run(
                 match frame.publish() {
                     Ok(lease) => {
                         stats.shared_bytes += size as u64;
-                        waiting = Some((lease, clock.current().0 + Duration::from_millis(750)));
+                        let limit = if reader_took_one {
+                            LATER_RELEASE
+                        } else {
+                            FIRST_RELEASE
+                        };
+                        waiting = Some((lease, clock.current().0 + limit));
                     }
                     Err(error) => {
                         failure = Some(error);

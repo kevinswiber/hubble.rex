@@ -99,14 +99,18 @@ class Reader:
             if not query and self.behavior in ("stall", "wake", "hangup"):
                 self.held = name
             else:
-                if self.behavior == "delay" and len(self.frames) == 2:
-                    time.sleep(0.09)
+                # A busy terminal takes the image late. A pause is longer than
+                # the saver allows an untested reader for its first image.
+                if self.behavior in ("delay", "pause") and len(self.frames) == 2:
+                    time.sleep(0.09 if self.behavior == "delay" else 1.2)
                 shm.shm_unlink(name)
 
     def check_exit(self):
         assert self.query
         if self.behavior in ("stall", "wake", "hangup"):
             assert len(self.frames) == 1
+        if self.behavior == "pause":
+            assert len(self.frames) > 2, "reader never received a fresh image after the pause"
         if self.held:
             try:
                 fd = shm.shm_open(self.held, os.O_RDONLY, 0)

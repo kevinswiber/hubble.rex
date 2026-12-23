@@ -273,7 +273,8 @@ impl Stats {
                 end.resizes - start.resizes,
             )
         });
-        eprintln!(
+        let _ = writeln!(
+            io::stderr(),
             concat!(
                 "ticks={} batches={} uploads={} upload_bytes={} edits={} ",
                 "skies={} spirals={} shared_bytes={} paint_waits={} paint_arrivals={} ",

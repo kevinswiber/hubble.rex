@@ -74,6 +74,18 @@ python3 tests/rex_motion.py --observe "$scratch/site/middle.bin"
 
 `--observe` reports [the whole Mac Rex Tailscale helper](rex-traffic.md#does-ssh-change-the-path) once for the run, including setup. Playback rows use only complete sample intervals within each pass. The load row includes two seconds for settling and extends to the samples on either side. Bytes can still arrive late. Don't add these rows to the total. It checks the server, process and app set at both ends. A new stream request, background activity or multiple viewers make attribution uncertain. The display clock is never inferred from the byte counts.
 
+### Can a rolling buffer hide a sender pause?
+
+```fish
+python3 tests/rex_motion.py --buffered "$scratch/site/middle.bin"
+```
+
+Compare Live PNG with Buffered PNG on the same unmetered connection. Both deliberately pause the sender for 200 ms at seconds 1, 2, 3 and 4 and catch up. Expect one restart at 3 seconds. Watch for freezes at 1, 2 and 4 seconds, a missing restart, a blank frame or a late finish. Use `--reverse` if the result looks order dependent.
+
+Buffered PNG loads 45 acknowledged frames before starting the viewer clock in loading mode (`a=a,s=2`). It appends full PNG8 frames with 33/33/34 ms gaps, omitting the frame number, and deletes the oldest frame (`d=f,r=1`) once the sender estimates it has been gone for half a second. Deletion renumbers the remaining frames. We have no viewer cursor. A slow viewer could lose a frame it still needs. With successful retirement, at most 61 frames occupy about 34.9 MiB of decoded RGBA before overhead. [Rex for iOS build 1942](https://www.superlogical.com/rex/changelog#ios-0.1.0-1942) describes a fix for a historical 64 MiB snapshot failure when opening a terminal with large images. That does not establish a current animation memory limit.
+
+In a private Mac Rex pane the longest sender gaps were 247 ms live and 251 ms buffered. All 45 preload replies arrived. The two passes still sent about 19 MB each including preload. This tests timing, not compression. Viewer smoothness remains unmeasured. Stop here unless the iPad shows a clear improvement. Before considering a saver mode, test drift, dismissal, and clearing and refilling on resize.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
