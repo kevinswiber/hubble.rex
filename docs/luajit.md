@@ -1,5 +1,7 @@
 # Hubble HD with LuaJIT
 
+**Running the Rust executable `hubble-hd`?** Skip this guide. You don’t need LuaJIT.
+
 This guide covers the original [hubble-hd.lua](../hubble-hd.lua) renderer. Existing installations can keep using it. For a new installation, start with [Hubble HD in Rust](../README.md).
 
 ## Requirements
@@ -161,7 +163,7 @@ These are the **LuaJIT** defaults. All but `only` and `encoder` take a number. T
 | `fps` | `60` | Target frames per second, rounded down and limited to 1 through 60. |
 | `scale` | `1` | Fraction of each sheet's width and height to paint, limited to 0.25 through 1. At 0.5 Hubble paints a quarter as many samples and repeats each in a 2×2 block before compression. The terminal keeps the usual image dimensions. |
 | `mbps` | `0` | Pace replacement uploads in decimal megabits per second. Zero or less turns pacing off. Positive values below 1 use 1. The initial field, star atlas and placement commands are outside this budget. One transfer can go at once. This can be a whole image. |
-| `encoder` | `""` | Absolute path of a trusted [Rust encoder built for LuaJIT](../rust/README.md#use-the-optional-luajit-bridge). Empty uses the built-in packer. |
+| `encoder` | `""` | Absolute path of a trusted [Rust encoder built for LuaJIT](#use-the-optional-luajit-bridge). Empty uses the built-in packer. |
 | `speed` | `1` | How fast the view moves in. `2` is twice as fast. |
 | `space` | `1` | How long the wait is between one lot of big galaxies and the next. `2` is twice as long. |
 | `group` | `3` | How many big galaxies come together, at the most. |
@@ -193,6 +195,28 @@ The `hubble` saver has no settings. The numbers at the top of [savers/hubble.lua
 - **The saver opens and closes at once.** Run its command by hand in a Rex pane to see what it says. **List Screensavers** in the command palette shows the command.
 - **It is slow, and says so when it ends.** It found no zlib. On Windows, install Git for Windows or put a `zlib1.dll` beside `luajit.exe`.
 - **High CPU usage.** Try `detail=1` or `detail=0`.
+
+## Use the optional LuaJIT bridge
+
+The original script can use a [Rust library](../rust/README.md#use-the-optional-luajit-bridge) to encode images. The standalone Rust executable already includes its own encoder.
+
+On macOS, build and try the library from the repository root.
+
+```fish
+cargo build --locked --release --manifest-path rust/Cargo.toml -p rex-saver --features luajit
+set encoder "$PWD/rust/target/release/librex_saver.dylib"
+luajit hubble-hd.lua encoder="$encoder"
+```
+
+The same absolute path goes in `settings.encoder` in Hubble's Lua module. Only load a library you built or trust. With this setting absent, Hubble uses its usual LuaJIT packer. A bad path or incompatible library raises an error. There is no automatic library search. The expected Linux and Windows filenames are `librex_saver.so` and `rex_saver.dll`. Those builds have not been tested here.
+
+To test the library, run these commands in the same shell.
+
+```fish
+luajit tests/encode.lua "$encoder"
+python3 tests/terminal.py --check-motion --stats seed=3 encoder="$encoder"
+python3 tests/terminal.py --frame-edits --check-motion --stats --pane 320x80x8x18 seed=3 scale=0.5 mbps=8 encoder="$encoder"
+```
 
 ## How it draws
 

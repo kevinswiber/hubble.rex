@@ -151,7 +151,7 @@ git show 58a2182:hubble-hd.lua > "$earlier/hubble-hd.lua"
 luajit tests/render_spec.lua --stats "$earlier/hubble-hd.lua"
 ```
 
-On macOS, [build the library](../rust/README.md#use-the-optional-luajit-bridge), then run these commands from the repository root.
+On macOS, [build the library](luajit.md#use-the-optional-luajit-bridge), then run these commands from the repository root.
 
 ```fish
 set encoder "$PWD/rust/target/release/librex_saver.dylib"

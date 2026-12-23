@@ -8,10 +8,12 @@ https://github.com/user-attachments/assets/d624b16a-b14a-42e0-8d14-45f2f52dd9e4
 
 ## Get started
 
+**Hubble HD runs without LuaJIT.** The `hubble-hd` executable is written in Rust. Rex uses its built-in Lua to launch it, so you don’t need to install Lua separately.
+
 - **In Rex**, [install with Clutch](docs/managed-install.md) on the Mac or Windows host running [screensaver.rex](https://github.com/kevinswiber/screensaver.rex). Clutch downloads the matching Rust executable and verifies its checksum.
 - **In a terminal**, [download a native ZIP](docs/install.md) or [build from source](#running-it-by-hand). Windows also needs the [Visual C++ runtime](docs/install.md#choose-the-host).
 
-Already using the original script? The [LuaJIT guide](docs/luajit.md) covers installation, settings and troubleshooting. Existing configurations keep working.
+Only the original `hubble-hd.lua` script requires LuaJIT. It has a [separate setup guide](docs/luajit.md).
 
 ## Running it by hand
 
@@ -132,12 +134,12 @@ stylua --check . && luacheck .
 cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
 ```
 
-- `tests/module_spec.lua` tests the module under LuaJIT, Lua, and Rex's own Lua.
+- `tests/module_spec.lua` checks the launcher with the available Lua runtimes, including Rex’s built-in Lua.
 - `tests/render_spec.lua` checks scaling, empty layers and buffer sizes without starting a terminal.
 - `tests/flight_profile.py` [checks a saved Rust trace](docs/rex-profile.md#collect-another-trace) for uneven camera steps, late writes and [upload pacing](docs/rex-profile.md#checking-a-capped-flight). The test suite checks its clock arithmetic with synthetic traces.
 - `tests/pose_profile.py` [matches marked camera positions to window samples](docs/pose-tracking.md). The optional Mac reader records numbers and timestamps only.
 - `tests/rex_traffic.py` [measures the Mac server's built-in Tailscale traffic](docs/rex-traffic.md#measure-a-remote-flight) around a Rust flight. Its offline tests need neither Rex nor a network.
-- `tests/terminal.py` runs `hubble-hd.lua` in a pty that plays the terminal. Pass `--rust` to run the [standalone Rust build](docs/rust-flight.md#try-it) instead. It checks every graphics command the saver sends, dismissal with a key or the optional Rust timer, and terminal restoration. It needs macOS or Linux. With `--stats` it also says what the saver cost, which is how the numbers in [What `hubble-hd` costs](docs/performance.md) were made.
+- `tests/run.sh --rust` checks the release build in a simulated terminal on macOS or Linux. For a single run with timing and resource measurements, use `python3 tests/terminal.py --rust --stats scene=field`. See the [terminal checks](docs/rust-flight.md#check-the-output).
 
 | Path | What's there |
 | --- | --- |

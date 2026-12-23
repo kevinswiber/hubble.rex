@@ -4,7 +4,7 @@
 
 | Package | What another saver can reuse |
 | --- | --- |
-| [`rex-saver`](src/lib.rs) | The encoder writes zlib or PNG uploads, edits, placements and deletes to any `std::io::Write`. It also has an optional bridge for [LuaJIT Hubble](../README.md). |
+| [`rex-saver`](src/lib.rs) | The encoder writes zlib or PNG uploads, edits, placements and deletes to any `std::io::Write`. It also has an optional bridge for [the original Hubble script](../docs/luajit.md). |
 | [`saver-terminal`](terminal/src/lib.rs) | The terminal session, graphics checks, elapsed clock, resize, wake handling and an optional [two-rate controller](terminal/src/cadence.rs). The saver supplies its own scene and decides when to send images. |
 
 ## Try Dusk
@@ -83,15 +83,7 @@ If the terminal acknowledges [Kitty frame edits](https://sw.kovidgoyal.net/kitty
 
 ## Use the optional LuaJIT bridge
 
-On macOS, build and try the library from the repository root.
-
-```fish
-cargo build --locked --release --manifest-path rust/Cargo.toml -p rex-saver --features luajit
-set encoder "$PWD/rust/target/release/librex_saver.dylib"
-luajit hubble-hd.lua encoder="$encoder"
-```
-
-The same absolute path goes in `settings.encoder` in Hubble's Lua module. Only load a library you built or trust. With this setting absent, Hubble uses its usual LuaJIT packer. A bad path or incompatible library raises an error. There is no automatic library search. The expected Linux and Windows filenames are `librex_saver.so` and `rex_saver.dll`. Those builds have not been tested here.
+Only the original script uses this bridge. See the [LuaJIT guide](../docs/luajit.md#use-the-optional-luajit-bridge) for setup and tests.
 
 The bridge copies a single raster into a reusable buffer. One worker runs the same Rust encoder as Dusk. Lua can wait up to its next drawing deadline, move the visible sheets and check input while the worker is busy. It copies the completed command into the waiting sheet's buffer before the worker can reuse it. The worker never calls Lua or writes to the terminal. Shutdown joins it even if a frame was in progress.
 
@@ -103,9 +95,6 @@ For paced replacements, Hubble can also submit a band of rows to the worker. The
 cargo test --locked --manifest-path rust/Cargo.toml --workspace --all-features
 cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
 cargo fmt --manifest-path rust/Cargo.toml --all --check
-luajit tests/encode.lua "$encoder"
-python3 tests/terminal.py --check-motion --stats seed=3 encoder="$encoder"
-python3 tests/terminal.py --frame-edits --check-motion --stats --pane 320x80x8x18 seed=3 scale=0.5 mbps=8 encoder="$encoder"
 ```
 
-The last three commands use the built library above. See [the encoder measurements](../docs/rendering.md) and [the standalone flight checks](../docs/rust-flight.md#check-the-output).
+See [the encoder measurements](../docs/rendering.md) and [the standalone flight checks](../docs/rust-flight.md#check-the-output).

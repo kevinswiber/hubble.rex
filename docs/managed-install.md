@@ -2,6 +2,8 @@
 
 [v0.1.0-preview.1](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.1.0-preview.1) is published. Existing local installations can keep using the [ZIP method](install.md).
 
+Clutch installs the Rust executable. Rex runs the plugin with its built-in Lua. No separate Lua or LuaJIT installation is required.
+
 ## Install once per Rex server
 
 Use a managed Git checkout of Hubble. Remove any competing local Hubble spec or manual Hubble package path from the configuration **after backing it up**. Keep the other screensavers and their options. On Windows provide PowerShell 7 (`pwsh`) on the Rex server's PATH and the matching Visual C++ runtime. On macOS the installer uses the system shell, curl, unzip, shasum and codesign.
