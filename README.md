@@ -2,7 +2,9 @@
 
 An endless zoom through a deep field of galaxies, after the Hubble Space Telescope's pictures of one. It is drawn in your terminal in real pixels, at up to 60 frames a second. Every big galaxy is painted when it comes, so no two are the same, and the view goes right through them.
 
-https://github.com/user-attachments/assets/d5ec4b44-ccb5-47f8-8c08-d1fa2e3316df
+https://github.com/user-attachments/assets/d624b16a-b14a-42e0-8d14-45f2f52dd9e4
+
+*Rendered offline in Rust at 4K and shown here at 1440p60. The clip starts 7.5 seconds into `hubble-hd scene=field seed=101`.*
 
 It is a screensaver for [Rex](https://www.superlogical.com/rex/docs) through [screensaver.rex](https://github.com/kevinswiber/screensaver.rex), and it also runs by hand in a terminal. There are two savers:
 
