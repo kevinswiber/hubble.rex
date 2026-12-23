@@ -26,7 +26,7 @@ The [first comparison](rendering-decisions.md#what-the-extra-cpu-buys) found a c
 
 ## 2. Profile the whole path · measured on Mac
 
-The [Rex profile](rex-profile.md) found the largest CPU difference in the server. The foreground measurement also confirmed more regular window changes with Filtered 60. The [measurements](rex-measurements.csv) include an unattached server control.
+The [Rex profile](rex-profile.md) found the largest CPU difference in the server. The foreground measurement also confirmed more regular window changes with Filtered 60. The [measurements](data/rex-measurements.csv) include an unattached server control.
 
 Compare the reference with Filtered 30 at the same scale and Dense 60 at half scale. Hold the pane, seed, speed, scene and upload budget fixed. Include the full pass and report seconds 10–19 separately.
 
@@ -48,7 +48,7 @@ Keep the reference motion and image quality fixed. Use the profile to choose a c
 
 ## 4. Exercise a representative Hubble flight · both orders measured
 
-[`scene=pass`](rust-flight.md#fly-through-a-group-of-galaxies) brings in companions, dust, gas and nearby stars. [Motion and pixel checks](rendering-decisions.md#what-changes-on-a-fly-through) and [an isolated pass](rex-profile.md#through-the-disk) passed. The real plugin launched the command in an isolated floating pane and returned to the parent on dismissal. The Mac comparison ran PNG, shared RGB, shared RGB and PNG in one pane with matched warm-ups. PNG used almost the same CPU first and last. The [window timings](rex-window-measurements.csv) include the slow approach and overlap at 15–18.79 seconds.
+[`scene=pass`](rust-flight.md#fly-through-a-group-of-galaxies) brings in companions, dust, gas and nearby stars. [Motion and pixel checks](rendering-decisions.md#what-changes-on-a-fly-through) and [an isolated pass](rex-profile.md#through-the-disk) passed. The real plugin launched the command in an isolated floating pane and returned to the parent on dismissal. The Mac comparison ran PNG, shared RGB, shared RGB and PNG in one pane with matched warm-ups. PNG used almost the same CPU first and last. The [window timings](data/rex-window-measurements.csv) include the slow approach and overlap at 15–18.79 seconds.
 
 The [second Mac comparison](rex-profile.md#original-luajit-and-rust-in-the-mac-app) ran the original LuaJIT saver first and last around two Rust passes. Rust cut mean peak saver memory from 391 to 17 MiB. Total CPU rose from 97.1% to 106.5% of a core. This gives us a local target of **9.4 percentage points** to recover while keeping the preferred motion. The scenes differ, so compare changes to the Rust flight against the same Rust flight.
 

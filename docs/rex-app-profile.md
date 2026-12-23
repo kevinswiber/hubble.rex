@@ -46,7 +46,7 @@ LuaJIT usually moves crops over images already in the terminal. Around second 11
 
 During seconds 11–13, **five 50 ms intervals contained 66 of LuaJIT's 77 decoder samples.** In 27 of the 40 intervals we saw no decoder sample. Both Rust transfers had decoder samples in every interval. They did more total decoding in those two seconds, with smaller peaks.
 
-| Decoder samples in [50 ms intervals](rex-app-bursts.csv) | LuaJIT | Rust, raw | Rust, compressed |
+| Decoder samples in [50 ms intervals](data/rex-app-bursts.csv) | LuaJIT | Rust, raw | Rust, compressed |
 | --- | ---: | ---: | ---: |
 | Total over two seconds | 77 | 277 | 265 |
 | Most in one interval | 15 | 9 | 9 |
@@ -87,11 +87,11 @@ We started the first warm-up about four seconds after invoking the recorder. Giv
 
 We used Xcode 27.3, checked the loaded arm64 image UUID against the installed app and verified the PID and process start time throughout. We bracketed wall clock readings with `CLOCK_MONOTONIC_RAW` before and after each run. The wall-to-monotonic offset changed by less than 0.014 ms. Subtract its median from the trace's start date, then add each sample time in seconds to put it on the same clock as the launches. Use only rows for that app in the Running state. Each carried 1 ms of weight.
 
-The [data](rex-app-profile.csv) use half-open intervals. `sampled` covers the actual first and last process readings. `interior` covers second 1 up to 30. Other rows are subsets. For each process, interpolate cumulative user plus kernel time between 100 ms readings at each boundary. `prior_app_pct` averages the same launch-relative interval in the two earlier unprofiled runs. Those had a window observer. This profile had none. The [published CPU intervals](rex-complete-cpu.csv) start 7–20 ms after launch, so they give a close approximation.
+The [data](data/rex-app-profile.csv) use half-open intervals. `sampled` covers the actual first and last process readings. `interior` covers second 1 up to 30. Other rows are subsets. For each process, interpolate cumulative user plus kernel time between 100 ms readings at each boundary. `prior_app_pct` averages the same launch-relative interval in the two earlier unprofiled runs. Those had a window observer. This profile had none. The [published CPU intervals](data/rex-complete-cpu.csv) start 7–20 ms after launch, so they give a close approximation.
 
 - `terminal`, `main`, `data_producer`, `nio` and `other_thread` partition the samples by Xcode thread label. `nio` combines labels starting with `NIO-ELT-`.
 - `zlib` and `deflate` include any stack with that routine. `zlib_terminal` and `zlib_main` restrict the first count to a single thread. `texture_replace` includes stacks passing through `IOGPUMetalTexture`'s `replaceRegion:mipmapLevel:withBytes:bytesPerRow:`.
 - Columns ending in `_self` use the innermost frame only. `rex_self` includes all code in the app image, including the decoder. `unknown_self` covers missing stacks or image information. Keep these samples in the denominator.
-- [Decoder bursts](rex-app-bursts.csv) use 40 successive 50 ms intervals from 11,000 ms since launch, one count per stack containing the outer zlib routine. The columns sum to the three `uploads` rows' `zlib` counts.
+- [Decoder bursts](data/rex-app-bursts.csv) use 40 successive 50 ms intervals from 11,000 ms since launch, one count per stack containing the outer zlib routine. The columns sum to the three `uploads` rows' `zlib` counts.
 
 One setup check found an 88-column pane and stopped before playback. An earlier recording stopped after raw Rust when we required every upload to be placed on dismissal. [Hubble checks for input between these steps](https://github.com/kevinswiber/hubble.rex/blob/18fcc0c210291dd2c92f4a0799b82d569a611dc3/rust/terminal/src/bin/hubble-hd/present.rs#L244-L255). The partial recording did not finish saving. We excluded it, checked the corrected rule against its counters and ran one complete series. Both Rust trials in that series sent 60.00 fresh images/s with no late sender intervals, unplaced uploads or resizes.

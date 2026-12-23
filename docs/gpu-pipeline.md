@@ -349,7 +349,7 @@ The readings of what stays after a device opens came the next morning. The Mac h
 
 ### Read the columns
 
-In [gpu-pipeline.csv](gpu-pipeline.csv), one row per flight in the order they flew:
+In [gpu-pipeline.csv](data/gpu-pipeline.csv), one row per flight in the order they flew:
 
 - `run`, `label`, `series`, `setting` and `gpu` name the flight. `first_sample_us` is the first sample's time after launch.
 - `saver_pct`, `server_pct`, `app_pct`, `rex_pct` and `sum_pct` are shares of one core over `span_us`, the first 45 seconds of sampling. `steady_pct` leaves out the first second. `flight_saver_pct` and its neighbors cover `flight_span_us`, from 0.3 to 69 seconds.
@@ -361,8 +361,8 @@ In [gpu-pipeline.csv](gpu-pipeline.csv), one row per flight in the order they fl
 - `saver_peak_mib` is peak resident memory and `saver_footprint_mib` is the peak footprint, both from the samples.
 - The columns from `pane_px` to `gpu_failed` are the saver's [exit summary](rust-flight.md#read-the-exit-summary) and [the `gpu_` fields](gpu-trial.md#what-the-trial-is). At 30 Hz every interval is over 25 ms, so read `fresh_late` there. `front` is the app in front before and after.
 
-In [gpu-pipeline-cpu.csv](gpu-pipeline-cpu.csv), one row per second of each flight, with each interval's real length in `span_us`. Weight by it.
+In [gpu-pipeline-cpu.csv](data/gpu-pipeline-cpu.csv), one row per second of each flight, with each interval's real length in `span_us`. Weight by it.
 
-In [gpu-pipeline-samples.csv](gpu-pipeline-samples.csv), every sample. `phase` is `idle` or `flight`, and `t_us` counts from the launch in a flight. The other columns are running totals: CPU time and time on performance cores in nanoseconds, energy in nanojoules, instructions and cycles. `saver_rss` and `saver_footprint` are bytes.
+In [gpu-pipeline-samples.csv](data/gpu-pipeline-samples.csv), every sample. `phase` is `idle` or `flight`, and `t_us` counts from the launch in a flight. The other columns are running totals: CPU time and time on performance cores in nanoseconds, energy in nanojoules, instructions and cycles. `saver_rss` and `saver_footprint` are bytes.
 
-In [gpu-pipeline-readings.csv](gpu-pipeline-readings.csv), the slower readings, nine per flight. `reading` names each: two around the idle sample, then the start, 15, 30, 45 and 69 seconds, one after the saver left and one when the battery's minute closed. The GPU columns are each process's GPU time in nanoseconds and the chip's GPU energy in nanojoules. The tick columns are the machine's CPU ticks. The battery columns are its running sum of load in milliwatts, its count of seconds and when it last updated.
+In [gpu-pipeline-readings.csv](data/gpu-pipeline-readings.csv), the slower readings, nine per flight. `reading` names each: two around the idle sample, then the start, 15, 30, 45 and 69 seconds, one after the saver left and one when the battery's minute closed. The GPU columns are each process's GPU time in nanoseconds and the chip's GPU energy in nanojoules. The tick columns are the machine's CPU ticks. The battery columns are its running sum of load in milliwatts, its count of seconds and when it last updated.

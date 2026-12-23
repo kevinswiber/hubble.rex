@@ -22,7 +22,7 @@ The scene changes the trade-off. Between seconds 10 and 19 the stream averaged 2
 
 ## Does Rex refuse these PNGs?
 
-**Rex acknowledged all 27 uploads and all 27 placements.** We replayed the [saved field images](rex-png-acks.csv) with replies enabled on a private Rex server `1.1.0-snapshot.3642`. Each row below covers nine different camera positions. Sizes exclude Base64 and Kitty framing.
+**Rex acknowledged all 27 uploads and all 27 placements.** We replayed the [saved field images](data/rex-png-acks.csv) with replies enabled on a private Rex server `1.1.0-snapshot.3642`. Each row below covers nine different camera positions. Sizes exclude Base64 and Kitty framing.
 
 | Image | Raster | PNG bytes, smallest to largest |
 | --- | ---: | ---: |
@@ -38,7 +38,7 @@ To repeat, use the [phone exports](#where-the-phone-images-get-larger) and [desk
 
 ## Would switching during the flight help?
 
-**Keep the startup choice for now.** In the [one-second samples](rex-stream-windows.csv), PNG used fewer bytes from second 9 up to second 18. Shared RGB used fewer in every other interval. Both shared trials agree on the crossover. The opportunity is concentrated in the four seconds around closest approach.
+**Keep the startup choice for now.** In the [one-second samples](data/rex-stream-windows.csv), PNG used fewer bytes from second 9 up to second 18. Shared RGB used fewer in every other interval. Both shared trials agree on the crossover. The opportunity is concentrated in the four seconds around closest approach.
 
 | Replay of seconds 1–24 | Estimated volume | Peak rate |
 | --- | ---: | ---: |
@@ -79,8 +79,8 @@ The phone comparison changed both the handoff and the number of colors. To isola
 | Nine camera times, seed 3 | Kitty upload bytes | Reduction from full color | RMS error per channel | Channels off by more than 8 | RMS error in change |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Full-color PNG | 3,214,503 | — | 0 | 0% | 0 |
-| [First PNG8 palette](phone-palette.csv) | 1,023,396 | 68.2% | 4.434 | 6.71% | 4.409 |
-| [Updated PNG8 palette](phone-palette-refined.csv) | 1,045,776 | 67.5% | 3.384 | 2.98% | 3.643 |
+| [First PNG8 palette](data/phone-palette.csv) | 1,023,396 | 68.2% | 4.434 | 6.71% | 4.409 |
+| [Updated PNG8 palette](data/phone-palette-refined.csv) | 1,045,776 | 67.5% | 3.384 | 2.98% | 3.643 |
 
 ### Keeping color in bright galaxies
 
@@ -93,7 +93,7 @@ The [offline fit](../rust/terminal/src/bin/hubble-hd/palette.rs) used the first 
 | Kitty upload bytes | 582,446 | 583,201 |
 | RMS error per channel | 4.442 | 3.542 |
 | RMS error in change over 1/30 s | 4.378 | 3.702 |
-| [Bright pixels](phone-highlights.csv) only, RMS error per channel | 10.335 | 5.571 |
+| [Bright pixels](data/phone-highlights.csv) only, RMS error per channel | 10.335 | 5.571 |
 | Bright channels off by more than 8 | 36.37% | 11.75% |
 
 The updated palette reduced overall error on each of the five views. Together their uploads grew **0.13%**. Across all nine they grew **2.19%**. The cost varies by scene. At 23.5 s it rose from 115,739 to 133,583 bytes. At 34 s, a view outside the fit, the share of bright channels off by more than eight fell from 36.72% to 12.59%. At 59.75 s it still reached 19.36%. Use full color if the remaining bands are distracting.
@@ -244,7 +244,7 @@ The adaptive run changed rate once, deliberately skipped 132 ticks and delivered
 
 At fixed 30 Hz, going from 297 × 505 to 260 × 441 cut bytes per upload by 18.3% on average. Hubble sent 298 images instead of 263 and used 1.30 percentage points more of a core. The two runs sampled different poses. We chose 0.21875 halfway between the reference and the [0.1875 phone test](rex-profile.md#did-01875-help-the-phone). That earlier test used shared RGB. We still need to judge the effect on fine stars and galaxy detail with PNG8.
 
-**Method.** One ten-second run per setting in table order on a Mac on AC using renderer source `40326f8`. We held the phone's initial 1219 × 2070 pane size throughout. The [terminal harness](../tests/terminal.py) read at a nominal 20 Mbit/s to put pressure on the writer. This test measures a local pipe. We chose the limit for the experiment. The phone's available bandwidth remains unknown. The local reader produced only one sender interval over 50 ms at the reference setting, compared with 28 in the phone run. The [numbers](phone-reader.csv) distinguish Hubble's fresh image rate from the harness's observed rate. No Rex app, network or screen recorder participated.
+**Method.** One ten-second run per setting in table order on a Mac on AC using renderer source `40326f8`. We held the phone's initial 1219 × 2070 pane size throughout. The [terminal harness](../tests/terminal.py) read at a nominal 20 Mbit/s to put pressure on the writer. This test measures a local pipe. We chose the limit for the experiment. The phone's available bandwidth remains unknown. The local reader produced only one sender interval over 50 ms at the reference setting, compared with 28 in the phone run. The [numbers](data/phone-reader.csv) distinguish Hubble's fresh image rate from the harness's observed rate. No Rex app, network or screen recorder participated.
 
 ```fish
 set reader python3 tests/terminal.py --rust --timing-only --expect-timer --seconds 11 --pane 53x46x23x45 --read-mbps 20 --window 0 2 --window 2 10
@@ -259,7 +259,7 @@ $reader $flight fps=30 scale=0.21875 adaptive=0
 
 **The viewer noticed no stalls or jitter at 0.21875.** All 299 completed updates carried a fresh image. The longest interval between them was 36.447 ms against a 33.333 ms target. At 30 Hz, `fresh_gt25=298` is expected. Look at `fresh_late`, which counts gaps longer than 50 ms at this rate.
 
-These [two iPhone runs](iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 Hz, a ten-second timer and 30 extra traffic samples on 21 December 2026. Both reported one app on built-in Tailscale and started at 1219 × 2070. The [earlier control](#ten-seconds-on-the-iphone) resized twice. The smaller flight kept the same pane size throughout.
+These [two iPhone runs](data/iphone-scale.csv) used Filtered, field seed 3, PNG8, 30 Hz, a ten-second timer and 30 extra traffic samples on 21 December 2026. Both reported one app on built-in Tailscale and started at 1219 × 2070. The [earlier control](#ten-seconds-on-the-iphone) resized twice. The smaller flight kept the same pane size throughout.
 
 | Measurement in run order | 0.25 | 0.21875 |
 | --- | ---: | ---: |
@@ -294,7 +294,7 @@ The large drop in write time could reflect a change in how quickly Rex accepted 
 | 50–60 s | 121,327 | 97,864 | 19.3% |
 | All 240 positions | 115,848 | 93,270 | 19.5% |
 
-We rendered [each camera position](phone-scale.csv) at both scales every 0.25 seconds from 0 through 59.75. Each pair shared the same prepared galaxies, 1219 × 2070 pane and current PNG8 palette. The [offline test](../rust/terminal/src/bin/hubble-hd/field/tests.rs) finishes pending portraits before painting both sizes. It counts the actual upload commands, including Kitty headers and Base64. At 26 seconds they measured 140,069 and 111,446 bytes. The smaller version took fewer bytes at every sampled position.
+We rendered [each camera position](data/phone-scale.csv) at both scales every 0.25 seconds from 0 through 59.75. Each pair shared the same prepared galaxies, 1219 × 2070 pane and current PNG8 palette. The [offline test](../rust/terminal/src/bin/hubble-hd/field/tests.rs) finishes pending portraits before painting both sizes. It counts the actual upload commands, including Kitty headers and Base64. At 26 seconds they measured 140,069 and 111,446 bytes. The smaller version took fewer bytes at every sampled position.
 
 These samples isolate the size of a single upload. The live flights differed in pane resizes, missed ticks and which poses reached the terminal. A real flight also prepares portraits in the background. That explains why a direct comparison needs separate figures for matched uploads, actual sender volume and whole-helper traffic. The chart cannot predict which images a viewer will see or how fast the network must be.
 
@@ -308,7 +308,7 @@ echo "$frames"
 
 ### Can smaller PNG8 files keep exactly the same colors?
 
-**Keep the current level 1 encoder and unfiltered palette indices.** We tried stronger compression on the [18 saved phone frames](rex-png8-coding.csv) from the scale test. Level 8 saved 5.4% of the file bytes at 4.8 times the compression CPU. At 297 × 505 it cost an extra 2.43 ms per image, about 7.3 percentage points of a core at 30 Hz. This measures the codec alone. It gives no traffic or playback result for the iPad.
+**Keep the current level 1 encoder and unfiltered palette indices.** We tried stronger compression on the [18 saved phone frames](data/rex-png8-coding.csv) from the scale test. Level 8 saved 5.4% of the file bytes at 4.8 times the compression CPU. At 297 × 505 it cost an extra 2.43 ms per image, about 7.3 percentage points of a core at 30 Hz. This measures the codec alone. It gives no traffic or playback result for the iPad.
 
 | libdeflate level | PNG bytes across 18 images | Saving | Compression CPU per image |
 | ---: | ---: | ---: | ---: |
@@ -337,7 +337,7 @@ The check used libdeflate 1.26 on the Mac. All 18 level 1 streams matched the or
 
 We compared a new 0.25 run with the first [0.21875 control](rendering-decisions.md#do-repeated-flights-send-the-same-images). Both ran the same `9011bd2` release binary in a simulated 1219 × 2070 terminal on one Mac with seed 3, Filtered, immediate placement, fixed 30 Hz, detail 2 and PNG8. The painter prepared the large galaxies in the background. The two runs took place at different times. We compared **Kitty image command bytes**. Rex, network traffic and the phone display were outside this test.
 
-The [per-position data](phone-scale-timed.csv) includes camera ticks 0 through 897. The smaller scale sent all 898. The larger one missed 73, 664 and 665. Those three cells are blank. Exclude them from both columns before comparing. Each complete placement had one upload, so its size was the increase in `upload_bytes` over the previous trace row. The paired totals were 79,250,582 and 98,399,841 bytes. Substituting the second 0.21875 control gave the same sizes at every position.
+The [per-position data](data/phone-scale-timed.csv) includes camera ticks 0 through 897. The smaller scale sent all 898. The larger one missed 73, 664 and 665. Those three cells are blank. Exclude them from both columns before comparing. Each complete placement had one upload, so its size was the increase in `upload_bytes` over the previous trace row. The paired totals were 79,250,582 and 98,399,841 bytes. Substituting the second 0.21875 control gave the same sizes at every position.
 
 **A long interval can have several causes.** At 0.25 the longest sender gap was 93.478 ms, ending at 22.236 s. One deadline expired and another tick had no fresh image. Of the gap, 92.072 ms passed before the closing tick woke. Its write took 1.385 ms. The image took 70.725 ms to paint but used only 7.269 ms of painter CPU. Those times overlap. We can't tell what delayed the worker or attribute the pause to resolution from this pair. In contrast, the 55.660 ms interval ending at 22.791 s included a 23.392 ms write.
 
@@ -353,7 +353,7 @@ python3 tests/flight_profile.py "$traces/0.25.csv" --gaps-above 50
 
 ### Thirty seconds on the iPhone
 
-**The viewer reported smooth motion through the end, including seconds 20–30.** On 21 December 2026, the [third scale trial](iphone-scale.csv) used Filtered, seed 3, PNG8, 30 Hz and 0.21875 scale. The pane stayed at 1219 × 2070 with one app on built-in Tailscale. The repaired diagnostic counted zero successful Tailscale `data.connect` requests. That count covers the server and cannot establish when the phone presented each image.
+**The viewer reported smooth motion through the end, including seconds 20–30.** On 21 December 2026, the [third scale trial](data/iphone-scale.csv) used Filtered, seed 3, PNG8, 30 Hz and 0.21875 scale. The pane stayed at 1219 × 2070 with one app on built-in Tailscale. The repaired diagnostic counted zero successful Tailscale `data.connect` requests. That count covers the server and cannot establish when the phone presented each image.
 
 Hubble completed 900 ticks and sent 899 fresh images in 30.0015 seconds. The first update finished at 35.2 ms. Just **one of 898 intervals** exceeded 50 ms. It ended 1.989 seconds into the flight, well before the largest images. The 52.870 ms interval included 21.341 ms writing the closing image. The next interval was 13.330 ms. Together they spanned 66.200 ms, close to two periods at 30 Hz. No whole ticks expired and the rate never changed.
 
@@ -363,7 +363,7 @@ Hubble completed 900 ticks and sent 899 fresh images in 30.0015 seconds. The fir
 | Middle | 86,644 | 22.6 |
 | Final | 101,615 | 26.5 |
 
-The [offline series](phone-scale.csv) predicted 88,485 bytes per upload over the first 120 camera positions. The actual mean was **88,564** (79,618,951 bytes over 899 uploads), within 0.1%. The helper's last ten samples averaged 31.8% more traffic than its first ten, close to the 31.6% rise in offline image size. The network intervals follow the sampling clock, so these are approximate window comparisons. The offline results can help pick a demanding scene. They can't predict smooth playback.
+The [offline series](data/phone-scale.csv) predicted 88,485 bytes per upload over the first 120 camera positions. The actual mean was **88,564** (79,618,951 bytes over 899 uploads), within 0.1%. The helper's last ten samples averaged 31.8% more traffic than its first ten, close to the 31.6% rise in offline image size. The network intervals follow the sampling clock, so these are approximate window comparisons. The offline results can help pick a demanding scene. They can't predict smooth playback.
 
 Hubble used 36.89% of one core and spent 2.318 seconds writing. The entire helper sent 86,448,828 bytes in 30.009 seconds, averaging 23.046 Mbit/s with a peak of 28.868 Mbit/s. It sent zero bytes in the preceding interval and 902 in the three following intervals. There was little immediate traffic after exit. These three samples cannot rule out later traffic or a queue on the phone.
 
@@ -376,7 +376,7 @@ python3 tests/rex_traffic.py --observe --after 3 scene=field seed=3 fps=30 scale
 
 ### Can compression keep the sharper image?
 
-**Keep the current PNG8 encoder.** We tried 21 lossless combinations on [nine matched views](phone-compression.csv). Even the smallest 0.25 encoding used 11.9% more bytes in total than 0.21875 and missed its size at all nine positions. No compression time or playback comparison was needed to answer that size question.
+**Keep the current PNG8 encoder.** We tried 21 lossless combinations on [nine matched views](data/phone-compression.csv). Even the smallest 0.25 encoding used 11.9% more bytes in total than 0.21875 and missed its size at all nine positions. No compression time or playback comparison was needed to answer that size question.
 
 | Scale and encoding | Bytes for nine uploads | Change from 0.25 at level 1 |
 | --- | ---: | ---: |
@@ -410,7 +410,7 @@ The offline probe used the same libdeflate 1.27 archive as the Rust build. It ma
 
 With level 6, merging within 16 beat the **828,905 byte** total at 0.21875 by just 0.34%. Three individual frames still cost more. At 23.5 seconds the upload took 112,366 bytes against 104,752. It also took 412,898 changed pixels across the nine views to get there. Only the most destructive black cutoff reached all nine targets at level 1.
 
-**Method.** The [per-view results](phone-shadows.csv) use the decoded indices of the original 297 × 505 PNG8 uploads. Keep black and every color whose largest channel exceeds 64. Visit the other palette entries by increasing RGB sum, breaking ties by original index. Reuse the closest already retained nonblack shadow entry within the named limit on every channel. Minimize squared RGB distance, breaking ties by lower index. Retain the original if none qualify. For the separate black cutoff, map a color to black if its largest channel is at or below the cutoff. Use the same remapping on every image. Keep all 256 colors in the PNG header and the original row order with filter zero. Count the [complete Kitty commands](#can-compression-keep-the-sharper-image). The original nine level 1 streams matched byte for byte before remapping.
+**Method.** The [per-view results](data/phone-shadows.csv) use the decoded indices of the original 297 × 505 PNG8 uploads. Keep black and every color whose largest channel exceeds 64. Visit the other palette entries by increasing RGB sum, breaking ties by original index. Reuse the closest already retained nonblack shadow entry within the named limit on every channel. Minimize squared RGB distance, breaking ties by lower index. Retain the original if none qualify. For the separate black cutoff, map a color to black if its largest channel is at or below the cutoff. Use the same remapping on every image. Keep all 256 colors in the PNG header and the original row order with filter zero. Count the [complete Kitty commands](#can-compression-keep-the-sharper-image). The original nine level 1 streams matched byte for byte before remapping.
 
 An interior pixel counts as a peak when its RGB sum exceeds all eight neighbors. Of 37,654 such pixels, `lost_peaks` counts those no longer strictly brighter after remapping. This measures local contrast. Some peaks are texture and some stars cover many pixels. `squared_change` sums squared channel differences from the original indexed image. This was a size and pixel comparison only. It didn't measure encoding CPU or phone playback.
 
@@ -434,18 +434,18 @@ We noticed the pattern after collection. In these runs, 51 of 53 gaps started wi
 
 The longest gap started 17.073 seconds into the first shared RGB flight. The sampled region went **63.6 ms between changes**. The next three gaps measured **11.3, 9.5 and 12.4 ms**. The same sequence of pixel counts appeared around a 14.1 ms gap with PNG and an 8.9 ms gap on the second shared flight. An average near 60 changes/s can hide uneven timing.
 
-We checked the [saved window timings](rex-window-recovery.csv) for seconds 1–24 of the three traffic trials and the ten earlier Filtered trials. At 60 Hz, updates are due every 16⅔ ms. We counted gaps over 33⅓ ms as long and those below 12.5 ms as short. For each gap we checked the next three, excluding the last three starting positions in each trial.
+We checked the [saved window timings](data/rex-window-recovery.csv) for seconds 1–24 of the three traffic trials and the ten earlier Filtered trials. At 60 Hz, updates are due every 16⅔ ms. We counted gaps over 33⅓ ms as long and those below 12.5 ms as short. For each gap we checked the next three, excluding the last three starting positions in each trial.
 
 | Filtered trials | Long gaps | Next gap short | Short gap within next three | Same test after other gaps |
 |---|---:|---:|---:|---:|
 | Three with visibility checks | 53 | 27 | 52 of 53 (98%) | 2,307 of 4,070 (57%) |
 | Ten earlier, without those checks | 26 | 20 | 24 of 26 (92%) | 5,425 of 13,724 (40%) |
 
-**Short gaps were more common after long ones in both groups.** The three-gap windows overlap, and the earlier [transfer, flight and scale trials](rex-window-gaps.csv) used different builds and settings. The counts describe these recordings. They cannot tell us how many poses a viewer missed.
+**Short gaps were more common after long ones in both groups.** The three-gap windows overlap, and the earlier [transfer, flight and scale trials](data/rex-window-gaps.csv) used different builds and settings. The counts describe these recordings. They cannot tell us how many poses a viewer missed.
 
 **How we matched the scene.** For each [window change](rex-profile.md#did-the-view-change), the observer counted green samples that changed, changed by more than two levels, or were at least 45 in the current image. Take those three counts at four consecutive changes, with the gap in the middle. A match requires the same twelve integers in order exactly once in each of the two trials being compared.
 
-The [53 long gaps](rex-stream-matches.csv) covered 38 distinct sequences. For 50 gaps we found a match in another trial. For 35, at least one matching gap took less than 25 ms. In the CSV, blank trial times mean no unique match. Sequence 38 is the example above. Lowering the change threshold from 20 samples to one preserved every match.
+The [53 long gaps](data/rex-stream-matches.csv) covered 38 distinct sequences. For 50 gaps we found a match in another trial. For 35, at least one matching gap took less than 25 ms. In the CSV, blank trial times mean no unique match. Sequence 38 is the example above. Lowering the change threshold from 20 samples to one preserved every match.
 
 The counts are only a clue. Different images can give the same counts, and the observer can miss a change. In 28 of the 53 gaps we had no intermediate sample. The other 25 included at least one completely unchanged sampled region. A [later flight with numbered poses](pose-tracking.md#what-reached-the-mac-window) saw 66 intervals above 25 ms and no missing numbers. None exceeded 33⅓ ms, so the longer pauses in these earlier runs remain unexplained.
 
@@ -455,5 +455,5 @@ On 21 December 2026 the [test Mac](rex-profile.md) ran the release binary from `
 
 1. Record the server and Mac app PIDs and start times. Before creating a new test pane, list their connected Unix streams with `/usr/sbin/netstat -anv -f unix`. Match reciprocal `Address` and `Conn` values, the two `process:pid` owners and both socket generations. Retain counts only.
 2. Require one new high-volume pair after selecting the test pane. Check for competing traffic and require the same pair throughout. Take deltas for server `txbytes` and app `rxbytes` around each process, with a second reading after exit to check for late bytes. Both endpoints agreed exactly, both idle windows were flat and the pair disappeared after cleanup. Totals include the stream's framing, startup and dismissal.
-3. For the [one-second samples](rex-stream-windows.csv), schedule reads at integer seconds 1 through 24 after launch. Divide each byte difference by the time between the midpoints of those reads. The chart marks each sample at the middle of its nominal second. Window changes use the nominal bounds. MB is one million bytes.
-4. The [trial data](rex-stream-measurements.csv) use the [same process CPU method](rex-profile.md#reproducing-the-viewer-comparison) as the earlier runs. 100% means one core. Totals use unrounded samples and exclude measurement helpers, compositor and GPU. The table uses full runs. Compare the mean of the outer trials with the middle one. The three observations give no estimate of day-to-day variation.
+3. For the [one-second samples](data/rex-stream-windows.csv), schedule reads at integer seconds 1 through 24 after launch. Divide each byte difference by the time between the midpoints of those reads. The chart marks each sample at the middle of its nominal second. Window changes use the nominal bounds. MB is one million bytes.
+4. The [trial data](data/rex-stream-measurements.csv) use the [same process CPU method](rex-profile.md#reproducing-the-viewer-comparison) as the earlier runs. 100% means one core. Totals use unrounded samples and exclude measurement helpers, compositor and GPU. The table uses full runs. Compare the mean of the outer trials with the middle one. The three observations give no estimate of day-to-day variation.

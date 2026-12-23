@@ -22,7 +22,7 @@
 
 During seconds 25–28 the level 1 stream grew to 36.70 MB/s from 16.80 in the opening. Stored blocks needed 60.66 MB/s in both intervals. During the approach, storing the pixels saved Hubble 21.56 points of a core and the server 8.40. The app used 13.85 more. With either transfer the highest one-second total still came **seven seconds before** the approach, while Hubble was preparing galaxies.
 
-Try a deliberately optimistic replay. For each second, average the two `sum_pct` readings per method from the [one-second data](rex-stored-cpu.csv). Pick the smaller in hindsight. Stored wins only in seconds **18, 25, 26 and 27**. Sum the 45 chosen values and divide by the sum for level 1. That would save **1.08%** and add **114.27 MB** in one flight. Switching for just the three approach seconds gives 1.00% and adds 71.88 MB. This assumes instant switches and no effect on later work. We didn't run a mixed stream, and other seeds can put galaxies elsewhere. Keep adaptive control focused on sustained pressure.
+Try a deliberately optimistic replay. For each second, average the two `sum_pct` readings per method from the [one-second data](data/rex-stored-cpu.csv). Pick the smaller in hindsight. Stored wins only in seconds **18, 25, 26 and 27**. Sum the 45 chosen values and divide by the sum for level 1. That would save **1.08%** and add **114.27 MB** in one flight. Switching for just the three approach seconds gives 1.00% and adds 71.88 MB. This assumes instant switches and no effect on later work. We didn't run a mixed stream, and other seeds can put galaxies elsewhere. Keep adaptive control focused on sustained pressure.
 
 ## What happened in each run?
 
@@ -33,7 +33,7 @@ Try a deliberately optimistic replay. For each second, average the two `sum_pct`
 | 3 | Stored | 114.46% | 2,698 / 2,697 | 34.43 ms | 74.53 ms | 14 |
 | 4 | Level 1 | 107.54% | 2,700 / 2,700 | 25.89 ms | 49.74 ms | 9 |
 
-The [matched poses](rex-stored-poses.csv) cover positions 0–2,699 in each flight. Run 3 skipped 1,151 and 1,850 at the sender. The reader missed three sent positions in run 2 and one in run 3. All four flights stayed close to 60 Hz. None resized, changed rate or waited on a shared object. The window reader reads a marker. The [pixel comparison](stored-blocks.md#same-image-in-same-image-out) was separate.
+The [matched poses](data/rex-stored-poses.csv) cover positions 0–2,699 in each flight. Run 3 skipped 1,151 and 1,850 at the sender. The reader missed three sent positions in run 2 and one in run 3. All four flights stayed close to 60 Hz. None resized, changed rate or waited on a shared object. The window reader reads a marker. The [pixel comparison](stored-blocks.md#same-image-in-same-image-out) was separate.
 
 **A long reading gap needn't be a long hold.** The longest one, 74.532 ms, separated the only reading of 1,609 from the first reading of 1,610. The sender placed them 16.687 ms apart. No intervening sample tells us what the window showed. The longest span that actually had repeated readings of one position was 25 ms.
 
@@ -53,10 +53,10 @@ The reader recorded the earlier marker just once in 30 cases and twice in five. 
 
 | 60 Hz series | Flights | Long intervals inside bands | Long intervals outside bands |
 | --- | ---: | ---: | ---: |
-| [Detail](rex-detail-poses.csv) | 4 | 0 / 468 | 1 / 10,327 |
-| [Scale](rex-scale-poses.csv) | 4 | 0 / 468 | 5 / 10,328 |
-| [Transfer](rex-transfers-poses.csv) | 5 | 0 / 390 | 0 / 8,304 |
-| [Level 1 and stored](rex-stored-poses.csv) | 4 | 35 / 465 | 9 / 10,325 |
+| [Detail](data/rex-detail-poses.csv) | 4 | 0 / 468 | 1 / 10,327 |
+| [Scale](data/rex-scale-poses.csv) | 4 | 0 / 468 | 5 / 10,328 |
+| [Transfer](data/rex-transfers-poses.csv) | 5 | 0 / 390 | 0 / 8,304 |
+| [Level 1 and stored](data/rex-stored-poses.csv) | 4 | 35 / 465 | 9 / 10,325 |
 
 Within each run keep rows with `reads > 0`. For consecutive retained rows, count differences in `first_us` greater than two periods (multiply microseconds by 60 and compare with 2,000,000). Classify by the earlier pose. The inside band covers remainders 144 through 156 inclusive after division by 300. Denominators count **all** retained intervals in each region.
 
@@ -64,7 +64,7 @@ The earlier series monitored input but didn't run the same periodic window and c
 
 ### When did the gaps begin relative to the checks?
 
-**At 34 of 36 checks, a long gap began 23–54 ms after the CPU recorder's timestamp.** We recovered the timing from the [CPU readings around each check](rex-stored-checks.csv). The recorder took that timestamp just before reading the process counters and then checking the window and clients. It didn't record when either query started or finished.
+**At 34 of 36 checks, a long gap began 23–54 ms after the CPU recorder's timestamp.** We recovered the timing from the [CPU readings around each check](data/rex-stored-checks.csv). The recorder took that timestamp just before reading the process counters and then checking the window and clients. It didn't record when either query started or finished.
 
 We divided the time around each timestamp into three equal intervals and counted a gap only if every clock offset allowed by that flight put its start in the same interval.
 
@@ -81,10 +81,10 @@ Of those 34 gaps, 33 included over two periods with no sample. All 34 ended befo
 <details>
 <summary>Reproduce the timing bounds and CPU comparison</summary>
 
-1. In the [pose table](rex-stored-poses.csv), find the 44 long intervals as above. In the same run, subtract `latest_us` and `earliest_us` from the earlier pose's `first_us` to get the lower and upper bounds on its start relative to each check timestamp. Count a match if the lower bound is at least the interval start and the upper bound is strictly less than its end. In run 1 at pose 147 the result is 29,703–36,946 µs. Use the next readable pose's `first_us` to check the end against `until_next_us`.
+1. In the [pose table](data/rex-stored-poses.csv), find the 44 long intervals as above. In the same run, subtract `latest_us` and `earliest_us` from the earlier pose's `first_us` to get the lower and upper bounds on its start relative to each check timestamp. Count a match if the lower bound is at least the interval start and the upper bound is strictly less than its end. In run 1 at pose 147 the result is 29,703–36,946 µs. Use the next readable pose's `first_us` to check the end against `until_next_us`.
 2. To recover the bounds, we used the child's [process start time](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_resource.c#L3222) and the window reader's [display timestamps](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime). Both use Mach ticks, 24 per µs on this Mac. The harness read `CLOCK_MONOTONIC_RAW` just before starting the child and again at its first CPU reading. Those two readings bracket the child's [creation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c#L1066) within 7.24–13.63 ms. We assume a constant clock offset within each uninterrupted flight.
 3. For each zero-based `cpu_sample` (25, 75, …, 425), subtract each end of the launch bracket from the recorded timestamp. Add both elapsed times to the child's Mach start time and subtract the reader's first timestamp for pose 0. Round the resulting range outward to whole µs and pad each end by 2 µs for rounding. The published bounds use the same origin as `first_us`. The CPU readings themselves can run late, so use the actual intervals.
-4. From the [run table](rex-stored.csv), multiply `cpu_seconds` by 1,000,000 to get elapsed µs and multiply that by `sum_pct / 100` to get CPU µs. Subtract each run's nine `until_next_us` values from elapsed time and the three CPU columns for those rows from CPU time. Divide the remaining CPU time by remaining elapsed time, then average both runs for each method.
+4. From the [run table](data/rex-stored.csv), multiply `cpu_seconds` by 1,000,000 to get elapsed µs and multiply that by `sum_pct / 100` to get CPU µs. Subtract each run's nine `until_next_us` values from elapsed time and the three CPU columns for those rows from CPU time. Divide the remaining CPU time by remaining elapsed time, then average both runs for each method.
 
 </details>
 
@@ -110,7 +110,7 @@ for run in c1 s1 s2 c2
 end
 ```
 
-Read the [run totals](rex-stored.csv) with three separate time origins.
+Read the [run totals](data/rex-stored.csv) with three separate time origins.
 
 - **CPU.** Read cumulative user plus system time on a 100 ms schedule, starting 7–14 ms after the launcher began spawning the child. Divide differences by elapsed time. The 451 readings cover 45 seconds per run. Sum Hubble, server and app before rounding. Observer CPU averaged 3.62% and 4.36% respectively and is excluded, as are the compositor and GPU. Peak MiB is Hubble's maximum resident size at exit.
 - **Sender.** For each second use the last trace row strictly before its end, subtracting the previous counter or zero. Across all uploads, encode CPU fell from 3.30 to 0.14 ms per image, paint rose from 4.19 to 6.30 ms and write rose from 0.07 to 0.19 ms. The extra 0.9 s lets the reader finish. `overrun_ms` includes startup and polling for exit, 17–22 ms beyond the timer. We didn't time a dismissal key here.

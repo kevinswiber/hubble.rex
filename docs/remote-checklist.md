@@ -21,7 +21,7 @@
 
 ## How large is this stream?
 
-The estimate of 1.3 Gb/s assumes 1.35 million raw RGB pixels, three bytes each, Base64 expansion of 4/3 and 30 images/s. Our iPad image has **205,530 pixels**. The [898-image replay](tablet-larger.csv) used 93,259,199 bytes of inline Kitty uploads, about 104 kB per image. Over a 30-second flight that is **24.9 Mb/s**. The largest 30 consecutive uploads cost **38.9 Mb**. These measure terminal input. Rex can change both the format and size on the way to the viewer.
+The estimate of 1.3 Gb/s assumes 1.35 million raw RGB pixels, three bytes each, Base64 expansion of 4/3 and 30 images/s. Our iPad image has **205,530 pixels**. The [898-image replay](data/tablet-larger.csv) used 93,259,199 bytes of inline Kitty uploads, about 104 kB per image. Over a 30-second flight that is **24.9 Mb/s**. The largest 30 consecutive uploads cost **38.9 Mb**. These measure terminal input. Rex can change both the format and size on the way to the viewer.
 
 **What would 15 Hz buy?** Keep just the even or just the odd slots in the [larger tablet replay](tablet-resolution.md#reproduce-the-comparison) at 0.2925. The 449 uploads total 46,618,904 or 46,640,295 bytes respectively. Either selection would cost about 12.4 Mb/s over 30 seconds, with 19.4 Mb in the busiest 15 consecutive uploads. This estimates the cost of sampling the same flight at half rate. The actual 15 Hz renderer could choose different images and we haven't measured motion on the iPad at that rate.
 
@@ -62,7 +62,7 @@ For the [offline replay](../rust/terminal/src/bin/hubble-hd/field/tests/focus.rs
 | 16 × 16 | 10,663 / 740,025 | 1.13% | 0.34% | 813 |
 | 32 × 32 | 569 / 198,237 | 0.052% | 0.016% | 220 |
 
-The [totals](tablet-reuse.csv) group transitions by the arriving slot, with the end exclusive. The busy interval overlaps the final group. Each `tiles_N` counts unchanged tiles at the same coordinates and `area_N` counts their pixels, clipping right and bottom tiles to their real sizes. The area counts exclude framing, merging, compression and the cost of keeping a second image up to date. They cannot predict byte savings. Smaller tiles can leave thousands of changes per step just when the image costs most.
+The [totals](data/tablet-reuse.csv) group transitions by the arriving slot, with the end exclusive. The busy interval overlaps the final group. Each `tiles_N` counts unchanged tiles at the same coordinates and `area_N` counts their pixels, clipping right and bottom tiles to their real sizes. The area counts exclude framing, merging, compression and the cost of keeping a second image up to date. They cannot predict byte savings. Smaller tiles can leave thousands of changes per step just when the image costs most.
 
 To reproduce, run this from the repository root. Use seed 3, normal speed, `crowd=0.5`, the standard palette and the 30 Hz camera grid built into the test. Slot zero supplies the first reference image.
 

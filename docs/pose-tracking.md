@@ -26,10 +26,10 @@ Both marks are **diagnostic only**. They change pixels and compression. Leave th
 
 | Example | Poses | Sender | Between changes | Span of repeated readings |
 | --- | --- | ---: | ---: | ---: |
-| [Mac scale test, run 4](rex-scale-poses.csv) | 2454 → 2455 | 16.700 ms | 39.405 ms | 0 ms |
-| [Mac scale test, run 2](rex-scale-poses.csv) | 2122 → 2123 | 16.686 ms | 27.985 ms | 18.942 ms |
-| [iPad recording](ipad-poses.csv) | 680 → 682 | 68.971 ms | 183.334 ms | 166.667 ms |
-| [iPhone recording](iphone-poses.csv) | 819 → 821 | 66.656 ms | 3,586.667 ms | 3,570.000 ms |
+| [Mac scale test, run 4](data/rex-scale-poses.csv) | 2454 → 2455 | 16.700 ms | 39.405 ms | 0 ms |
+| [Mac scale test, run 2](data/rex-scale-poses.csv) | 2122 → 2123 | 16.686 ms | 27.985 ms | 18.942 ms |
+| [iPad recording](data/ipad-poses.csv) | 680 → 682 | 68.971 ms | 183.334 ms | 166.667 ms |
+| [iPhone recording](data/iphone-poses.csv) | 819 → 821 | 66.656 ms | 3,586.667 ms | 3,570.000 ms |
 
 **Look inside the interval.** The report's `sample_gap_ms` is the largest gap between adjacent timestamps in the original sample stream, including repeated and unreadable markers. For example, a 60 ms transition could be two samples 60 ms apart or four samples 20 ms apart with the first pose repeated. Only the second has readings that show the earlier pose persisted. The compact CSV drops intermediate timestamps, so retain the original samples for this check.
 
@@ -49,9 +49,9 @@ For each change, take the last old reading and the first new reading. The change
 
 | Matched observations | Eligible pairs | Apparent delays followed by catch-up | Fit one delay | Largest separation |
 | --- | ---: | ---: | ---: | ---: |
-| [Mac window](rex-poses.csv), 60 Hz sender | 1,452 | 75 | 70 | 1.237 ms at pose 784 |
-| [iPad recording](ipad-poses.csv), 30 Hz sender | 843 | 101 | 72 | 14.104 ms at pose 43 |
-| [Earlier iPhone recording](iphone-poses.csv), 30 Hz sender | 328 | 25 | 0 | 2,851.658 ms at pose 813 |
+| [Mac window](data/rex-poses.csv), 60 Hz sender | 1,452 | 75 | 70 | 1.237 ms at pose 784 |
+| [iPad recording](data/ipad-poses.csv), 30 Hz sender | 843 | 101 | 72 | 14.104 ms at pose 43 |
+| [Earlier iPhone recording](data/iphone-poses.csv), 30 Hz sender | 328 | 25 | 0 | 2,851.658 ms at pose 813 |
 
 For the Mac, combine consecutive rows of each pose into first and last `window_us` readings. There were no unreadable samples inside that flight. Both mobile recordings already use the [export format](#export-the-matched-poses). The earlier Mac table [below](#what-reached-the-mac-window) counts long intervals above 1½ periods, a different threshold.
 
@@ -71,7 +71,7 @@ For the Mac, combine consecutive rows of each pose into first and last `window_u
 
 The [four-pose test](#could-sampling-alone-explain-a-stutter) misses the event at 680 because 681 has no reading. Use a second check. For each pair of successive **observed** positions, subtract the sender's time between those same positions from the span of repeat readings of the first one. Include every intervening send. Exclude unreadable intervals and the gap from the final repeat to the next new image. A gap with only one reading of the old image contributes no positive excess.
 
-Three intervals exceeded one extra 30 Hz period (33⅓ ms) in the [iPad timing table](ipad-poses.csv).
+Three intervals exceeded one extra 30 Hz period (33⅓ ms) in the [iPad timing table](data/ipad-poses.csv).
 
 | Poses | Between sends | Between first readings | Span of repeats | Extra time in repeats |
 | --- | ---: | ---: | ---: | ---: |
@@ -83,9 +83,9 @@ Each included at least one 50 ms interval between movie samples. A recorder can 
 
 | Observer | Extra time over one target period | Largest excess |
 | --- | ---: | ---: |
-| [Mac window](rex-poses.csv), 60 Hz | 0 of 1,454 | 2.050 ms |
-| [iPad movie](ipad-poses.csv), 30 Hz | 3 of 873 | 97.696 ms |
-| [Earlier iPhone movie](iphone-poses.csv), 30 Hz | 333 of 629 | 3,503.344 ms |
+| [Mac window](data/rex-poses.csv), 60 Hz | 0 of 1,454 | 2.050 ms |
+| [iPad movie](data/ipad-poses.csv), 30 Hz | 3 of 873 | 97.696 ms |
+| [Earlier iPhone movie](data/iphone-poses.csv), 30 Hz | 333 of 629 | 3,503.344 ms |
 
 The flights used different settings and capture methods. Use these figures to distinguish an occasional repeat from sustained delay. The threshold is a reporting convention. The viewer's smooth rating is a reason to avoid reducing quality on the strength of an isolated repeat or late frame.
 
@@ -94,7 +94,7 @@ The flights used different settings and capture methods. Use these figures to di
 The pane stayed at 1600 × 2160 with 390 × 527 images. The [command](../tests/placement.py) used the Filtered field, seed 3, 30 Hz, standard PNG8, scale 0.2925, `crowd=0.5`, immediate placement and no adaptation. The sender reported 30.001 Hz, 91,775,011 upload bytes, 40.3% Hubble CPU, eight long then short pairs and no expired ticks.
 
 - We matched all 1,534 displayable HEVC samples against their presentation timestamps on a 1/600 s clock. Two additional packets carried the discard flag. We read 1,398 markers in order with no unreadable samples inside the match. The 135 samples before it and one after it had no readable marker.
-- [The export](ipad-poses.csv) contains 887 sends from 12 through 898. The movie showed 874 distinct positions. Thirteen inside the range went unobserved. The first 12 sends lie outside the match. Missing observations cannot establish dropped frames.
+- [The export](data/ipad-poses.csv) contains 887 sends from 12 through 898. The movie showed 874 distinct positions. Thirteen inside the range went unobserved. The first 12 sends lie outside the match. Missing observations cannot establish dropped frames.
 - To reproduce the tables, use [`--summary`](#read-the-comparison) at the original rate. From an [export](#export-the-matched-poses), take adjacent rows with readings and skip pairs where the second has nonzero `unknown_before`. Subtract the difference in `sender_us` from the first row's `last_us - first_us`. Count differences strictly greater than one period. The Mac data require grouping window samples by pose first.
 - For the chart, align the first readings of 680. The five readings in the movie fell at 0, 16.667, 66.667, 116.667 and 166.667 ms. The remaining dots use first readings through 687. Only the endpoints of a repeat survive in the CSV.
 
@@ -130,7 +130,7 @@ The effect also occurred between consecutive poses. The recording took 2.902 sec
 
 On 21 December 2026 we matched a portrait iPhone screen recording to the single 30 Hz Hubble trace in the corresponding time window. The requested flight used the Rust field, seed 3, normal speed, Filtered 0.25 and PNG8. The trace records a 1219-pixel-wide pane with heights 2205, 1215 and 2070. The two size changes occurred at 0.100 and 2.103 s. The camera skipped slots 3, 62 and 63 around those changes. We checked the trace against the 30 Hz grid and every readable number against the trace. Numbers restart at zero, so keep each recording with its own trace.
 
-- The [timing table](iphone-poses.csv) includes every new image sent from pose 1 through 897. Sender poses 0 and 898 fall outside the match. `sender_us` measures time since the first matched write. `first_us` and `last_us` measure time since the first matched video sample. To reproduce the chart, plot each readable row's `sender_us` against `first_us` and hold the value until the next row with a reading.
+- The [timing table](data/iphone-poses.csv) includes every new image sent from pose 1 through 897. Sender poses 0 and 898 fall outside the match. `sender_us` measures time since the first matched write. `first_us` and `last_us` measure time since the first matched video sample. To reproduce the chart, plot each readable row's `sender_us` against `first_us` and hold the value until the next row with a reading.
 - `reads` includes the first reading. Blank times mean the pose had no readable sample. There are 263 such poses inside the match. A missing observation alone cannot prove a dropped frame. `unknown_before` counts unreadable samples before a new number. All ten were between 61 and 64. The 6,876 readable samples were in order.
 - For each clock, subtract consecutive times. Use every sender time and only nonblank first readings from the recording. Use nearest-rank percentiles and exclude repeats of 897 after its first reading. To inspect a long recording interval, check **every** sender interval between the two numbers.
 - The original HEVC stream used a 1/600 s clock. All 7,582 decoded video timestamps matched the presentation timestamps of the displayable packets. One final packet carried the discard flag. We retained the original timing, including repeats. Successive video timestamps were at most 25 ms apart inside the matched span. The recording cannot establish when the screen physically refreshed.
@@ -154,7 +154,7 @@ On 21 December 2026 we matched a portrait iPhone screen recording to the single 
 
 Of those 66 long window intervals, 26 contained at least one extra reading of the previous pose. The other 40 had no intermediate sample. **42 of 66** were followed immediately by a step below 12.5 ms, compared with **113 of 1,387** other intervals with a successor. Both clocks covered almost the same total time. Averages hide this pattern.
 
-**How to check it.** The [matched samples](rex-poses.csv) contain one row per readable observation. `sender_us` counts microseconds from the first placement and `window_us` from the first readable observation. Their origins differ. Take the first row of each pose before differencing either column. The 95th percentile uses the nearest rank. To count repeat readings, keep all 1,767 rows. `tick` joins to the original sender trace. No absolute timestamps, client identifiers or screen content are included.
+**How to check it.** The [matched samples](data/rex-poses.csv) contain one row per readable observation. `sender_us` counts microseconds from the first placement and `window_us` from the first readable observation. Their origins differ. Take the first row of each pose before differencing either column. The 95th percentile uses the nearest rank. To count repeat readings, keep all 1,767 rows. `tick` joins to the original sender trace. No absolute timestamps, client identifiers or screen content are included.
 
 **Conditions.** On 21 December 2026 we ran the renderer from `40326f8` and the reader from `4d7c9e7` on one Mac on AC power. Rex server `1.1.0-snapshot.3640` and Mac app `1.0.2-snapshot.2489` used a 120 Hz display. A temporary foreground pane measured 88 × 31 cells or 2376 × 1705 pixels. The Mac was the owner and sole size requester at both boundaries. We found no occlusion at those checks and made no window queries during the observation.
 
@@ -280,7 +280,7 @@ python3 tests/pose_profile.py "$lab/flight.csv" "$lab/samples.csv" --csv > "$lab
 - `sender_us` measures time since the first matched placement. `first_us` and `last_us` measure time since the first matched reading on the observer's own clock. Difference successive times **within** each clock. Subtracting one clock from the other can't give end-to-end latency.
 - `reads` includes repeats. `unknown_before` counts unreadable samples since the first reading of the previous distinct position, including those between repeats. It excludes samples outside the matched range.
 
-The [Mac detail comparison](rex-profile.md#did-detail-change-motion) adds a run number and restricts all four [exports](rex-detail-poses.csv) to the same camera range. Check both gaps in time and gaps in coverage. The one missing observation occurred during a short interval.
+The [Mac detail comparison](rex-profile.md#did-detail-change-motion) adds a run number and restricts all four [exports](data/rex-detail-poses.csv) to the same camera range. Check both gaps in time and gaps in coverage. The one missing observation occurred during a short interval.
 
 ## Read the comparison
 

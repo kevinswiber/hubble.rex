@@ -254,7 +254,7 @@ On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Ma
 | Saver CPU as a share of one core | 39.80% | 50.48% |
 | Peak resident memory | 15 MiB | 119 MiB |
 
-The [run records](field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage. A separate [two-minute iPhone observation](rex-profile.md#an-iphone-viewing-the-full-field) illustrates how resizing can add updates without adding images.
+The [run records](data/field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage. A separate [two-minute iPhone observation](rex-profile.md#an-iphone-viewing-the-full-field) illustrates how resizing can add updates without adding images.
 
 These two timed runs preceded the [memory changes](rendering-decisions.md#how-long-do-we-need-the-textures). The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. The [follow-up](#same-flight-with-smaller-maps) uses a fresh control with those changes already in place.
 
@@ -262,7 +262,7 @@ Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the s
 
 ### Same flight with smaller maps
 
-**Keep detail 2.** A [smaller representation of the star maps](rendering-decisions.md#smaller-maps-with-the-same-stars) saves memory without changing the reference images. We repeated the 45-second field test on the same Mac on battery, control first, using the same pane dimensions and settings as above. Each process started fresh after its own 1.35-second check. The [terminal records](field-terminal.csv) include both checks.
+**Keep detail 2.** A [smaller representation of the star maps](rendering-decisions.md#smaller-maps-with-the-same-stars) saves memory without changing the reference images. We repeated the 45-second field test on the same Mac on battery, control first, using the same pane dimensions and settings as above. Each process started fresh after its own 1.35-second check. The [terminal records](data/field-terminal.csv) include both checks.
 
 | Local pseudo-terminal | Previous schedule and dust changes already in place (`8c7efc3`) | New sampler and star maps (`322a6a4`) |
 | --- | ---: | ---: |
@@ -280,7 +280,7 @@ The new run used less memory. CPU was close and the worst gaps grew. The [gap co
 
 The [updated sampler and cloud table](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu) saved 12.7% of drawing CPU in the desktop pose test. **The whole sender was about even at the phone settings.** On the same M4 Max on AC power, we ran the previous release (`538fccb`, A) and the updated one (B) through the local test terminal. Each used seed 3, the full field, detail 2, 30 Hz, PNG8, 0.21875 scale, no rate adaptation and a 1219 × 2070 pane. Each started in a fresh process after a short payload check of each build.
 
-| [Run order](field-phone-terminal.csv) | Saver CPU, one core | Fresh images/s | Gaps over 50 ms | Longest gap | Write ending that gap | Next interval |
+| [Run order](data/field-phone-terminal.csv) | Saver CPU, one core | Fresh images/s | Gaps over 50 ms | Longest gap | Write ending that gap | Next interval |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A1 | 41.39% | 29.97 | 1 | 81.958 ms | 49.346 ms | 17.633 ms |
 | B1 | 40.64% | 30.00 | 4 | 57.733 ms | 25.391 ms | 7.583 ms |
@@ -300,7 +300,7 @@ $trial --timing-only --seconds 31 --window 0 10 --window 10 20 --window 20 30 $p
 
 ### How much memory can detail save?
 
-We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, first in order 1, 0, 2 and then in order 2, 0, 1 after two memory changes. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame. These are the [updated results](field-resources.csv) at `906656a`.
+We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, first in order 1, 0, 2 and then in order 2, 0, 1 after two memory changes. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame. These are the [updated results](data/field-resources.csv) at `906656a`.
 
 | Detail | Texture side | Peak test RSS | CPU for eight textures | Mean CPU per frame |
 | --- | ---: | ---: | ---: | ---: |
@@ -341,9 +341,9 @@ end
 echo $frames
 ```
 
-To measure resident memory on macOS, use the **test executable** printed after `Running unittests`, excluding Cargo and the compiler. For each tier we ran `/usr/bin/time -l` around that executable with `--ignored --exact --nocapture --test-threads=1 field::tests::profile_field`. Divide maximum resident bytes by 1,048,576. [The pose data](field-poses.csv) records CPU nanoseconds and RGB checksums. Sum `portrait_ns` where `portraits` is nonzero. Per-frame CPU adds `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`. Planning, previews, frame allocation and checksums are outside that sum.
+To measure resident memory on macOS, use the **test executable** printed after `Running unittests`, excluding Cargo and the compiler. For each tier we ran `/usr/bin/time -l` around that executable with `--ignored --exact --nocapture --test-threads=1 field::tests::profile_field`. Divide maximum resident bytes by 1,048,576. [The pose data](data/field-poses.csv) records CPU nanoseconds and RGB checksums. Sum `portrait_ns` where `portraits` is nonzero. Per-frame CPU adds `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`. Planning, previews, frame allocation and checksums are outside that sum.
 
-To repeat the [tablet painting test](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies), run the same camera at the iPad pane size of 1600 × 2160 and scale 0.25. The 333 × 450 RGB samples precede PNG8 encoding. Compare the RGB checksums to [the tablet reference](field-tablet.csv). Use a separate directory if exporting stills, since both profiles use the same filenames.
+To repeat the [tablet painting test](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies), run the same camera at the iPad pane size of 1600 × 2160 and scale 0.25. The 333 × 450 RGB samples precede PNG8 encoding. Compare the RGB checksums to [the tablet reference](data/field-tablet.csv). Use a separate directory if exporting stills, since both profiles use the same filenames.
 
 ```fish
 cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::profile_tablet_field -- --ignored --exact --nocapture --test-threads=1

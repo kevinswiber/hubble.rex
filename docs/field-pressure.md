@@ -48,7 +48,7 @@ On 22 December 2026, a private pseudo-terminal on an M4 Max Mac on AC power ran 
 | `crowd=0.5` | 58.84 MB | 20.67% | 39.90% |
 | `stars=0` | 74.09 MB | 0.12% | 41.61% |
 
-The [898 positions](field-pressure-poses.csv) matched across all three runs. The sparser background took fewer bytes at every one. It saved 26.5% over the opening ten camera seconds, 22.8% over the next ten and 14.6% over the last ten. During seconds 23–27 it saved just 10.8%. The five foreground stars had little impact on size. `through` controls a different population during close passages and stayed fixed.
+The [898 positions](data/field-pressure-poses.csv) matched across all three runs. The sparser background took fewer bytes at every one. It saved 26.5% over the opening ten camera seconds, 22.8% over the next ten and 14.6% over the last ten. During seconds 23–27 it saved just 10.8%. The five foreground stars had little impact on size. `through` controls a different population during close passages and stayed fixed.
 
 ### Does a slow reader trigger the right change?
 
@@ -82,7 +82,7 @@ We captured two four-second runs with `adaptive=crowd`. One reader ran freely. T
 
 ## Did the controller overcorrect?
 
-**Neither order showed repeated switching.** In each [live pair](rex-field-pressure.csv) the fade happened once, near the start. All four flights kept the 30 Hz target. The byte budget could still stretch the time between updates as each image changed size.
+**Neither order showed repeated switching.** In each [live pair](data/rex-field-pressure.csv) the fade happened once, near the start. All four flights kept the 30 Hz target. The byte budget could still stretch the time between updates as each image changed size.
 
 In the first pair the viewer saw one stall in the middle with rate control alone. They noticed the fade on the second flight and found it natural. Motion felt steadier overall despite about eight mild stutters with no apparent skips. In reverse, **both looked pretty smooth**. The first flight, this time with fading, might have looked a little cleaner. The viewer was unsure.
 
@@ -108,7 +108,7 @@ These extra diagnostics arrived after the first pair. Blank fields in the CSV in
 
 **Could we have faded fewer galaxies?** In [fixed renders at three densities](field-density.md#how-does-density-change-the-tablet-image), 125 of the first 300 images fit the allowance at three-quarter density, versus all 300 at half density. No setting fit during seconds 23–27. The smallest half-density upload was 45,330 bytes, above the 37,500-byte threshold for restoring the rest. Neither pair tested recovery.
 
-**Would restoring detail immediately trigger another cut?** Divide `half_bytes` by `full_bytes` at each of the [898 matching positions](field-pressure-poses.csv). That ratio ranged from 70.0% to 91.0%. If a higher cap let the half-density charge meet the 60% recovery threshold at any of those positions, the full charge there would use at most about 86% of the allowance (60% divided by 70%). The next part of the course, a different seed or a slow write could still change the answer.
+**Would restoring detail immediately trigger another cut?** Divide `half_bytes` by `full_bytes` at each of the [898 matching positions](data/field-pressure-poses.csv). That ratio ranged from 70.0% to 91.0%. If a higher cap let the half-density charge meet the 60% recovery threshold at any of those positions, the full charge there would use at most about 86% of the allowance (60% divided by 70%). The next part of the course, a different seed or a slow write could still change the answer.
 
 Prefer fading first when starting at full density and deliberately limiting terminal uploads to 15 Mb/s on this course. Keep the regular iPad profile uncapped. The viewer later preferred [fixed half density](field-density.md#how-does-density-change-the-tablet-image) in a still comparison. To keep that look, use `crowd=0.5` with adaptation off or rate control alone.
 
@@ -179,6 +179,6 @@ for policy in 1 crowd
 end
 ```
 
-The [run and window table](field-pressure.csv) uses decimal bytes for the Kitty uploads associated with fresh images. `fresh_hz` divides the number of intervals by the time between first and last fresh placement. CPU is the change in CPU time divided by elapsed time between the first and last trace ticks, as a percentage of one core. Full runs include the final timer tick. Subsets use elapsed seconds including the start and excluding the end. Both ends of each gap must fall inside. `gt50ms` includes intentional half-rate intervals. Transition times, skipped ticks and expired ticks are reported only for whole runs. `--trace` records the density transitions and fade. Use `--stats` separately for pressure counts.
+The [run and window table](data/field-pressure.csv) uses decimal bytes for the Kitty uploads associated with fresh images. `fresh_hz` divides the number of intervals by the time between first and last fresh placement. CPU is the change in CPU time divided by elapsed time between the first and last trace ticks, as a percentage of one core. Full runs include the final timer tick. Subsets use elapsed seconds including the start and excluding the end. Both ends of each gap must fall inside. `gt50ms` includes intentional half-rate intervals. Transition times, skipped ticks and expired ticks are reported only for whole runs. `--trace` records the density transitions and fade. Use `--stats` separately for pressure counts.
 
-The fixed trials used the renderer at `871a6c6` and reused the full-density [tablet baseline](tablet-scale.csv) for scale 0.21875. Join its bytes and checksums with the [density comparison](field-pressure-poses.csv) by `pose_us`. The slow-reader runs used the development build before the counter and rounding changes. The budget comparison and four-second captures used the release build of `783b33a`. Scheduling on another host can change which frames make it through.
+The fixed trials used the renderer at `871a6c6` and reused the full-density [tablet baseline](data/tablet-scale.csv) for scale 0.21875. Join its bytes and checksums with the [density comparison](data/field-pressure-poses.csv) by `pose_us`. The slow-reader runs used the development build before the counter and rounding changes. The budget comparison and four-second captures used the release build of `783b33a`. Scheduling on another host can change which frames make it through.

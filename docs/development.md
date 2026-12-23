@@ -33,6 +33,6 @@ cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
 | `docs/rust-flight.md` | [Rust flight, motion tests and slow-reader measurements](rust-flight.md) |
 | `docs/rust-field.md` | [Endless Rust field, Rex configuration and full-flight measurements](rust-field.md) |
 | `docs/rendering-plan.md` | [Rendering plan and current progress](rendering-plan.md) |
-| `docs/rendering-decisions.md` | [What we tried and why](rendering-decisions.md), with [full-flight measurements](flight-measurements.csv) |
+| `docs/rendering-decisions.md` | [What we tried and why](rendering-decisions.md), with [full-flight measurements](data/flight-measurements.csv) |
 | `docs/rendering.md` | [Performance comparisons](rendering.md) and [ideas for adapting to load and battery power](rendering.md#can-a-saver-adjust-while-it-runs) |
 | `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |

@@ -127,7 +127,7 @@ details p{max-width:85ch;margin-bottom:11px}
   <summary>How the comparison works</summary>
   <p>Hubble ran on a Mac in a test terminal sized like the 1600 × 2160 iPad pane. Both scales used the Filtered field, seed 3 and immediate placement. Each point counts the bytes in one inline Kitty image upload, including Base64. The smaller images used 19.1% fewer bytes overall.</p>
   <p>The model releases one image every 33⅓ ms. It sends them in order at a constant rate. When an upload takes longer than a frame period, the next one waits. Later frames can catch up. The first chart shows eight times the byte count times 30, in decimal megabits per second. The second shows the accumulated wait before each upload, excluding its own transfer time.</p>
-  <p>There is no adaptation, feedback, frame dropping, network overhead or client decoding in the model. The slider does not change any screensaver settings. <a href="tablet-scale.csv" download>Download all 898 pairs (CSV)</a></p>
+  <p>There is no adaptation, feedback, frame dropping, network overhead or client decoding in the model. The slider does not change any screensaver settings. <a href="data/tablet-scale.csv" download>Download all 898 pairs (CSV)</a></p>
 </details>
 </div>
 </main>
@@ -244,12 +244,12 @@ function show(sizes) {
 
 (async () => {
   try {
-    const response = await fetch('tablet-scale.csv');
+    const response = await fetch('data/tablet-scale.csv');
     if (!response.ok) throw Error('Data unavailable');
     show(readSizes(await response.text()));
   } catch {
     byId('demo').hidden = true;
-    byId('problem').textContent = 'The flight data could not be loaded. Serve this page and tablet-scale.csv together over HTTP or HTTPS.';
+    byId('problem').textContent = 'The flight data could not be loaded. Serve this page and data/tablet-scale.csv together over HTTP or HTTPS.';
     byId('problem').hidden = false;
   }
 })();

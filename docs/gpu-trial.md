@@ -80,7 +80,7 @@ This test runs the job the saver's worker runs for every frame. It paints, encod
 | Phone at 30 Hz, GPU first | `gpu=0` | 9.06 ms | 12.55 ms | 38.89 ms | 27.2% |
 | | `gpu=1` | 4.65 ms | 5.58 ms | 36.78 ms | 13.9% |
 
-The desktop flights use a 2916 × 1705 pane at a 0.375 scale with the shared-memory transfer. The phone flights use a 1219 × 2070 pane at 0.21875 with PNG8. [The rows](gpu-trial-flight.csv) hold every frame.
+The desktop flights use a 2916 × 1705 pane at a 0.375 scale with the shared-memory transfer. The phone flights use a 1219 × 2070 pane at 0.21875 with PNG8. [The rows](data/gpu-trial-flight.csv) hold every frame.
 
 **p99 is the portrait worker.** It paints each portrait on its own thread. While it runs, it adds up to a whole frame period of CPU to every frame it overlaps. It overlapped 111 to 124 of the 2,700 desktop frames and 56 to 61 of the 1,350 phone frames, with either setting. We count a frame as overlapping when other threads used more than 5 ms of CPU during it.
 
@@ -118,7 +118,7 @@ With `gpu=0` the job's elapsed time averaged 5.0 ms at the desktop settings and 
 | 7 | Phone, `gpu=1` | 4.50 | 15.50% | 30.00 | 65.0 ms | 123 MiB | 1,347 of 1,349 | 36.0 ms | 0.87 ms |
 | 8 | Phone, `gpu=0` | 8.02 | 24.35% | 30.00 | 37.0 ms | 90 MiB | | | |
 
-All eight passed the terminal's checks and ended with `gpu_failed=0`. [The runs as a file](gpu-trial-runs.csv) add the saver's other counters.
+All eight passed the terminal's checks and ended with `gpu_failed=0`. [The runs as a file](data/gpu-trial-runs.csv) add the saver's other counters.
 
 **Desktop: 34.0% without and 19.6% with, on average.** The two pairs saved 15.8 and 13.1 points. **Phone: 26.6% without and 17.3% with.** The two pairs saved 9.7 and 8.9 points. The phone runs spread more. Two runs of the same setting differed by 3.6 and 4.4 points.
 
@@ -169,7 +169,7 @@ The three phone pairs, the traced one included, averaged 27.7% without and 17.2%
 
 **PNG8 encoding cost 65% more CPU for the same work.** It went from 0.95 to 1.56 ms per image. The images were the same size, 91,292 and 91,274 bytes each on average. At the desktop settings the encoding stage is a copy into shared memory, and it went from 0.06 to 0.10 ms. We don't know why. With `gpu=1` the worker sleeps while the GPU draws, and [paced frames already cost more than back-to-back ones](gpu-painter.md#a-45-second-flight). A thread that has just slept may resume on a slower core or with a cold cache. That is our guess, and we didn't test it. [The pipeline flights](gpu-pipeline.md#the-phone-settings) later found slower clocks at the phone settings, which would explain part of it.
 
-[The stage figures as a file](gpu-trial-stages.csv) also give each stage's elapsed time.
+[The stage figures as a file](data/gpu-trial-stages.csv) also give each stage's elapsed time.
 
 ## What it costs
 
@@ -283,13 +283,13 @@ The code changed three times, never in what a successful frame does. After the f
 
 ### Read the columns
 
-In [gpu-trial-flight.csv](gpu-trial-flight.csv), one row per frame:
+In [gpu-trial-flight.csv](data/gpu-trial-flight.csv), one row per frame:
 
 - `run` names the settings, the rate and the setting that flew first. `painter` is `cpu` for `gpu=0` and `gpu` for `gpu=1`. `frame` counts from 0, and its camera time is `frame` over the rate.
 - `tick_ns` is the whole process's CPU from the start of the frame's job to the next tick.
 - `thread_ns` and `elapsed_ns` are the calling thread's CPU and the elapsed time of the job. `paint_ns` is the elapsed time of its painting.
 - `gpu_frames`, `gpu_loads`, `gpu_load_ns` and `gpu_wait_ns` are running totals after the frame: frames painted on the GPU, textures made inside frames and their time, and the time spent waiting for the GPU.
 
-In [gpu-trial-runs.csv](gpu-trial-runs.csv), one row per timed run. `build` is `measured` for the code as first measured and `final` for the code after review. `load_before` and `load_after` are one-minute load averages, and we didn't record the second for the later runs. `memory_mib` is the peak resident memory. The other columns are the saver's [exit summary](rust-flight.md#read-the-exit-summary) and the `gpu_` fields above.
+In [gpu-trial-runs.csv](data/gpu-trial-runs.csv), one row per timed run. `build` is `measured` for the code as first measured and `final` for the code after review. `load_before` and `load_after` are one-minute load averages, and we didn't record the second for the later runs. `memory_mib` is the peak resident memory. The other columns are the saver's [exit summary](rust-flight.md#read-the-exit-summary) and the `gpu_` fields above.
 
-In [gpu-trial-stages.csv](gpu-trial-stages.csv), one row per traced run. The `_cpu_ms` columns are CPU per image, and `other_cpu_ms` is the process's CPU less the three stages. `paint_ms`, `encode_ms` and `write_ms` are elapsed time per image. `upload_bytes` is the mean per image. The last four columns are totals for the run.
+In [gpu-trial-stages.csv](data/gpu-trial-stages.csv), one row per traced run. The `_cpu_ms` columns are CPU per image, and `other_cpu_ms` is the process's CPU less the three stages. `paint_ms`, `encode_ms` and `write_ms` are elapsed time per image. `upload_bytes` is the mean per image. The last four columns are totals for the run.

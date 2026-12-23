@@ -25,7 +25,7 @@ Use the actual `pane_px` from `--stats` when repeating this. For two panes above
 
 **Lowering scale alone didn't clear it.** On 22 December the iPad viewer liked the picture at 0.375 but saw frequent, very brief jitters. They saw the same jitter in the follow-up at 0.2925. The earlier [0.375 run at 60 Hz](rex-profile.md#a-remote-ipad-and-a-local-viewer) used the repeating `scene=pass`. The [preloaded clips](tablet-motion.md#what-the-viewer-saw) avoided live delivery. These two new runs used the complete live field.
 
-Both [exit reports](rex-ipad-fixed.csv) cover 30 seconds of seed 3 on a stable 1600 × 2160 pane, with standard PNG8, `crowd=0.5` and immediate placement. Each produced a fresh image on every observed tick from 3 through 900. No expired ticks, worker misses, rate changes or full-period writes were reported.
+Both [exit reports](data/rex-ipad-fixed.csv) cover 30 seconds of seed 3 on a stable 1600 × 2160 pane, with standard PNG8, `crowd=0.5` and immediate placement. Each produced a fresh image on every observed tick from 3 through 900. No expired ticks, worker misses, rate changes or full-period writes were reported.
 
 | Measured at Hubble | First · 0.375 | Second · 0.2925 |
 | --- | ---: | ---: |
@@ -41,13 +41,13 @@ Both [exit reports](rex-ipad-fixed.csv) cover 30 seconds of seed 3 on a stable 1
 
 The smaller image cut terminal bytes **32.6%**. At both sizes the worst interval ended with a longer than usual write and the next interval was short. At 0.2925 the pair took 66.555 ms in total, almost exactly two 30 Hz periods. The usual late counter missed both halves. Subtract `fresh_gt25` from the 897 intervals to count short intervals here. The exit report gives only the longest interval's successor. It cannot tell us how often the two occurred together, or which changes the iPad displayed.
 
-The [offline replay](tablet-larger.csv) reproduced the aggregate upload bytes in each live report. All 898 lengths and pixel checksums at 0.2925 matched the earlier **offline** reference. The two live reports contain no per-image checksums, link traffic or client presentation times. The heaviest 30-image windows began around 25 seconds, well after the longest sender gaps. The viewer didn't give timestamps for individual jitters. The intermediate 0.333 size has only replay data.
+The [offline replay](data/tablet-larger.csv) reproduced the aggregate upload bytes in each live report. All 898 lengths and pixel checksums at 0.2925 matched the earlier **offline** reference. The two live reports contain no per-image checksums, link traffic or client presentation times. The heaviest 30-image windows began around 25 seconds, well after the longest sender gaps. The viewer didn't give timestamps for individual jitters. The intermediate 0.333 size has only replay data.
 
 ## Did steadier placement help on the iPad?
 
 **Keep immediate placement.** The viewer saw similar jitter in both flights of the first pair. They moved to another location and repeated the same comparison. Both flights looked smooth all the way through. The 16 ms setting made Hubble's placements more regular in both places without a visible advantage in either.
 
-On 22 December we ran [`tests/placement.py --ipad`](rust-field.md#compare-placement-times-in-one-pane) twice, immediate first each time. Each flight used 30 seconds of seed 3 at 30 Hz, Filtered, detail 2, normal speed, scale 0.2925, standard PNG8 and `crowd=0.5`. Adaptation and the upload cap were off. The 1600 × 2160 pane stayed at 390 × 527 image samples. The [four reports](rex-ipad-placement.csv) give rounded sender measurements and the viewer's assessment.
+On 22 December we ran [`tests/placement.py --ipad`](rust-field.md#compare-placement-times-in-one-pane) twice, immediate first each time. Each flight used 30 seconds of seed 3 at 30 Hz, Filtered, detail 2, normal speed, scale 0.2925, standard PNG8 and `crowd=0.5`. Adaptation and the upload cap were off. The 1600 × 2160 pane stayed at 390 × 527 image samples. The [four reports](data/rex-ipad-placement.csv) give rounded sender measurements and the viewer's assessment.
 
 | Pair | Placement | Viewer | p95 interval error | Delay then catch-up | Mean tick to flush | Fresh images | Upload |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,14 +72,14 @@ These are **terminal upload bytes** for the same 898 camera positions on seed 3.
 
 | Pane and source | Scale | Palette | Total MB | Peak Mb | MB during seconds 23–27 |
 | --- | ---: | --- | ---: | ---: | ---: |
-| [Phone](phone-tones.csv) | 0.25 | Standard | 78.69 | 30.10 | 14.55 |
+| [Phone](data/phone-tones.csv) | 0.25 | Standard | 78.69 | 30.10 | 14.55 |
 | Phone | 0.25 | Gradient | 62.72 | 23.88 | 11.51 |
-| [Tablet](tablet-resolution.csv) | 0.21875 | Standard | 58.84 | 23.56 | 11.22 |
+| [Tablet](data/tablet-resolution.csv) | 0.21875 | Standard | 58.84 | 23.56 | 11.22 |
 | Tablet | 0.25 | Standard | 72.61 | 29.55 | 14.15 |
-| [Tablet](tablet-tones.csv) | 0.25 | Gradient | 58.15 | 23.38 | 11.15 |
+| [Tablet](data/tablet-tones.csv) | 0.25 | Gradient | 58.15 | 23.38 | 11.15 |
 | Tablet | 0.2925 | Standard | 93.26 | 38.88 | 18.65 |
-| [Tablet](tablet-large-tones.csv) | 0.2925 | Gradient | 74.89 | 30.82 | 14.77 |
-| [Tablet](tablet-larger.csv) | 0.333 | Standard | 114.33 | 48.67 | 23.32 |
+| [Tablet](data/tablet-large-tones.csv) | 0.2925 | Gradient | 74.89 | 30.82 | 14.77 |
+| [Tablet](data/tablet-larger.csv) | 0.333 | Standard | 114.33 | 48.67 | 23.32 |
 | Tablet | 0.375 | Standard | 138.37 | 60.08 | 28.66 |
 
 **Phone.** At the earlier 1219 × 2070 size, gradient saved 20.3% over standard and cost 2.4% more than compact. It used less than standard at every position. In 180 sampled images we counted 386,482 [abrupt brightness steps](tablet-focus.md#how-we-counted-steps-and-changes), down 17% from compact. Standard had only 81,502. That score alone would have missed the viewer's preference. This is a fixed-size replay of the comparison recipe. The live phone settings could differ.
@@ -90,7 +90,7 @@ These are **terminal upload bytes** for the same 898 camera positions on seed 3.
 
 ## Did the sender hold the rate?
 
-The [private terminal](tablet-focus-terminal.csv) tested **standard** at 0.25 (`large`) and then 0.2925 (`fit`) on the 1600 × 2160 pane. Each ran once for 30 seconds on the same Mac with the [same release executable](https://github.com/kevinswiber/hubble.rex/commit/295f33d5d032cdc8f99eaa570ea4d4ef537a4843). Each made 897 placements at 29.97 Hz. Every decoded image matched its offline checksum and upload length. Neither run resized or expired a tick. Each missed one camera position. Compare the full 898-position replay above for byte costs.
+The [private terminal](data/tablet-focus-terminal.csv) tested **standard** at 0.25 (`large`) and then 0.2925 (`fit`) on the 1600 × 2160 pane. Each ran once for 30 seconds on the same Mac with the [same release executable](https://github.com/kevinswiber/hubble.rex/commit/295f33d5d032cdc8f99eaa570ea4d4ef537a4843). Each made 897 placements at 29.97 Hz. Every decoded image matched its offline checksum and upload length. Neither run resized or expired a tick. Each missed one camera position. Compare the full 898-position replay above for byte costs.
 
 | Sender measurement | 0.25 | 0.2925 |
 | --- | ---: | ---: |
@@ -108,7 +108,7 @@ The [shared path](rex-profile.md#a-late-paint-can-still-make-the-tick) can wait 
 
 ## Can different PNG filters preserve standard for fewer bytes?
 
-**Keep the encoder unchanged.** On [eight 333 × 450 views](tablet-filters.csv) standard cost 648,614 bytes. The best fixed alternative saved 172 bytes. Even choosing the best of 12 combinations separately for each picture saved only 1,033 bytes (0.16%). Matching the smaller standard image over the full route would require about 19% savings.
+**Keep the encoder unchanged.** On [eight 333 × 450 views](data/tablet-filters.csv) standard cost 648,614 bytes. The best fixed alternative saved 172 bytes. Even choosing the best of 12 combinations separately for each picture saved only 1,033 bytes (0.16%). Matching the smaller standard image over the full route would require about 19% savings.
 
 For each image, keep the original order or [sort the palette by brightness](rex-traffic.md#can-compression-keep-the-sharper-image) and remap the indices. Use PNG filter None, Sub, Up, Average or Paeth on every row. The sixth choice picks the lowest sum of absolute signed residuals for each row, preferring the earlier filter on ties. Count complete inline Kitty commands. Local libdeflate 1.26 at level 1 reproduced all eight original compressed streams byte for byte. Inflating and reversing the filters and permutations recovered the original indices in all 96 cases.
 

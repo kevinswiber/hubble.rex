@@ -17,13 +17,13 @@ The [server CPU profile](rex-server-profile.md) traces most of the extra work to
 | 3 | 0.333 | 24.86% | 45.29% | 38.62% | 108.77% | 128.10% |
 | 4 | 0.375 | 27.07% | 49.37% | 38.20% | 114.64% | 150.55% |
 
-One core is 100%. In the [run totals](rex-scale.csv), combined CPU fell from 114.75% to 109.81% on average. The relative saving was 3.5% in the first pair and 5.1% in reverse order. Hubble saved 1.74 percentage points of a core and the Rex server saved 3.86. The app used 0.65 points more. Its CPU rose slightly in both pairs. Mean peak memory for the saver barely changed, from 89.29 to 86.88 MiB.
+One core is 100%. In the [run totals](data/rex-scale.csv), combined CPU fell from 114.75% to 109.81% on average. The relative saving was 3.5% in the first pair and 5.1% in reverse order. Hubble saved 1.74 percentage points of a core and the Rex server saved 3.86. The app used 0.65 points more. Its CPU rose slightly in both pairs. Mean peak memory for the saver barely changed, from 89.29 to 86.88 MiB.
 
 ![The combined CPU peak fell from 163.9% at second 26 to 152.4% at second 18. The lines come closest around the texture preparation peak.](rex-scale.svg)
 
 **The busiest second moved.** At 0.375, the combined peak coincided with the server peak in second 26. At 0.333, CPU in that second fell 15.1%. But the earlier burst in second 18, when Hubble prepares two galaxies, now cost more than the close approach. Comparing each run's own peak gives a **7.0% reduction**. The server alone still peaked in second 26 every time.
 
-From 25 up to 28 seconds, server CPU went from 70.63% to 56.60% and Hubble went from 43.45% to 35.77%. Those three seconds accounted for 0.629 of the 2.228 CPU seconds saved on average. In the [one-second measurements](rex-scale-cpu.csv), sum `sum_pct × span_us / 100000000` for seconds 25, 26 and 27 in each run, then compare the means. Repeat for all 45 seconds. The first ten seconds alone showed just a 2.8% reduction in combined CPU.
+From 25 up to 28 seconds, server CPU went from 70.63% to 56.60% and Hubble went from 43.45% to 35.77%. Those three seconds accounted for 0.629 of the 2.228 CPU seconds saved on average. In the [one-second measurements](data/rex-scale-cpu.csv), sum `sum_pct × span_us / 100000000` for seconds 25, 26 and 27 in each run, then compare the means. Repeat for all 45 seconds. The first ten seconds alone showed just a 2.8% reduction in combined CPU.
 
 ### What happened to the frame timing?
 
@@ -44,7 +44,7 @@ Of the 360 intervals per scale ending on poses 1,500 through 1,679, 11 exceeded 
 
 ### How much of the image changed?
 
-The [nine unmarked pairs](field-desktop.csv) use the same fully prepared galaxies, with a second pair one 60 Hz step later at each position. Bilinear enlargement to the same pane models how the two sizes might look. The real viewer can scale differently. All nine reference images matched the earlier [detail 2 checksums](field-poses.csv) in the `final2` rows.
+The [nine unmarked pairs](data/field-desktop.csv) use the same fully prepared galaxies, with a second pair one 60 Hz step later at each position. Bilinear enlargement to the same pane models how the two sizes might look. The real viewer can scale differently. All nine reference images matched the earlier [detail 2 checksums](data/field-poses.csv) in the `final2` rows.
 
 At 25 seconds, the largest difference among these samples, 2.74% of red, green and blue values differed by more than eight levels out of 255. The root mean square difference was 3.20 levels. At six seconds the corresponding values were 1.77% and 2.56 levels. Check the thin dust lanes and small points of light around the spiral before trading resolution for CPU.
 
@@ -54,7 +54,7 @@ The smaller raster also changed less between adjacent frames at all nine positio
 
 On 21 December 2026 we used the [Mac detail procedure](#reproduce-the-mac-detail-comparison) with the same host, Rex versions, release executable and 2916 × 1705 pane. We kept detail 2, seed 3, normal speed, Filtered, 60 Hz and shared RGB. The frames went from 759 × 444 to 674 × 394, reducing local shared memory from 1,010,988 to 796,668 bytes per image. That 21.2% reduction gives no measure of client or network traffic.
 
-Run scales 0.375, 0.333, 0.333, 0.375 with the same warm-up before each. In these runs the CPU samples began 13–20 ms after launch. The observer used 4.1–4.2% of a core, excluded from the totals. The [matched data](rex-scale-poses.csv) cover poses 0 through 2,699. Each row adds the original trace tick and per-update differences of the cumulative paint, encode, write and paint wait counters to the [pose export](pose-tracking.md#export-the-matched-poses). For the pressure check, skip pose 0 and compare `max(paint_us + encode_us, write_us)` to the period.
+Run scales 0.375, 0.333, 0.333, 0.375 with the same warm-up before each. In these runs the CPU samples began 13–20 ms after launch. The observer used 4.1–4.2% of a core, excluded from the totals. The [matched data](data/rex-scale-poses.csv) cover poses 0 through 2,699. Each row adds the original trace tick and per-update differences of the cumulative paint, encode, write and paint wait counters to the [pose export](pose-tracking.md#export-the-matched-poses). For the pressure check, skip pose 0 and compare `max(paint_us + encode_us, write_us)` to the period.
 
 For the [separate image check](../rust/terminal/src/bin/hubble-hd/field/tests.rs), run from the repository root. The optional directory receives 18 PNGs at the original resolutions. The numbers in their names are image width and camera time.
 
@@ -87,7 +87,7 @@ The controlled comparisons ran on an M4 Max, macOS 27.2.1, Rust 1.100.0, Rex ser
 
 ![Per-second CPU curves for both detail levels. In second 18 Hubble uses 75.9% of a core at detail 2 and 42.3% at detail 0. In second 26 the Rex server uses about 76% at either setting.](rex-detail.svg)
 
-**Where did the saving come from?** The [offline flights](field-poses.csv) labeled `final2` and `final0` each prepared eight large textures in six one-second intervals starting at 0, 8, 18, 29, 37 and 44 seconds. In the live comparison, those six intervals accounted for 1.117 of the 1.269 CPU seconds Hubble saved on average. To reproduce that 88% estimate, sum `saver_pct × span_us / 100000000` over the [one-second samples](rex-detail-cpu.csv) in each run, then take the difference between the two means. Repeat for just the six intervals. The offline times come from a separate quarter-second camera grid. This grouping can locate bursts but can't time individual background jobs.
+**Where did the saving come from?** The [offline flights](data/field-poses.csv) labeled `final2` and `final0` each prepared eight large textures in six one-second intervals starting at 0, 8, 18, 29, 37 and 44 seconds. In the live comparison, those six intervals accounted for 1.117 of the 1.269 CPU seconds Hubble saved on average. To reproduce that 88% estimate, sum `saver_pct × span_us / 100000000` over the [one-second samples](data/rex-detail-cpu.csv) in each run, then take the difference between the two means. Repeat for just the six intervals. The offline times come from a separate quarter-second camera grid. This grouping can locate bursts but can't time individual background jobs.
 
 The **Rex server peaked in second 26 in all four runs**, eight seconds after Hubble's own peak. Each image occupied 1,010,988 bytes in shared memory, including through that peak. Server CPU ranged from 75.4% to 78.0% of one core during that second. The [earlier fixed pass](rex-traffic.md#from-the-saver-to-the-mac-app) shows why server-to-app traffic is worth measuring separately. This comparison didn't measure that stream or establish the cause of the peak.
 
@@ -110,7 +110,7 @@ Of 327 distinct poses ending a long interval, 312 did so once, 15 twice and none
 
 ### Did motion suffer when the server was busiest?
 
-**Long gaps didn't cluster at the server peak.** The [Rex server](rex-detail-cpu.csv) had the same three busiest seconds in each flight, in descending order 26, 27 and 25. The earlier [offline field measurements](field-poses.csv) ranked those seconds in the same order for drawing galaxies, passing stars and gas. The [phone PNG8 study](rex-traffic.md#where-the-phone-images-get-larger) also had its largest mean upload in second 26 at both scales. These tests used different image sizes and transfers. The common peak helps us pick a demanding scene but doesn't tell us which operations cost Rex CPU.
+**Long gaps didn't cluster at the server peak.** The [Rex server](data/rex-detail-cpu.csv) had the same three busiest seconds in each flight, in descending order 26, 27 and 25. The earlier [offline field measurements](data/field-poses.csv) ranked those seconds in the same order for drawing galaxies, passing stars and gas. The [phone PNG8 study](rex-traffic.md#where-the-phone-images-get-larger) also had its largest mean upload in second 26 at both scales. These tests used different image sizes and transfers. The common peak helps us pick a demanding scene but doesn't tell us which operations cost Rex CPU.
 
 | Seed 3 camera time | Window intervals | Over 25 ms | Share | Longest |
 | --- | ---: | ---: | ---: | ---: |
@@ -119,7 +119,7 @@ Of 327 distinct poses ending a long interval, 312 did so once, 15 twice and none
 
 The one unobserved pose fell inside those three seconds. The counts describe the spacing of readable samples. Shifting both boundaries by six poses in either direction gives 15 or 16 long gaps. Use seconds 25–28 to test CPU and throughput under load. Check motion over the whole flight.
 
-To reproduce the comparison, group the offline `final2` and `final0` rows by whole camera second. Average `galaxies_ns + passage_ns` over the four positions in each second, independently for each detail level. Use the same grouping for [upload bytes](phone-scale.csv). In each run of the [Mac data](rex-detail-poses.csv), exclude blank observations, then assign each interval to the camera time of its closing pose. Poses 1,500 through 1,679 make up the three-second window. CPU sampling began 6–22 ms after launch, so the alignment with camera time is approximate.
+To reproduce the comparison, group the offline `final2` and `final0` rows by whole camera second. Average `galaxies_ns + passage_ns` over the four positions in each second, independently for each detail level. Use the same grouping for [upload bytes](data/phone-scale.csv). In each run of the [Mac data](data/rex-detail-poses.csv), exclude blank observations, then assign each interval to the camera time of its closing pose. Poses 1,500 through 1,679 make up the three-second window. CPU sampling began 6–22 ms after launch, so the alignment with camera time is approximate.
 
 ### Reproduce the Mac detail comparison
 
@@ -127,8 +127,8 @@ On 21 December 2026 a Mac with an M4 Max, macOS 27.2.1, AC power and a 120 Hz di
 
 1. Use one dedicated foreground pane. Check that the Mac owns it, is its only size requester and has no other window covering it before and after each flight. The reader watches for loss of focus during the run. Keep [window queries outside the timing interval](rex-traffic.md#a-measurement-that-can-introduce-jitter).
 2. In order 2, 0, 0, 2, start a fresh warm-up at the same detail before every measurement. Launch Hubble after the observer signals readiness. Use 3.3 seconds of observation with a 3.9-second timer for each warm-up. Then observe a fresh process for 45.3 seconds with a 45.9-second timer. The extra time keeps the final observed images inside the flight. The marks change pixels, so use separate unmarked stills for judging quality.
-3. Sample cumulative user plus kernel CPU with `proc_pid_rusage` for each process every 100 ms over 45 seconds, checking process start times. The first samples were 6–22 ms after launch. Divide the difference by actual elapsed time. One core is 100%. The [run totals](rex-detail.csv) cover whole processes, including unrelated work. The combined column excludes the observer (4.1–4.3%), WindowServer and GPU. We didn't subtract idle CPU. Saver peak RSS comes from `wait4` across the full timed child.
-4. Match each [sender trace to its observations](pose-tracking.md#export-the-matched-poses). Use the same first 45 seconds of camera motion, poses 0 through 2,699, in each flight. Take successive differences of `sender_us` and separately of nonblank `first_us` in the [matched readings](rex-detail-poses.csv). Each clock starts at its own first match. Use nearest-rank p95. Count a long-then-short pair when a gap over 25 ms is followed immediately by one under 12.5 ms. No unreadable samples occurred between these endpoints.
+3. Sample cumulative user plus kernel CPU with `proc_pid_rusage` for each process every 100 ms over 45 seconds, checking process start times. The first samples were 6–22 ms after launch. Divide the difference by actual elapsed time. One core is 100%. The [run totals](data/rex-detail.csv) cover whole processes, including unrelated work. The combined column excludes the observer (4.1–4.3%), WindowServer and GPU. We didn't subtract idle CPU. Saver peak RSS comes from `wait4` across the full timed child.
+4. Match each [sender trace to its observations](pose-tracking.md#export-the-matched-poses). Use the same first 45 seconds of camera motion, poses 0 through 2,699, in each flight. Take successive differences of `sender_us` and separately of nonblank `first_us` in the [matched readings](data/rex-detail-poses.csv). Each clock starts at its own first match. Use nearest-rank p95. Count a long-then-short pair when a gap over 25 ms is followed immediately by one under 12.5 ms. No unreadable samples occurred between these endpoints.
 
 Run each timed flight in the dedicated pane with a fresh output file. This example uses detail 2.
 
@@ -330,11 +330,11 @@ On 21 December 2026 an M4 Max on AC power running macOS 27.2.1 used the release 
 | 60–90 s | 898 | 100.81 | 11.869 ms | 6 | 78.291 ms | 2 |
 | Whole flight | 2,693 | 110.87 | 9.400 ms | 13 | 78.291 ms | 5 |
 
-The [window totals](phone-sustained.csv) assign each interval and camera step to the time the second image finished, including the two intervals crossing boundaries. This keeps all 2,692 intervals. The usual `--window` summary requires both ends inside. At 30 Hz, p95 error measures absolute deviation from 33⅓ ms. Hubble sent 298.58 MB of Kitty uploads with no expired deadlines. The first image arrived on tick 3. Five more ticks ran without a new image.
+The [window totals](data/phone-sustained.csv) assign each interval and camera step to the time the second image finished, including the two intervals crossing boundaries. This keeps all 2,692 intervals. The usual `--window` summary requires both ends inside. At 30 Hz, p95 error measures absolute deviation from 33⅓ ms. Hubble sent 298.58 MB of Kitty uploads with no expired deadlines. The first image arrived on tick 3. Five more ticks ran without a new image.
 
 **Most of the CPU went to painting.** Hubble used 39.04% of one core. Painting took 28.48 percentage points, encoding 4.90 and writing 1.98. The remaining 3.68 points include other work such as scheduling and placements. The encoder timing includes checksum collection. Painting accounts for about 73% of saver CPU, so it merits attention when reducing compute cost. The longest interval shows why saving painter CPU alone may do little for a pause.
 
-**The final third had the smallest uploads and the largest timing errors.** The [13 late intervals](phone-sustained-gaps.csv) illustrate why a change in byte rate alone is a poor guide to when the sender needs help.
+**The final third had the smallest uploads and the largest timing errors.** The [13 late intervals](data/phone-sustained-gaps.csv) illustrate why a change in byte rate alone is a poor guide to when the sender needs help.
 
 - At 63.348 s, 31.265 ms passed before the closing tick. The tick took 47.026 ms, including a **46.999 ms write** with only 0.600 ms of thread CPU. Every tick in that interval placed an image.
 - At 68.369 s, one intervening tick had no new image. Of 66.172 ms, 64.979 ms passed before the closing tick, which woke just 1.018 ms after its scheduled time. The write took **1.171 ms**. The painter reported 40.988 ms elapsed and 6.715 ms of CPU.
@@ -354,7 +354,7 @@ python3 tests/flight_profile.py "$dir/field.csv" --check-poses 30 1 --gaps-above
 
 **No.** Keeping the recorded timings, the [rate controller](rendering-decisions.md#when-should-the-rate-change) would stay at 30 Hz. A sender gap measures the time between placements. The controller looks for sustained pressure on the producer. These two counts differ.
 
-Of 2,697 ticks after the first placement, [12 would count as late](phone-sustained-pressure.csv). Five ticks had no image ready. In five others, painting plus encoding took at least 33⅓ ms. Two transfers took that long. The worker and writer overlap, so compare the longer of their elapsed times to the period. A missing image and a subsequent slow worker result can count separately.
+Of 2,697 ticks after the first placement, [12 would count as late](data/phone-sustained-pressure.csv). Five ticks had no image ready. In five others, painting plus encoding took at least 33⅓ ms. Two transfers took that long. The worker and writer overlap, so compare the longer of their elapsed times to the period. A missing image and a subsequent slow worker result can count separately.
 
 The [controller](../rust/terminal/src/cadence.rs) needs two consecutive half-second windows with at least 25% late samples in each. These windows start over with the next sample. On this trace, each complete window must contain 15 to 18 samples. Two windows would need at least eight late samples. **No 36 consecutive ticks contained more than four.**
 
@@ -432,7 +432,7 @@ On 21 December 2026 we ran four trials in one foreground Mac pane at 108 × 31 c
 
 - **LuaJIT 2.1.1795877850** ran `luajit hubble-hd.lua seed=3` using the original script at `135144e`, the same file as in the [isolated server check](#what-did-the-original-luajit-saver-cost-rex).
 - **Rust** ran the release binary at `db695c7` with `--stats scene=pass seed=3 speed=1 mbps=0 mode=filtered scale=0.375 fps=60 adaptive=0 trust=0 format=shm`. We collected exit statistics on standard error. Both runs confirmed shared RGB, with 1,449 and 1,455 fresh composites. Neither saver emitted a per-frame trace.
-- **[Trial data](rex-viewer-measurements.csv)** use cumulative CPU samples from all three processes taken together about every 100 ms. Divide the change in CPU time between the first and last samples by the elapsed time between them. We checked process identity throughout and compared saver CPU with its exit usage. Idle CPU before the warm-ups was 2.6% server and 5.4% app over three seconds. We report full process use without subtracting idle. Saver peak RSS comes from exit usage. Rex RSS uses sampled maxima. `wake_ms` runs from issuing the key command through exit detection. All eight launches exited normally.
+- **[Trial data](data/rex-viewer-measurements.csv)** use cumulative CPU samples from all three processes taken together about every 100 ms. Divide the change in CPU time between the first and last samples by the elapsed time between them. We checked process identity throughout and compared saver CPU with its exit usage. Idle CPU before the warm-ups was 2.6% server and 5.4% app over three seconds. We report full process use without subtracting idle. Saver peak RSS comes from exit usage. Rex RSS uses sampled maxima. `wake_ms` runs from issuing the key command through exit detection. All eight launches exited normally.
 - **Intervals** are relative to process launch and exclude the upper endpoint. CPU covers about 24.3 seconds, with additional columns for seconds 2–24 and 10–19. The scenes differ at the same elapsed time. Window counts and gaps use seconds 1–24 to exclude startup and dismissal, following [the same definitions as the transfer comparison](#reading-the-ordered-trials). Lowering the change threshold from 20 samples to one added one event in trial 1 and none elsewhere. The 11–13 column counts gaps over 33⅓ ms by their start time.
 
 ## Fewer pixels at 60 Hz
@@ -452,7 +452,7 @@ Window gaps over 25 ms were nearly tied at 141 for 0.375 and 139 for 0.333. The 
 
 ### Reading the scale comparison
 
-The `cached` rows of [the measurements](filtered-measurements.csv) use renderer `db695c7` at 759 × 444 and 674 × 394. We used the [viewer procedure](#reproducing-the-viewer-comparison) in a fresh Mac pane of the same size on 21 December 2026. We replaced `--stats` with `--trace` in both cases. Idle CPU was 2.5% server and 5.2% app. We used common process samples and kept the trace CPU as a cross-check. Local shared memory averaged 60.45 and 47.63 MB/s. The app view and server stayed open between runs.
+The `cached` rows of [the measurements](data/filtered-measurements.csv) use renderer `db695c7` at 759 × 444 and 674 × 394. We used the [viewer procedure](#reproducing-the-viewer-comparison) in a fresh Mac pane of the same size on 21 December 2026. We replaced `--stats` with `--trace` in both cases. Idle CPU was 2.5% server and 5.2% app. We used common process samples and kept the trace CPU as a cross-check. Local shared memory averaged 60.45 and 47.63 MB/s. The app view and server stayed open between runs.
 
 The [timing definitions](#reading-the-ordered-trials) apply to both clocks. Over seconds 1–24 the sender had five gaps above 25 ms at 0.375 and three at 0.333. None exceeded two periods. The window had five and three gaps above two periods respectively. The two clocks describe different stages. Lowering the observer's change threshold to one left the counts unchanged.
 
@@ -471,7 +471,7 @@ We reversed the order of the scales using the [direct star renderer](rendering-d
 
 **Keep 0.375 as the reference.** On the second server, the 0.333 result fell between the two 0.375 results. We cannot establish a CPU advantage for the smaller scale here. It still moves 21.2% fewer local RGB bytes per frame. Keep the scale fixed through a flight.
 
-The [host measurements](filtered-host-measurements.csv) use the same `--trace` command, geometry and two-second warm-ups as the foreground scale comparison. Both servers were idle at about 0.1% before warm-up. The controller ended the first server after trial 1 because its analysis assumed a period of exactly 1/60 second. We checked the saved trace against the [actual clock](#collect-another-trace) and retained the trial. Trials 2–4 used one new server and pane.
+The [host measurements](data/filtered-host-measurements.csv) use the same `--trace` command, geometry and two-second warm-ups as the foreground scale comparison. Both servers were idle at about 0.1% before warm-up. The controller ended the first server after trial 1 because its analysis assumed a period of exactly 1/60 second. We checked the saved trace against the [actual clock](#collect-another-trace) and retained the trial. Trials 2–4 used one new server and pane.
 
 CPU samples cover 24.3 seconds from launch. The trace includes the extra time to check the alternate screen and dismiss the saver. The pose columns cover the whole trace. Sender intervals use seconds 1–24 on the saver clock. Each trial completed 1,380 batches inside that window. No gap exceeded two periods. Each test session was empty before removal.
 
@@ -509,8 +509,8 @@ At 120 Hz, a 25 ms interval followed by an 8.3 ms interval averages 60 Hz but ca
 
 ### Reading the ordered trials
 
-- The four `ordered` rows in [the process measurements](rex-measurements.csv) use renderer `95d5d2d`. CPU covers each full trial. Totals add the trace's saver CPU to sampled server and app CPU over slightly different boundaries. Using sampled CPU for all three also gives a 17.1% reduction. Other sessions were attached. Idle was 2.7% server and 8.7% app over three seconds, included in the reported process use. The observer ran throughout and its own CPU is excluded.
-- [The timing measurements](rex-window-measurements.csv) use intervals including the start and excluding the end. The table above uses seconds 1–24 to exclude startup and dismissal. The sender clock starts after probes. Window times are relative to launching the process. Compare distributions by phase, without assigning a window event to an individual batch. The phase rows overlap. A change of one sample instead of 20 yielded the same counts.
+- The four `ordered` rows in [the process measurements](data/rex-measurements.csv) use renderer `95d5d2d`. CPU covers each full trial. Totals add the trace's saver CPU to sampled server and app CPU over slightly different boundaries. Using sampled CPU for all three also gives a 17.1% reduction. Other sessions were attached. Idle was 2.7% server and 8.7% app over three seconds, included in the reported process use. The observer ran throughout and its own CPU is excluded.
+- [The timing measurements](data/rex-window-measurements.csv) use intervals including the start and excluding the end. The table above uses seconds 1–24 to exclude startup and dismissal. The sender clock starts after probes. Window times are relative to launching the process. Compare distributions by phase, without assigning a window event to an individual batch. The phase rows overlap. A change of one sample instead of 20 yielded the same counts.
 - `window_hz` divides the change count by the interval length. Short windows can include one extra change at a boundary. For continuity the older `changes_s_14_24` column divides the number of gaps by the time between the first and last changes. Gaps use consecutive events inside each interval. Percentiles use nearest rank. `gt25` means strictly over 25 ms before rounding. `window_within_half_refresh_pct` uses 16.67 ± 4.17 ms and `window_long_short_pairs` counts an interval longer than 2½ display refreshes immediately followed by one shorter than 1½.
 
 ## Mac app in the foreground
@@ -543,7 +543,7 @@ Counting every window update would overstate the motion. In this interval there 
 
 ### What happens during a long gap?
 
-A long gap followed by a short one can look like a pause and a jump even at a steady average rate. We rechecked the [individual trials](rex-window-gaps.csv) from three foreground groups, using seconds 1–24 in each. All twelve runs predate the new camera clock.
+A long gap followed by a short one can look like a pause and a jump even at a steady average rate. We rechecked the [individual trials](data/rex-window-gaps.csv) from three foreground groups, using seconds 1–24 in each. All twelve runs predate the new camera clock.
 
 | Four trials per group | Gaps >25 ms | Followed by <12.5 ms | Included an unchanged sample | No sample in between |
 | --- | ---: | ---: | ---: | ---: |
@@ -597,7 +597,7 @@ The first two seconds of Filtered 60 in the app were relatively cheap. The dista
 
 This check removes the first two seconds from each flight. It leaves the app's cache state, scheduling and order effects unresolved. The window comparison above uses the same late interval for all three. A stronger app comparison would start observation before the warm-up and repeat in reverse order, with the same pane, focus and display settings. Compare like sections of the flight since the work varies with camera distance.
 
-We also reversed the original 2560 × 1440 sequence on a fresh private Rex server, without an app. Each sequence reused its own pane for all three processes. The `reverse` rows in the [CSV](rex-measurements.csv) use the same binary, arguments, pane geometry and timing as the first three `isolated` rows.
+We also reversed the original 2560 × 1440 sequence on a fresh private Rex server, without an app. Each sequence reused its own pane for all three processes. The `reverse` rows in the [CSV](data/rex-measurements.csv) use the same binary, arguments, pane geometry and timing as the first three `isolated` rows.
 
 | Full flight | Position | Saver CPU | Server CPU | Updates/s sent |
 | --- | --- | ---: | ---: | ---: |
@@ -611,7 +611,7 @@ The largest shift for Filtered 60 was 1.2 percentage points in saver CPU. The mu
 
 The encoder comparison suggested removing compression and inline transfer together. The [Kitty local transfer](https://sw.kovidgoyal.net/kitty/graphics-protocol/#local-client) lets the terminal read a named shared object. A small command tells it where the pixels are. Rex replied positively to a one-pixel query, accepted RGB and RGBA images over 1 MB, unlinked the names and acknowledged the crop placements. These checks used an isolated server.
 
-At 2916 × 1705, Filtered at 0.375 paints 759 × 444 pixels. The [fixed-pose test](../rust/terminal/src/bin/hubble-hd/cost.rs) decodes the PNG and opens the advertised object at 0, 3.6, 11.5, 17 and 23.95 seconds. All 1,010,988 RGB bytes matched at every pose. We then ran the two paths in one pane on a fresh private server, shared memory first. Both targeted 60 Hz. The [CSV](rex-measurements.csv) labels this build `shared`.
+At 2916 × 1705, Filtered at 0.375 paints 759 × 444 pixels. The [fixed-pose test](../rust/terminal/src/bin/hubble-hd/cost.rs) decodes the PNG and opens the advertised object at 0, 3.6, 11.5, 17 and 23.95 seconds. All 1,010,988 RGB bytes matched at every pose. We then ran the two paths in one pane on a fresh private server, shared memory first. Both targeted 60 Hz. The [CSV](data/rex-measurements.csv) labels this build `shared`.
 
 | Transfer | Saver CPU | Server CPU | Combined CPU | Fresh poses/s | p95 gap | Longest gap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -758,7 +758,7 @@ The [gap report](../tests/flight_profile.py) subtracts the missed check time fro
 
 **Private terminal, 22 December 2026.** A short check of the 30 Hz standard tablet setting placed 39 images. A four-second check at 0.5625 and 60 Hz placed 236. Neither had a miss. We then deliberately raised the scale to 1 at 60 Hz on the same 1600 × 2160 pane. The two-second run placed 108 images in 120 ticks, starting at tick 6. All 383 decoded images across the three runs matched their trace checksums. No Rex client participated.
 
-There were seven missed checks at full scale. The final one came on the last tick. Of the [six completed gaps](worker-gaps.csv), four images finished encoding 0.150–1.287 ms after the check. Two took 5.428 and 6.595 ms. The six writes took 3.26–3.53 ms each. A 2 ms wait and a 5 ms wait would cover the same four encoding timestamps. We did not wait in either case. Keep immediate polling until ordinary pane sizes show enough close misses to justify testing a wait. Check the following interval and dismissal latency too.
+There were seven missed checks at full scale. The final one came on the last tick. Of the [six completed gaps](data/worker-gaps.csv), four images finished encoding 0.150–1.287 ms after the check. Two took 5.428 and 6.595 ms. The six writes took 3.26–3.53 ms each. A 2 ms wait and a 5 ms wait would cover the same four encoding timestamps. We did not wait in either case. Keep immediate polling until ordinary pane sizes show enough close misses to justify testing a wait. Check the following interval and dismissal latency too.
 
 ```fish
 set work (mktemp -d)

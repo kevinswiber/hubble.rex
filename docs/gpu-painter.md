@@ -30,7 +30,7 @@ We ran two tests.
 - **Poses.** The 180 camera times of the [fixed profile](rust-field.md#how-much-memory-can-detail-save), back to back: seed 3, detail 2, at `0.25 × i` seconds. Each pose runs the CPU painter, then the GPU path, and counts the whole process's CPU across each until it returns. It then replays twice more, requires the three frames to have the same checksum, and compares the GPU frame with the CPU frame channel by channel.
 - **Flights.** 45 seconds at 60 Hz or 30 Hz with one painter and nothing else, then the same with the other. Frame `i` paints camera time `i / rate`. Each frame waits for a tick, finishes any portraits with no clock running, then paints, and the thread sleeps to the next tick. A tick that passes meanwhile is skipped, so a flight covers 45 seconds of camera time in about 47 seconds. The whole process's CPU is counted from the start of the painting to the next tick. That includes Metal's own threads and work that finishes after the call returns.
 
-We ran on 22 December 2026 on an Apple M4 Max on AC power with macOS 27.2.1, Rust 1.100.0 and wgpu 31.0.1 on Metal. The pose runs and the controls started at one-minute load averages of 6.0 to 8.4. The flights started at 7.4 to 10.8. **A virtual machine started during the last flight and the load average reached 39.** That flight's CPU painter flew second and is marked below. [The runs](#the-runs) lists every run. [The pose rows](gpu-painter.csv) and [the flight rows](gpu-painter-flight.csv) hold every per-frame figure in the tables.
+We ran on 22 December 2026 on an Apple M4 Max on AC power with macOS 27.2.1, Rust 1.100.0 and wgpu 31.0.1 on Metal. The pose runs and the controls started at one-minute load averages of 6.0 to 8.4. The flights started at 7.4 to 10.8. **A virtual machine started during the last flight and the load average reached 39.** That flight's CPU painter flew second and is marked below. [The runs](#the-runs) lists every run. [The pose rows](data/gpu-painter.csv) and [the flight rows](data/gpu-painter-flight.csv) hold every per-frame figure in the tables.
 
 ## Poses, back to back
 
@@ -53,11 +53,11 @@ Each cell gives the two runs. p95 is the 171st of the 180 values in order. The s
 
 **Fifteen poses carry 24 to 30% of the GPU path's CPU.** Fifteen of the 180 desktop poses meet a texture the renderer hasn't seen. They used 24% and 30% of the GPU path's CPU. The test doesn't record how many textures a pose hands over, so we go by time. A pose counts as meeting new textures when the handover step took more than 1 µs. On every pose that step took either under 0.3 µs or at least 57 µs. On the other 165 the GPU path used 0.83 and 0.82 ms. The first run's 165 include the [unexplained pose](#the-slow-poses) at 18.25 s, and without it that mean is 0.79 ms. On the 165, the walk used 0.26 ms of the thread's CPU. The quickest of the three replays took 0.57 and 0.56 ms of elapsed time: 0.10 and 0.11 ms to build the draws, 0.05 and 0.06 ms to submit, 0.37 and 0.34 ms waiting for the frame and 0.05 ms to copy it out. A desktop frame holds about 6,400 primitives. The renderer drew them in 24 draws on average and never more than 32.
 
-**We saw no cost from the hooks.** As a control, the [original profile](rust-field.md#reproduce-the-checks) ran between the pose runs. Its mean was 3.33 and 3.28 ms without the `gpu` feature and 3.25 and 3.37 ms with it. [Its rows](gpu-painter-control.csv) are kept as well. Three earlier profiles of the same painter, poses and size measured [3.114 ms](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu), [3.123 ms](rendering-decisions.md#can-we-prepare-galaxies-more-cheaply) and [3.268 ms](rendering-decisions.md#can-a-color-table-speed-up-large-galaxies).
+**We saw no cost from the hooks.** As a control, the [original profile](rust-field.md#reproduce-the-checks) ran between the pose runs. Its mean was 3.33 and 3.28 ms without the `gpu` feature and 3.25 and 3.37 ms with it. [Its rows](data/gpu-painter-control.csv) are kept as well. Three earlier profiles of the same painter, poses and size measured [3.114 ms](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu), [3.123 ms](rendering-decisions.md#can-we-prepare-galaxies-more-cheaply) and [3.268 ms](rendering-decisions.md#can-a-color-table-speed-up-large-galaxies).
 
 ### The slow poses
 
-The painter's slowest desktop pose in the [reference profile](field-poses.csv) is 26.75 s, at 9.90 ms. Here it took 8.44 and 8.38 ms. One run had a slower pose, 14.25 s at 10.02 ms. The GPU path used 0.85 and 0.84 ms at 26.75 s.
+The painter's slowest desktop pose in the [reference profile](data/field-poses.csv) is 26.75 s, at 9.90 ms. Here it took 8.44 and 8.38 ms. One run had a slower pose, 14.25 s at 10.02 ms. The GPU path used 0.85 and 0.84 ms at 26.75 s.
 
 The GPU path's slowest desktop poses were the first one, those with new textures and one we can't explain.
 
@@ -112,7 +112,7 @@ Each row is one painter flying alone. The share of a core is its total CPU over 
 
 **The GPU's checksums repeated.** The three replays of a pose always matched. Every pose's checksum matched between the two runs of each size.
 
-**The hooks didn't change the CPU painter's output.** In both desktop runs and all four control runs its checksum matched the [reference profile](field-poses.csv) (`final2`) at all 180 poses.
+**The hooks didn't change the CPU painter's output.** In both desktop runs and all four control runs its checksum matched the [reference profile](data/field-poses.csv) (`final2`) at all 180 poses.
 
 The shaders copy the CPU's rounding where they can. A glow truncates each channel to a byte before adding. A disk rounds the filtered texel to a byte, then the tinted light. We didn't isolate where the remaining differences come from. Texture filtering is the likely source. The CPU blends texels and mipmap levels with 8-bit weights and rounds between steps, and the GPU's sampler does its own arithmetic. In the one difference image we looked at, at 23.5 s, the differences sat inside galaxy disks and the stars between them matched.
 
@@ -214,7 +214,7 @@ The [workspace checks](../rust/README.md#check-it) use `--all-features`, so on t
 
 ### The runs
 
-In the order they ran. The load is the one-minute average just before the run. [The same table as a file](gpu-painter-runs.csv) adds the frame size.
+In the order they ran. The load is the one-minute average just before the run. [The same table as a file](data/gpu-painter-runs.csv) adds the frame size.
 
 | Run | Test | Load | Ready |
 | --- | --- | ---: | ---: |
@@ -237,7 +237,7 @@ In the order they ran. The load is the one-minute average just before the run. [
 
 ### Read the columns
 
-In [gpu-painter.csv](gpu-painter.csv), one row per pose:
+In [gpu-painter.csv](data/gpu-painter.csv), one row per pose:
 
 - `run`, `width`, `height`, `ready_ms` and `load_1m` repeat on every row of a run. `ready_ms` is the time to get the adapter, the device and the pipelines.
 - `prims` and `draws` count the recorded calls and the draws they became.
@@ -248,15 +248,15 @@ In [gpu-painter.csv](gpu-painter.csv), one row per pose:
 - `differ_pct` and `over_2_pct` are the shares of color channels that differ at all and by more than two levels. `max_diff` is the largest difference in levels.
 - `cpu_crc32` and `gpu_crc32` are checksums of the two RGB frames.
 
-In [gpu-painter-flight.csv](gpu-painter-flight.csv), one row per frame:
+In [gpu-painter-flight.csv](data/gpu-painter-flight.csv), one row per frame:
 
 - `run` names the size, the rate and the painter that flew first. `painter` is `cpu` or `gpu`. `frame` counts from 0, and its camera time is `frame` over the rate.
 - `tick_ns` is the whole process's CPU from the start of the painting to the next tick.
 - `thread_ns` and `elapsed_ns` are the calling thread's CPU and the elapsed time of the painting itself.
 - `upload_ns` is the elapsed time of the step that hands new textures to the renderer, and `prims` is the number of recorded calls. Both are 0 for the CPU painter. We count a frame as meeting new textures when `upload_ns` is over 1,000 in both flights of its size.
 
-In [gpu-painter-control.csv](gpu-painter-control.csv), `feature` says whether the build had the `gpu` feature and `load_1m` is as above. The other columns are those of the [original profile](rust-field.md#how-much-memory-can-detail-save). A pose's painting time is the sum of `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`.
+In [gpu-painter-control.csv](data/gpu-painter-control.csv), `feature` says whether the build had the `gpu` feature and `load_1m` is as above. The other columns are those of the [original profile](rust-field.md#how-much-memory-can-detail-save). A pose's painting time is the sum of `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`.
 
-In [gpu-painter-runs.csv](gpu-painter-runs.csv), one row per run in the order they ran: the test, the frame size, the one-minute load average before the run and, for flights, after it, and `ready_ms`.
+In [gpu-painter-runs.csv](data/gpu-painter-runs.csv), one row per run in the order they ran: the test, the frame size, the one-minute load average before the run and, for flights, after it, and `ready_ms`.
 
 The CPU columns read zero anywhere but macOS and Linux, where the tests have no such clocks.

@@ -8,7 +8,7 @@ Keep [inline PNG8 on the phone](rust-field.md#viewing-from-a-phone). The standal
 
 ## What the iPad viewer saw
 
-On 22 December 2026 the viewer ran [two pairs](rex-ipad-handoff.csv) on an **iPad**. Each flight used 30 seconds of Filtered, seed 3, 30 Hz, scale 0.25, immediate placement and no pacing or adaptation. The pane stayed at 1600 × 2160, giving 333 × 450 images after the field’s grid limit. **Within each pair, all 898 camera positions and PNG8 source checksums matched**, with no extra images on either side. The reports contain no individual checksums to match across pairs.
+On 22 December 2026 the viewer ran [two pairs](data/rex-ipad-handoff.csv) on an **iPad**. Each flight used 30 seconds of Filtered, seed 3, 30 Hz, scale 0.25, immediate placement and no pacing or adaptation. The pane stayed at 1600 × 2160, giving 333 × 450 images after the field’s grid limit. **Within each pair, all 898 camera positions and PNG8 source checksums matched**, with no extra images on either side. The reports contain no individual checksums to match across pairs.
 
 ### Inline first on the iPad
 
@@ -51,7 +51,7 @@ A subsequent iPhone attempt stopped at the connected-app check before the first 
 | Mean / peak Mb/s out | 25.73 / 35.45 | 26.11 / 36.49 |
 | Mb/s out per ten samples | 22.4, 25.8, 31.5 | 22.4, 27.0, 31.4 |
 
-Relative to inline, shared cut write time by **89.4%**, p95 interval error by **54.0%** and outbound bytes by **1.5%**. The timer woke with similar regularity. [Accounting for the change in write duration](#where-the-sender-lost-its-rhythm) brings the two p95 errors within 0.10 ms. The first pair predates this breakdown. Empty cells in the [run table](rex-ipad-handoff.csv) mean the counter was unavailable.
+Relative to inline, shared cut write time by **89.4%**, p95 interval error by **54.0%** and outbound bytes by **1.5%**. The timer woke with similar regularity. [Accounting for the change in write duration](#where-the-sender-lost-its-rhythm) brings the two p95 errors within 0.10 ms. The first pair predates this breakdown. Empty cells in the [run table](data/rex-ipad-handoff.csv) mean the counter was unavailable.
 
 **Compare shared with itself.** The smoother and jitterier shared flights differed by only 1,239 bytes out of about 99.7 MB. All three ten-sample averages agreed to the printed precision. Yet total time in writes more than doubled and p95 sender error almost tripled, from 1.01 to 3.01 ms. Neither run waited for a shared object. The local upload and shared byte totals repeated exactly for each medium.
 
@@ -82,9 +82,9 @@ All four flights placed 779 fresh images. All 779 source checksums agreed at mat
 
 ### Check the numbers
 
-- In the [run table](rex-shared-png8.csv), divide the sum of `hubble_cpu_us` or `rex_cpu_us` by the sum of `window_us` and multiply by 100. The interval starts just before signaling the waiting runner and ends when it reports the child's exit. Hubble CPU comes from child resource usage. Rex CPU comes from the same server process at both ends. These totals include startup and cleanup. We kept the idle cost. `process_cpu_us` is Hubble's shorter in-flight trace counter.
+- In the [run table](data/rex-shared-png8.csv), divide the sum of `hubble_cpu_us` or `rex_cpu_us` by the sum of `window_us` and multiply by 100. The interval starts just before signaling the waiting runner and ends when it reports the child's exit. Hubble CPU comes from child resource usage. Rex CPU comes from the same server process at both ends. These totals include startup and cleanup. We kept the idle cost. `process_cpu_us` is Hubble's shorter in-flight trace counter.
 - `write_us` includes publishing a shared object when applicable and sending the image commands. It measures elapsed time and can overlap work on the next image. The stage CPU counters measure thread time. Sum write times for each format to get 2.782 and 0.662 seconds across the two runs.
-- The [image table](rex-shared-png8-poses.csv) uses A for inline and B for shared. Each time column records microseconds from that run's clock to a completed fresh batch. Blank means that run never sent the pose. Take successive differences within a column, skipping blanks. Timing error is the absolute difference from 1/30 second. Use the nearest rank for p95. Short gaps are below half a period and late gaps exceed 1.5 periods.
+- The [image table](data/rex-shared-png8-poses.csv) uses A for inline and B for shared. Each time column records microseconds from that run's clock to a completed fresh batch. Blank means that run never sent the pose. Take successive differences within a column, skipping blanks. Timing error is the absolute difference from 1/30 second. Use the nearest rank for p95. Short gaps are below half a period and late gaps exceed 1.5 periods.
 - We kept one [source CRC32](rex-profile.md#collect-another-trace) per pose after verifying agreement wherever the pose occurred. The PNG length comes from the shared object's unpadded byte count. For a one-digit image ID and a PNG of length N, the inline command uses `4 × ceil(N / 3)` Base64 bytes plus 31 bytes for the first command and 13 bytes for each additional chunk of up to 3,072 input bytes. We checked those lengths against the inline trace. Checksums and lengths alone cannot prove every viewer decoded the image.
 
 ## Where the sender lost its rhythm
@@ -100,7 +100,7 @@ Each row uses the same 778 intervals from one of the four private Mac flights. V
 | 3 · Shared B2 | 1.785 | 2.769 | 1.900 | 1.779 |
 | 4 · Inline A2 | 1.720 | 5.533 | 5.266 | 1.714 |
 
-Join the [wake and write times](rex-shared-png8-writes.csv) to the [completion times](rex-shared-png8-poses.csv) by `pose_us`. Each `_write_us` here is the time for one tick. For remaining error, subtract each tick's write duration from its completion time, then take successive differences, subtract the target period and rank the absolute errors. **The percentiles cannot be subtracted from one another.** A slow write can compensate for a short wake interval. Earlier writes may already have affected later wakes.
+Join the [wake and write times](data/rex-shared-png8-writes.csv) to the [completion times](data/rex-shared-png8-poses.csv) by `pose_us`. Each `_write_us` here is the time for one tick. For remaining error, subtract each tick's write duration from its completion time, then take successive differences, subtract the target period and rank the absolute errors. **The percentiles cannot be subtracted from one another.** A slow write can compensate for a short wake interval. Earlier writes may already have affected later wakes.
 
 This explains where much of the variation entered those four Mac sender traces. The [reverse iPad report](#shared-first-on-the-ipad) shows the same pattern of similar wake times and more variable inline writes. Which intervals reached the viewer remains unknown.
 
@@ -115,7 +115,7 @@ This explains where much of the variation entered those four Mac sender traces. 
 | Shared B2 | 3.23 ms | 2.14 ms | 2.86 ms |
 | Inline A2 | 6.43 ms | 5.28 ms | 4.21 ms |
 
-Take differences between consecutive [completion times](rex-shared-png8-poses.csv) in each `rex_*_us` column first, then group by the later time. That gives 298, 300 and 180 gaps. Use the same nearest-rank p95 error as above. Wake error stayed between 1.64 and 1.85 ms across the twelve windows. In both shared runs the average PNG grew from 71 to 97 kB while sender timing improved from the opening to the last window. Neither the viewer nor the network participated in these runs.
+Take differences between consecutive [completion times](data/rex-shared-png8-poses.csv) in each `rex_*_us` column first, then group by the later time. That gives 298, 300 and 180 gaps. Use the same nearest-rank p95 error as above. Wake error stayed between 1.64 and 1.85 ms across the twelve windows. In both shared runs the average PNG grew from 71 to 97 kB while sender timing improved from the opening to the last window. Neither the viewer nor the network participated in these runs.
 
 The [comparison script](../tests/phone_handoff.py) now prints the first image time and three windows for each flight, in both modes. Each line gives the number of fresh intervals, p95 error, counts below half a period and above 50 ms, the longest gap and when it ended. A gap ending exactly at ten seconds belongs to the middle window. The final window includes any overrun. These times start with Hubble’s clock. The network samples start before launch and follow their own clock.
 
@@ -130,7 +130,7 @@ The [comparison script](../tests/phone_handoff.py) now prints the first image ti
 
 Both cases have identical images and sender intervals. Only the alignment of arrivals with the display clock changes. Neither sender interval exceeded 50 ms.
 
-We checked all 778 intervals in each [Mac trace](rex-shared-png8-poses.csv). For each run, slide the first refresh over one full refresh period, keeping that offset fixed for the whole flight. Count the intervals that take one or three refreshes instead of two. The table shows the average over uniformly distributed start offsets and the range across offsets.
+We checked all 778 intervals in each [Mac trace](data/rex-shared-png8-poses.csv). For each run, slide the first refresh over one full refresh period, keeping that offset fixed for the whole flight. Count the intervals that take one or three refreshes instead of two. The table shows the average over uniformly distributed start offsets and the range across offsets.
 
 | Run | Mean share of uneven intervals | Fewest to most out of 778 |
 | --- | ---: | ---: |
@@ -147,7 +147,7 @@ To reproduce the mean, take consecutive nonempty timestamps from a single `rex_*
 
 A [Rust test](../rust/terminal/src/bin/hubble-hd/cost.rs) compared complete PNG files byte for byte across repeated uploads and two resizes. An independent [test terminal](../tests/terminal.py) read the PTY and opened the shared objects. It decoded all 896 inline and 898 shared PNGs in two 30-second runs. Every decoded image matched its sender checksum. All 896 common positions matched across the two runs. Inline skipped camera times 2.233 and 17.633 seconds. There were five sender gaps over 50 ms inline and one with shared memory. This reader does its own decoding and checking, so use the separate Rex measurements above for CPU.
 
-A second check asked Rex itself for replies. The [Rex release notes](https://www.superlogical.com/rex/changelog#server-1.0.0) describe PNG size and file restrictions. [Kitty separates the image format from its transmission medium](https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium). We tried `f=100` on the [largest saved image of each size](rex-png-acks.csv) with `t=d` and `t=s`. Each test used a fresh two-digit ID and `q=0`. Rex acknowledged all six uploads and placements with the expected IDs and unlinked every shared object. The full-color sample only tested protocol support.
+A second check asked Rex itself for replies. The [Rex release notes](https://www.superlogical.com/rex/changelog#server-1.0.0) describe PNG size and file restrictions. [Kitty separates the image format from its transmission medium](https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium). We tried `f=100` on the [largest saved image of each size](data/rex-png-acks.csv) with `t=d` and `t=s`. Each test used a fresh two-digit ID and `q=0`. Rex acknowledged all six uploads and placements with the expected IDs and unlinked every shared object. The full-color sample only tested protocol support.
 
 | Saved image | Camera time | PNG bytes | Inline command bytes | Shared command bytes |
 | --- | ---: | ---: | ---: | ---: |
@@ -173,7 +173,7 @@ The animation clock stores one 30 Hz period as 33,333,333 nanoseconds. At normal
 
 At slot 375, sampling exactly at 12.5 seconds moves the camera clock forward by 125 ns. **One pixel** changed. At slot 705, advancing by 235 ns to 23.5 seconds changed **five pixels**. Both exact-quarter-second checksums matched the earlier exports. Changing only the sampling time was enough to reproduce the discrepancy. These differences provide no evidence for a visible pause or a sustained color shift.
 
-We prepared the field synchronously once per slot, held its scene state fixed, and painted all three times using the same 256 distinct palette colors. We counted differing indices directly. Check `scheduled_crc32` in the [replay rows](rex-png8-clock.csv) against `png8_crc32` at each `pose_us` in the [timed images](rex-shared-png8-poses.csv) where `rex_a1_us` is populated. The other CRC columns give the results of repainting at the printed and ideal times. The two pixel columns compare those frames with the scheduled one.
+We prepared the field synchronously once per slot, held its scene state fixed, and painted all three times using the same 256 distinct palette colors. We counted differing indices directly. Check `scheduled_crc32` in the [replay rows](data/rex-png8-clock.csv) against `png8_crc32` at each `pose_us` in the [timed images](data/rex-shared-png8-poses.csv) where `rex_a1_us` is populated. The other CRC columns give the results of repainting at the printed and ideal times. The two pixel columns compare those frames with the scheduled one.
 
 To repeat on the same release profile without a terminal or viewer, run this from the project root.
 

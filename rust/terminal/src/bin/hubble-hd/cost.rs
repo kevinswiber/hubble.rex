@@ -4,7 +4,7 @@ use crate::scene::Scene;
 use kitty_graphics::Encoder;
 use std::{hint::black_box, time::Instant};
 
-/// The same camera samples as docs/filtered-glow.csv. Keep output and
+/// The same camera samples as docs/data/filtered-glow.csv. Keep output and
 /// checksums outside the painting interval. No terminal or encoder involved.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]

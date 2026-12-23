@@ -2,7 +2,7 @@
 
 This is the experiment log for the [standalone Rust flight](rust-flight.md). It records what we tried, why we tried it and what the measurements can support. The [rendering plan](rendering-plan.md) tracks what comes next. The [earlier work on the Lua saver](rendering.md) explains integer crops, paced uploads, the Rex block preview and adaptive quality.
 
-**For local viewing, start with `mode=filtered format=auto scale=0.375 fps=60`.** Use `format=png` for the visual reference. The PNG trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
+**For local viewing, start with `mode=filtered format=auto scale=0.375 fps=60`.** Use `format=png` for the visual reference. The PNG trial delivered nearly twice the updates at about the cost of the original half-scale Filtered 30 run. It sacrifices fine detail. See the [full-flight measurements](data/flight-measurements.csv), [settings for different constraints](#which-would-we-choose) and [commands to repeat the comparison](#repeat-the-comparison).
 
 ## Start with the visible problem
 
@@ -96,7 +96,7 @@ Same Mac, camera and 24.2-second procedure as above. All rows use the revised pa
 
 ## What the extra CPU buys
 
-In the follow-up viewing, **Filtered at 0.375 and 60 Hz was clearly preferred to Dense**. Use that setting as the visual reference for future optimizations. This is a viewing preference. The [measurements from `4306f9d`](flight-measurements.csv) give us two possible explanations.
+In the follow-up viewing, **Filtered at 0.375 and 60 Hz was clearly preferred to Dense**. Use that setting as the visual reference for future optimizations. This is a viewing preference. The [measurements from `4306f9d`](data/flight-measurements.csv) give us two possible explanations.
 
 - **Smaller rotation steps.** Dense delivered about 56 updates a second, mostly by moving a crop, and drew about 10 fresh spiral poses per second. Filtered sampled the sky at fractional positions and drew nearly 60 fresh poses per second at the same rotation speed.
 - **More even delivery.** At a 60 Hz target, a 25 ms gap spans one and a half ticks. Dense had 172 gaps longer than that out of 1,341. Filtered had 4 out of 1,443. These gaps were measured at the terminal input. The comparison changed the sampling grid, rotation cadence and encoding together, so it cannot isolate any one cause.
@@ -203,7 +203,7 @@ The study used a separate reader that recorded the time and cumulative byte coun
 
 ### Read the measurements
 
-In the [CSV](flight-measurements.csv), `972c395` is the original three-mode binary. Its runs were half-scale Filtered 30, Dense 60 and Filtered 60, in that order. It had no `format` option and did not count new skies or spirals, so those counts are blank. `study` is the renderer introduced alongside this file. Both used the same 320 × 80 cells of 8 × 18 pixels.
+In the [CSV](data/flight-measurements.csv), `972c395` is the original three-mode binary. Its runs were half-scale Filtered 30, Dense 60 and Filtered 60, in that order. It had no `format` option and did not count new skies or spirals, so those counts are blank. `study` is the renderer introduced alongside this file. Both used the same 320 × 80 cells of 8 × 18 pixels.
 
 - **Delivery.** `elapsed_s` runs from answering the first graphics query to process exit. `first_ms` ends at the first completed batch. `updates_s` divides the number of gaps by the time from the first completion to the last. `p95_ms` uses nearest rank. `gaps_over_1_5_ticks` counts gaps strictly longer than 1.5 target periods. `wake_ms` measures key to exit.
 - **Traffic and cost.** `MB_s` uses all bytes read divided by elapsed seconds and one million. `cpu_pct_one_core` uses the saver's user and system CPU time. `rss_mib` is peak resident memory in units of 1,048,576 bytes. The [saver counters](rust-flight.md#check-the-output) separate uploads, edits, new poses and work times. Paint, encode and write times can overlap.
@@ -241,7 +241,7 @@ After the first placement, compare the longer of worker time (paint plus encode)
 - **Recover** after eight consecutive windows in which at least 90% of observations took at most three quarters of the original period. Requiring spare time at the higher rate avoids immediately slowing down again.
 - **Resize** clears the evidence and admits the next update. It preserves a reduced rate until the new dimensions prove affordable.
 
-The thresholds are starting values. In a controlled clock test, persistent pressure halved the rate, isolated delays left it alone and recovery took at least four seconds. We also replayed the first 12 Filtered traces in the [measurement table](rex-measurements.csv). For each tick after the first image, we took the larger of the two elapsed work deltas or counted a missing batch as late. No replay asked for a rate change. This is a check against false triggers on recorded inputs. The original runs all used fixed settings.
+The thresholds are starting values. In a controlled clock test, persistent pressure halved the rate, isolated delays left it alone and recovery took at least four seconds. We also replayed the first 12 Filtered traces in the [measurement table](data/rex-measurements.csv). For each tick after the first image, we took the larger of the two elapsed work deltas or counted a missing batch as late. No replay asked for a rate change. This is a check against false triggers on recorded inputs. The original runs all used fixed settings.
 
 In a local PTY we limited the reader to 24 Mb/s for the first two seconds of an eight-second run. The binary dropped to half rate at 1.23 seconds on its clock, returned to full rate at 6.70 seconds, omitted 165 ticks and sent 273 images. Dismissal took 15 ms. A separate run with a 4 Mb/s producer budget and a fast reader had zero transitions. The reader simulation exercises local write pressure. A terminal server can buffer images while the client falls behind, so the producer alone cannot detect every slow link.
 
@@ -354,7 +354,7 @@ Each [glow](../rust/terminal/src/bin/hubble-hd/galaxy.rs) adds a Gaussian spot t
 | Stars | 1012 × 592 | 0.652 ms | 0.487 ms | 25.3% |
 | Pass | 1012 × 592 | 3.819 ms | 3.598 ms | 5.8% |
 
-**Keep the tighter bounds.** Every one of the 539,193,600 RGB bytes in the [384 image pairs](filtered-glow.csv) matched. Both render orders favored the change. Time fell in 87 of 96 pass samples at 0.375 and 93 at 0.5. The unit test compares another 1,600 spots with the original footprint, including clipped halos and bright peaks. During seconds 14–18 at 0.375 the pass improved just 1.4%. The disk and foreground still dominate there.
+**Keep the tighter bounds.** Every one of the 539,193,600 RGB bytes in the [384 image pairs](data/filtered-glow.csv) matched. Both render orders favored the change. Time fell in 87 of 96 pass samples at 0.375 and 93 at 0.5. The unit test compares another 1,600 spots with the original footprint, including clipped halos and bright peaks. During seconds 14–18 at 0.375 the pass improved just 1.4%. The disk and foreground still dominate there.
 
 **Method.** Compare the renderer at `a54eb7b` with the bounded version in the same release process on the test Mac. Construct each scene once, warm at 7 s and render seed 3 at `0.125 + 0.25 × i` seconds for `i = 0…95`. Use a 2916 × 1705 pane and scales 0.375 and 0.5. Alternate which version runs first in an ABBA sequence. Time [`Scene::filtered`](../rust/terminal/src/bin/hubble-hd/scene.rs) with the thread CPU clock, then compare both rasters outside that interval. The table shows arithmetic means. The CSV also records elapsed time. This excludes scene setup, encoding, terminal writes and Rex. The rate and power savings in a running viewer remain unmeasured.
 
@@ -369,7 +369,7 @@ The close pass still spends most of its time painting the spiral and foreground 
 | C · Share four interpolation weights | 2.339 ms | 6.337 ms | 3.721 ms | 9.943 ms |
 | D · Both changes | 2.365 ms | 6.478 ms | 3.836 ms | 10.467 ms |
 
-The [per-frame data](filtered-layers.csv) give painting CPU for all four versions in nanoseconds. We rotated order so each version ran first, second, third and fourth equally often. Each close interval contains 16 of the 96 samples.
+The [per-frame data](data/filtered-layers.csv) give painting CPU for all four versions in nanoseconds. We rotated order so each version ran first, second, third and fourth equally often. Each close interval contains 16 of the 96 samples.
 
 - **B** checked for four zero channels before blending the foreground gas. Both the color it emits and the light it absorbs must be zero. The extra branch still paid for interpolation and the close section cost 5.9% more at 0.375. The other scale also got slower.
 - **C** multiplied horizontal and vertical weights together once, then used the resulting four integers for all channels, retaining the same final rounding. It saved 0.8% over the half-scale pass but cost 1.5% at 0.375. The sign varied with order. Combining both changes cost more at both scales.
@@ -396,13 +396,13 @@ Only one background worker prepares a large texture and its smaller filtered ver
 
 The camera follows elapsed travel time. Rotation, flares and the birth and fade of nearby stars and gas have their own timing. Slowing the zoom used to prolong a supernova and suppress further events. The field now allows a second flare on a long approach after the first one's 14 wall seconds have elapsed. Tests cover slow and skipped approaches, a resize during a turn, a passage exit and the former 24-second loop boundary.
 
-For a motion check, render 2,700 poses at 60 Hz, finish each portrait synchronously and measure the root mean square change in RGB values between successive frames before video encoding. Divide each step by the median of up to three neighboring steps on each side, excluding the step itself. On seed 3 at detail 2 the ratios ranged from **0.978 to 1.032**, with the largest at 14.75 seconds. All 180 quarter-second checksums matched the [fixed-time profile](field-poses.csv). That rules out a large whole-frame step of the kind we saw at the old sky refreshes on this path. A small local jump, the timing of a background worker or a hold in the viewer could escape this check.
+For a motion check, render 2,700 poses at 60 Hz, finish each portrait synchronously and measure the root mean square change in RGB values between successive frames before video encoding. Divide each step by the median of up to three neighboring steps on each side, excluding the step itself. On seed 3 at detail 2 the ratios ranged from **0.978 to 1.032**, with the largest at 14.75 seconds. All 180 quarter-second checksums matched the [fixed-time profile](data/field-poses.csv). That rules out a large whole-frame step of the kind we saw at the old sky refreshes on this path. A small local jump, the timing of a background worker or a hold in the viewer could escape this check.
 
 ### Reuse the description of the sky
 
 The first profile spent 1.60 ms per pose on the sky and 1.81 ms on the large galaxies. We tested three independent changes against the same starting code (`3634f55`). Each row covers 180 poses, spaced 250 ms apart, at 759 × 444, seed 3 and detail 2. CPU times exclude portrait generation. All four layers include the passage and foreground stars.
 
-| [Run](field-poses.csv) | Change | Sky | Galaxies | All four layers |
+| [Run](data/field-poses.csv) | Change | Sky | Galaxies | All four layers |
 | --- | --- | ---: | ---: | ---: |
 | `initial` | Generate the distant galaxies from their seeds every frame | 1.600 ms | 1.813 ms | 4.025 ms |
 | `colors` | Tabulate the three channel gains for radii of at least 32 pixels | 1.711 ms | 2.017 ms | 4.337 ms |
@@ -417,7 +417,7 @@ Keep eight batches of births at each depth and reuse their slots. At `crowd=1` t
 
 ### How long do we need the textures?
 
-Two changes reduced the offline peak without lowering detail. Each [resource trial](field-resources.csv) ran in a fresh process with the [same release profile](rust-field.md#reproduce-the-checks). Compare the detail 2 rows in order.
+Two changes reduced the offline peak without lowering detail. Each [resource trial](data/field-resources.csv) ran in a fresh process with the [same release profile](rust-field.md#reproduce-the-checks). Compare the detail 2 rows in order.
 
 | Run | What changed | Peak resident memory | CPU for eight portraits |
 | --- | --- | ---: | ---: |
@@ -441,7 +441,7 @@ Separately, the [sampler](../rust/terminal/src/bin/hubble-hd/raster.rs) uses a s
 
 ### What changed in the profile?
 
-We ran the [fixed poses](rust-field.md#reproduce-the-checks) in fresh release processes on an M4 Max on battery with macOS 27.2.1 and Rust 1.100.0. Each [row](field-efficiency.csv) includes 180 poses at 759 × 444, seed 3, detail 2 and eight portraits. The last two runs repeat the combined changes and the control in reverse order. The executable hashes matched the corresponding first runs.
+We ran the [fixed poses](rust-field.md#reproduce-the-checks) in fresh release processes on an M4 Max on battery with macOS 27.2.1 and Rust 1.100.0. Each [row](data/field-efficiency.csv) includes 180 poses at 759 × 444, seed 3, detail 2 and eight portraits. The last two runs repeat the combined changes and the control in reverse order. The executable hashes matched the corresponding first runs.
 
 | Run in order | Difference | Peak RSS | Portrait CPU | Four layers per pose |
 | --- | --- | ---: | ---: | ---: |
@@ -456,7 +456,7 @@ We ran the [fixed poses](rust-field.md#reproduce-the-checks) in fresh release pr
 
 The two control peaks averaged **89.44 MiB**. The two combined peaks averaged **82.99 MiB**, down 7.2%. Mean drawing CPU fell 2.0%, from 3.857 to 3.779 ms. The reduction ranged from 0.7% to 3.4% across the two pairs. Preparing all eight portraits cost an extra 33 ms on average. In the [concurrent terminal runs](rust-field.md#same-flight-with-smaller-maps) the peak fell 4 MiB and CPU barely changed. Treat this as a memory saving.
 
-All eight runs matched the `final2` [camera times, job counts and RGB checksums](field-poses.csv). A separate byte comparison of the original and compact painters covered all 17 kinds at size 96 with seed 3 and relief 1, and at size 320 with seed 391 and relief 0.7. All 5,692,416 RGB bytes matched.
+All eight runs matched the `final2` [camera times, job counts and RGB checksums](data/field-poses.csv). A separate byte comparison of the original and compact painters covered all 17 kinds at size 96 with seed 3 and relief 1, and at size 320 with seed 391 and relief 0.7. All 5,692,416 RGB bytes matched.
 
 **Three variants left out.** Rows marked with `+` in the data are experiments on top of `322a6a4`. Forcing inlining in just the sampler slowed the four layers by 13.9% relative to `halves`. The compiler moved the call boundary into the level blend. Forcing both and writing out the channel loops removed the calls but gave no saving. Sorting each population by height at birth and searching the visible range saved just 0.034 ms per pose. Its low peak in one process doesn't establish a saving in portrait storage. We kept the simpler traversal.
 
@@ -464,7 +464,7 @@ All eight runs matched the `final2` [camera times, job counts and RGB checksums]
 
 After the [smooth iPhone flight](rex-traffic.md#thirty-seconds-on-the-iphone), we wanted to keep the picture, speed and requested rate. A short macOS sample of the [paired phone render](../rust/terminal/src/bin/hubble-hd/field/tests.rs) pointed to two costs. Hubble generates clouds when it prepares a galaxy. It interpolates colors every time the camera sees one. The offline render prepares whole galaxies between sparse frames, so its sample counts overstate the relative cost of preparation during playback.
 
-The [fixed pose runs](field-sampling.csv) measured the two costs separately on an M4 Max on AC power, macOS 27.2.1, Rust 1.100.0. Each fresh release process used seed 3, detail 2 and 180 quarter-second poses at 759 × 444 (scale 0.375). These are means of the three `base` runs at `538fccb` and the two `candidate` runs of the final code. The last three ran candidate, base, candidate.
+The [fixed pose runs](data/field-sampling.csv) measured the two costs separately on an M4 Max on AC power, macOS 27.2.1, Rust 1.100.0. Each fresh release process used seed 3, detail 2 and 180 quarter-second poses at 759 × 444 (scale 0.375). These are means of the three `base` runs at `538fccb` and the two `candidate` runs of the final code. The last three ran candidate, base, candidate.
 
 | Thread CPU | Original | Updated | Saving |
 | --- | ---: | ---: | ---: |
@@ -482,7 +482,7 @@ The first attempt (`interior1`) took **4.178 ms**. The release code called an ar
 
 Copying just the edges into a 257 × 257 table (`border`) took 1.983 and 1.991 seconds for eight portraits. Storing both rows of each cell (`slopes1`) took 1.909 seconds and a 1 MiB table plus a temporary grid. The smaller pair table (`pairs1`) took 1.952 seconds. We kept the pairs. The extra 512 KiB bought only 43 ms over eight portraits in this single comparison. Process peaks varied across repeats, so we don't infer a memory saving from them.
 
-All 12 runs matched the camera times, portrait counts and RGB checksums of all 180 [reference poses](field-poses.csv) in `final2`. At 0.25 and 0.21875 the candidate matched all 480 [PNG8 upload lengths](phone-scale.csv). We compared the actual PNG bytes at nine poses per scale. All 18 files matched. Equal lengths alone would leave the image unverified. See the [terminal comparison](rust-field.md#cpu-at-the-phone-settings) for the cost of running the complete sender.
+All 12 runs matched the camera times, portrait counts and RGB checksums of all 180 [reference poses](data/field-poses.csv) in `final2`. At 0.25 and 0.21875 the candidate matched all 480 [PNG8 upload lengths](data/phone-scale.csv). We compared the actual PNG bytes at nine poses per scale. All 18 files matched. Equal lengths alone would leave the image unverified. See the [terminal comparison](rust-field.md#cpu-at-the-phone-settings) for the cost of running the complete sender.
 
 ## Does a placement delay smooth the sender?
 
@@ -499,7 +499,7 @@ We tested **one release binary** (`609bf97`) in four fresh processes on an M4 Ma
 | B2 | 8 ms | 30.000 | 3.954 ms | 9.993 ms | 0 | 0 | 47.035 ms |
 | A2 | Immediate | 29.998 | 9.014 ms | 18.290 ms | 6 | 6 | 57.982 ms |
 
-Of the [3,584 intervals between fresh images](placement.csv), 466 missed the target by more than 2 ms with immediate placement and 177 with the delay. Short gaps (under half a period) fell from 16 to 1. Late gaps (over 50 ms) fell from 16 to 4. The mean time from scheduled tick to placement rose from 3.66 to 8.97 ms. Mean saver CPU was close at 39.76% and 39.30% of one core. B2 and A2 each sent 79,524,401 image command bytes across 898 uploads.
+Of the [3,584 intervals between fresh images](data/placement.csv), 466 missed the target by more than 2 ms with immediate placement and 177 with the delay. Short gaps (under half a period) fell from 16 to 1. Late gaps (over 50 ms) fell from 16 to 4. The mean time from scheduled tick to placement rose from 3.66 to 8.97 ms. Mean saver CPU was close at 39.76% and 39.30% of one core. B2 and A2 each sent 79,524,401 image command bytes across 898 uploads.
 
 **The worst pause got longer.** At 6.020 s in B1, 25.411 ms had passed since the previous placement when the tick woke. The transfer took 2.493 ms, the placement wait took **50.929 ms** and other work took 0.069 ms. The next interval was 21.903 ms. A timer specifies when the program wants to wake up. It can't guarantee when it will run again. The trace doesn't identify the cause of that delay. Across B1, one deadline expired and the camera advanced by multiple steps three times. Keep the worst case and the step counts alongside the percentiles.
 
@@ -539,7 +539,7 @@ For the table, select rows where `skies` increases. Compute fresh Hz as the numb
 | 5 | 8 ms | 30.001 | 4.065 ms | 9.138 ms | 0 | 0 | 45.769 ms | 37.3% |
 | 6 | 0 ms | 30.000 | 8.517 ms | 4.069 ms | 1 | 1 | 51.396 ms | 37.5% |
 
-**Runs 1 and 2 stayed at 1219 × 2070.** Both looked equally smooth. The [sender report](iphone-placement.csv) shows 32.4% lower p95 interval error and an extra 4.918 ms from scheduled tick to placement on average. The longest gaps ended at 4.062 and 15.892 seconds. Their final writes took 26.962 and 23.047 ms, already past either target, so the placement wait was zero in both. The longest gap in the second run was only 0.521 ms below the late threshold.
+**Runs 1 and 2 stayed at 1219 × 2070.** Both looked equally smooth. The [sender report](data/iphone-placement.csv) shows 32.4% lower p95 interval error and an extra 4.918 ms from scheduled tick to placement on average. The longest gaps ended at 4.062 and 15.892 seconds. Their final writes took 26.962 and 23.047 ms, already past either target, so the placement wait was zero in both. The longest gap in the second run was only 0.521 ms below the late threshold.
 
 **Runs 3 and 4 included two resizes and two pixel sizes.** Both looked smooth, but the viewer found run 4 a little blurrier and the highlights more blown out. In its longest interval the closing write took 1.464 ms and the wait took 20.351 ms, longer than the requested offset. The original report combined size changes across the pair. We can't recover which flight resized or the dimensions from it. The CSV leaves those pane sizes blank and repeats the pair totals for context. Don't add those totals across the two rows.
 
@@ -576,7 +576,7 @@ Three checks covered other cases. At 0.25 the decoder matched all 43 images at 2
 
 **The viewer thought the second flight still looked a little softer and possibly warmer.** The sender's [PNG8 checksums](rex-profile.md#collect-another-trace) matched at **898 of 898 shared camera positions**, including the palette and pixel indices. The first flight had one extra image. The second had none that were unique to it.
 
-For [runs 7 and 8](iphone-placement.csv) on 21 December 2026, the viewer ran [`--control`](rust-field.md#compare-placement-times-in-one-pane) from the same iPhone pane. Both 30-second flights used immediate placement, seed 3, Filtered, PNG8, 30 Hz, scale 0.21875 and detail 2. The pane stayed at 1219 × 2070 and Hubble drew 260 × 441 images throughout.
+For [runs 7 and 8](data/iphone-placement.csv) on 21 December 2026, the viewer ran [`--control`](rust-field.md#compare-placement-times-in-one-pane) from the same iPhone pane. Both 30-second flights used immediate placement, seed 3, Filtered, PNG8, 30 Hz, scale 0.21875 and detail 2. The pane stayed at 1219 × 2070 and Hubble drew 260 × 441 images throughout.
 
 | Flight | Fresh images | Fresh Hz | Uploads | Saver CPU | p95 error | Short / late | Longest gap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -591,7 +591,7 @@ The longest second-flight gap ended at 17.660 seconds. The closing tick spent 25
 
 ### Which scale should we use on the phone?
 
-**Both looked smooth. Use 0.25 for the sharper picture and 0.21875 when the connection struggles.** In [runs 9 and 10](iphone-placement.csv) on 21 December 2026, the viewer ran [`--scales --reverse`](rust-field.md#compare-placement-times-in-one-pane) on the iPhone. The pane stayed at 1219 × 2070. Each 30-second flight used the Rust field, seed 3, Filtered, detail 2, 30 Hz, PNG8 and immediate placement. The preference for 0.25's detail comes from the [earlier comparison](rex-traffic.md#thirty-seconds-on-the-iphone). This pair checked motion.
+**Both looked smooth. Use 0.25 for the sharper picture and 0.21875 when the connection struggles.** In [runs 9 and 10](data/iphone-placement.csv) on 21 December 2026, the viewer ran [`--scales --reverse`](rust-field.md#compare-placement-times-in-one-pane) on the iPhone. The pane stayed at 1219 × 2070. Each 30-second flight used the Rust field, seed 3, Filtered, detail 2, 30 Hz, PNG8 and immediate placement. The preference for 0.25's detail comes from the [earlier comparison](rex-traffic.md#thirty-seconds-on-the-iphone). This pair checked motion.
 
 | Sender measurement | 0.25 first | 0.21875 second |
 | --- | ---: | ---: |
@@ -616,7 +616,7 @@ The [90-second local check](rex-profile.md#ninety-seconds-at-the-phone-settings)
 
 ## Does texture detail reduce desktop CPU?
 
-**Keep detail 2 for quality. Choose 0 when memory matters.** In [four foreground flights](rex-profile.md#does-lower-detail-help-in-the-mac-app), detail 0 cut Hubble's peak memory by 43% and its own CPU by 10.5%. About 88% of that CPU saving came in the six seconds when the [offline renderer](field-poses.csv) prepared large textures. Both settings sent all 2,700 images per flight at the same dimensions. Neither consistently improved the [spacing of window observations](rex-profile.md#did-detail-change-motion).
+**Keep detail 2 for quality. Choose 0 when memory matters.** In [four foreground flights](rex-profile.md#does-lower-detail-help-in-the-mac-app), detail 0 cut Hubble's peak memory by 43% and its own CPU by 10.5%. About 88% of that CPU saving came in the six seconds when the [offline renderer](data/field-poses.csv) prepared large textures. Both settings sent all 2,700 images per flight at the same dimensions. Neither consistently improved the [spacing of window observations](rex-profile.md#did-detail-change-motion).
 
 The Rex server and app used about three quarters of the measured CPU. The server peaked eight seconds after Hubble in every flight. Lowering detail left that peak nearly unchanged and saved just 1.7% across the three processes. Changing the number of pixels per frame is a better next test for reducing the work Rex does. Keep detail fixed during a flight so small stars stay in place.
 
@@ -646,9 +646,9 @@ The Rex server and app used about three quarters of the measured CPU. The server
 | 64 × 64 | 100% | 84 | 100% |
 | Bounding box | 100% | 1 | 100% |
 
-This is a [pixel count](field-areas.csv) for one particular grid. Count a pixel once if any RGB channel changes. Align the grid to the upper left, clip edge tiles to the image, then count one rectangle per affected tile before merging. Even in the sparsest pair, using 8 × 8 tiles would take 4,089 edits. Merging can reduce the command count. The area estimate excludes framing, encoding, the work to find changes and the cost of updating a hidden copy safely. Compressed bytes need their own measurement.
+This is a [pixel count](data/field-areas.csv) for one particular grid. Count a pixel once if any RGB channel changes. Align the grid to the upper left, clip edge tiles to the image, then count one rectangle per affected tile before merging. Even in the sparsest pair, using 8 × 8 tiles would take 4,089 edits. Merging can reduce the command count. The area estimate excludes framing, encoding, the work to find changes and the cost of updating a hidden copy safely. Compressed bytes need their own measurement.
 
-The [PTY test](../tests/terminal.py) saw 1,675 placements in 1,680 ticks over 28 seconds. It held the first two raw images of each group of 60 uploads in memory and [compared them](../tests/frame_areas.py) after exit. All 28 sampled pairs were consecutive camera positions. One missed position outside those pairs, slot 1,131, shifted the final nine pairs forward by one tick. `upload_index` starts at zero. Use `slot` and `next_slot` for the camera times, not upload order. The two CRCs cover the actual RGB in each pair. The [offline texture study](field-poses.csv) advances in exact quarter seconds and installs textures synchronously. Only two of the 19 overlapping nominal whole seconds matched its detail 2 checksums, so don't substitute those stills for these frames.
+The [PTY test](../tests/terminal.py) saw 1,675 placements in 1,680 ticks over 28 seconds. It held the first two raw images of each group of 60 uploads in memory and [compared them](../tests/frame_areas.py) after exit. All 28 sampled pairs were consecutive camera positions. One missed position outside those pairs, slot 1,131, shifted the final nine pairs forward by one tick. `upload_index` starts at zero. Use `slot` and `next_slot` for the camera times, not upload order. The two CRCs cover the actual RGB in each pair. The [offline texture study](data/field-poses.csv) advances in exact quarter seconds and installs textures synchronously. Only two of the 19 overlapping nominal whole seconds matched its detail 2 checksums, so don't substitute those stills for these frames.
 
 To repeat with the [release binary](rust-field.md#run-it), use an unmarked field, seed 3, default detail 2, 0.375, 60 Hz and shared RGB. The default test pane is 2916 × 1705 with a 759 × 444 raster. The example retains about 54 MiB of sample pixels until it writes the counts. A skipped position inside a selected pair fails the comparison. Keep the trace to see other gaps.
 
@@ -718,7 +718,7 @@ The [cloud generator](../rust/terminal/src/bin/hubble-hd/catalog/light/grid.rs) 
 
 **Test the whole set.** Caching just the coordinates gave essentially the same result as the first control (1.837 vs 1.836 s). An intermediate build saved time on spirals and irregulars but the dwarf took 80–82 ms instead of 64–68. Applying row reuse to the dwarf too brought every measured group below its control in both orders.
 
-**How we checked.** On 22 December 2026, M4 Max on AC, macOS 27.2.1, Rust 1.100.0, we ran [the control](https://github.com/kevinswiber/hubble.rex/commit/99d97e86ab36c0dfa32318ee7364d207b2a7f344), rows, rows, control. Use [the four runs](field-clouds.csv) in that order. Each `s…_ns` column gives thread CPU at the quarter-second sample where the test prepared one or two textures. Sum only those six columns for preparation. Divide the four drawing layers' combined time by 180 for frame cost. Each run matched all 180 [reference RGB checksums](field-poses.csv) from `final2` and the same job counts. Five full RGB stills from runs 3 and 4 matched byte for byte. These samples finish preparation synchronously. A real flight runs that work in the background.
+**How we checked.** On 22 December 2026, M4 Max on AC, macOS 27.2.1, Rust 1.100.0, we ran [the control](https://github.com/kevinswiber/hubble.rex/commit/99d97e86ab36c0dfa32318ee7364d207b2a7f344), rows, rows, control. Use [the four runs](data/field-clouds.csv) in that order. Each `s…_ns` column gives thread CPU at the quarter-second sample where the test prepared one or two textures. Sum only those six columns for preparation. Divide the four drawing layers' combined time by 180 for frame cost. Each run matched all 180 [reference RGB checksums](data/field-poses.csv) from `final2` and the same job counts. Five full RGB stills from runs 3 and 4 matched byte for byte. These samples finish preparation synchronously. A real flight runs that work in the background.
 
 **One timed check, without Rex.** In the [test terminal](../tests/terminal.py), run the release binaries in the same size pane, control first.
 
@@ -741,11 +741,11 @@ We saved each trace and the [reader's](../tests/shm_reader.py) existing decoded 
 | Current sampler again | 3.038 ms |
 | Add the original bytes directly when the tint and intensity are exactly one | 3.000 ms |
 
-On the same M4 Max on AC, all six release test processes matched [all 180 reference checksums](field-poses.csv) and prepared the same eight galaxies. The table averages the four drawing layers together over the 180 poses. The first alternative let the compiler inline more of the sampler. That alone didn't make the draw cheaper. The third passed an additional check of both sides of the 1/256-pixel boundaries, but removed very little work on this machine.
+On the same M4 Max on AC, all six release test processes matched [all 180 reference checksums](data/field-poses.csv) and prepared the same eight galaxies. The table averages the four drawing layers together over the 180 poses. The first alternative let the compiler inline more of the sampler. That alone didn't make the draw cheaper. The third passed an additional check of both sides of the 1/256-pixel boundaries, but removed very little work on this machine.
 
 ## Pacing between ticks
 
-**Let Filtered send when its byte budget opens.** At 30 Hz an image has 33⅓ ms. Sending 90,000 bytes at 20 Mb/s costs 36 ms. Checking only on ticks made the sender wait about 66⅔ ms for the next upload. This case is common. At that budget, 192 of the 240 [smaller phone images](phone-scale.csv) cost between one and two ticks.
+**Let Filtered send when its byte budget opens.** At 30 Hz an image has 33⅓ ms. Sending 90,000 bytes at 20 Mb/s costs 36 ms. Checking only on ticks made the sender wait about 66⅔ ms for the next upload. This case is common. At that budget, 192 of the 240 [smaller phone images](data/phone-scale.csv) cost between one and two ticks.
 
 The [presenter](../rust/terminal/src/bin/hubble-hd/present.rs) takes the later of the next frame target and the previous upload's actual wake time plus its byte cost. It prepares one image for the expected camera time and can wake between ticks. Input, resize and the flight timer still interrupt the wait. The normal `mbps=0` path stays on the original clock. Dense and Hybrid still check their budget on ticks.
 
@@ -780,7 +780,7 @@ python3 tests/terminal.py --rust --check-trace --save-trace "$dir/flight.csv" \
 python3 tests/flight_profile.py "$dir/flight.csv" --check-pacing 30 1 20 --window 20 30
 ```
 
-Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the result. The [four runs](field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
+Use [the pacing check](rex-profile.md#checking-a-capped-flight) to read the result. The [four runs](data/field-pacing.csv) use the first and last trace readings for process CPU and the full 30 seconds for upload volume. In the [image rows](data/field-pacing-poses.csv), divide the number of intervals by the time between the first and last completions (`elapsed_us`). Camera step error is the absolute difference between each step in `pose_us` and that completion interval at speed 1. Use nearest-rank percentiles. Subtract the earlier image's `bytes × 8 / 20` from the interval between each pair of `wake_us` values. The smallest margin was 15.2 µs across all four runs. The trace check also charges bytes sent before a resize cancels an upload.
 
 ## When the rate and byte limits overlap
 
@@ -828,7 +828,7 @@ python3 tests/terminal.py --rust --check-trace --check-motion --pane 53x46x23x45
 python3 tests/flight_profile.py "$dir/field.csv" --check-pacing 30 1 8 --window 3 6
 ```
 
-The [tick table](field-adaptive-pacing.csv) contains `original`, `revised` and `loose`. The last used `--read-mbps 8`, `mbps=20`, `seconds=8.7`, a 10.4-second timeout and `--check-pacing 30 1 20`. Use the half-open interval from 3,000,000 to 6,000,000 µs on `elapsed_us` and confirm that `rate_changes` is 1 throughout it.
+The [tick table](data/field-adaptive-pacing.csv) contains `original`, `revised` and `loose`. The last used `--read-mbps 8`, `mbps=20`, `seconds=8.7`, a 10.4-second timeout and `--check-pacing 30 1 20`. Use the half-open interval from 3,000,000 to 6,000,000 µs on `elapsed_us` and confirm that `rate_changes` is 1 throughout it.
 
 - For CPU, divide the change in `process_cpu_us` by elapsed time between the first and last ticks in the window. For traffic, difference `upload_bytes` across the full run first. Sum the increases in the window, multiply by eight and divide by three million.
 - Keep the rows where `images` increased. Count the intervals between them and divide by their span in seconds. Take the nearest-rank p95 of the completion gaps. Compare the change in `pose_us` with that span in µs to check camera speed.
@@ -848,7 +848,7 @@ Keep inline PNG8 as the phone recommendation. In the [two iPad pairs](rex-shared
 
 **Keep the direct calculation.** A trial computed the tinted value of each possible input byte once per RGB channel for projected disks with a radius of at least 48 pixels. The next step looked up each channel after interpolation and added it to the background as before. The intent was to replace thousands of multiplies and conversions with three 256-byte tables.
 
-In the [fixed camera profile](rust-field.md#reproduce-the-checks) on the same M4 Max on AC, mean CPU for all four drawing layers rose from 3.268 to 3.525 ms per pose. The large galaxy layer alone went from 1.471 to 1.631 ms. All [180 reference checksums](field-poses.csv) and the eight portrait preparations matched at detail 2 with seed 3. This was a single control followed by one candidate. It missed the 3% improvement required to try the reverse order, so we removed the table and draw no conclusion about other machines.
+In the [fixed camera profile](rust-field.md#reproduce-the-checks) on the same M4 Max on AC, mean CPU for all four drawing layers rose from 3.268 to 3.525 ms per pose. The large galaxy layer alone went from 1.471 to 1.631 ms. All [180 reference checksums](data/field-poses.csv) and the eight portrait preparations matched at detail 2 with seed 3. This was a single control followed by one candidate. It missed the 3% improvement required to try the reverse order, so we removed the table and draw no conclusion about other machines.
 
 ## Can the painter skip offscreen galaxies?
 
@@ -860,7 +860,7 @@ In the [fixed camera profile](rust-field.md#reproduce-the-checks) on the same M4
 | Sort by height | 2.337 ms | 1.195 ms | 2.597 ms | 0.53% |
 | Group into a 16 × 16 grid | 2.250 ms | 1.161 ms | 2.552 ms | 2.25% |
 
-We sorted each population once, after generating all random traits. Every member shares the same zoom and translation. One trial used two binary searches to omit rows above and below the pane. The other sorted by cell and kept only the columns and rows that could overlap the view. Both used the largest radius in the population plus the original five-pixel margin before applying the original per-object test. The sky adds light using saturated byte sums, so changing addition order preserved the image. All [180 RGB checksums](field-tablet.csv) matched across the three runs. The table includes the cost of sorting in the first sky and at each subsequent birth.
+We sorted each population once, after generating all random traits. Every member shares the same zoom and translation. One trial used two binary searches to omit rows above and below the pane. The other sorted by cell and kept only the columns and rows that could overlap the view. Both used the largest radius in the population plus the original five-pixel margin before applying the original per-object test. The sky adds light using saturated byte sums, so changing addition order preserved the image. All [180 RGB checksums](data/field-tablet.csv) matched across the three runs. The table includes the cost of sorting in the first sky and at each subsequent birth.
 
 **The busiest part of this flight had a different cost.** Mean drawing CPU was 1.891 ms over the first ten camera seconds and 3.234 ms in seconds 20–30. Sky CPU barely changed, from 1.260 to 1.265 ms. Drawing the approaching galaxies, gas and passing stars accounted for almost all the increase. The heaviest sampled pose was 26.75 seconds at 5.089 ms. This is a reason to include the approach in playback checks. It cannot tell us when an iPad paused.
 

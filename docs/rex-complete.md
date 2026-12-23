@@ -79,7 +79,7 @@ luajit "$lab/hubble-hd.lua" seed=3
 ./rust/target/release/hubble-hd scene=field seed=3 format=shm-zlib --stats
 ```
 
-[Run totals](rex-complete.csv), [one-second CPU intervals](rex-complete-cpu.csv) and [window observations](rex-complete-window.csv) use the [same definitions](rex-engines.md#how-to-read-the-data) as the earlier test. Weight CPU by each interval's actual duration, then average the two runs per condition equally. Gaps use the first differences of launch-relative timestamps with at least 20 green samples changed, from second 1 up to 45. We kept counts and times only. A window change can be a partial redraw. The reader can also miss changes.
+[Run totals](data/rex-complete.csv), [one-second CPU intervals](data/rex-complete-cpu.csv) and [window observations](data/rex-complete-window.csv) use the [same definitions](rex-engines.md#how-to-read-the-data) as the earlier test. Weight CPU by each interval's actual duration, then average the two runs per condition equally. Gaps use the first differences of launch-relative timestamps with at least 20 green samples changed, from second 1 up to 45. We kept counts and times only. A window change can be a partial redraw. The reader can also miss changes.
 
 We measured on 21 December 2026. Process sampling began 7–20 ms after launch. Idle CPU before the first warm-up was 2.87% for the server and 3.82% for the app. Totals include idle and exclude the observer (5.55–6.30%), compositor and GPU. First motion requires at least 20 bright and 20 changed values followed by another qualifying reading within 50 ms. Varying the brightness count from one to 60 left the start times unchanged.
 

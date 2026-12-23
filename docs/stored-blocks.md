@@ -1,6 +1,6 @@
 # Can we skip compression without changing a pixel?
 
-**Yes in the codec. The saving was much smaller in the running saver.** On nine images the reference decoder took 0.033 ms per frame with stored blocks, down from 1.513 ms. Every pixel matched. At the same 60 Hz, the [full flights](rex-complete.csv) imply **2.67 times as much data** going into Rex. We added a [trace-only comparison](#try-the-rust-comparison) and kept level 1 for ordinary `format=shm-zlib` use. In [four flights with a Mac viewer](rex-stored.md), stored blocks raised combined CPU by 7.3%.
+**Yes in the codec. The saving was much smaller in the running saver.** On nine images the reference decoder took 0.033 ms per frame with stored blocks, down from 1.513 ms. Every pixel matched. At the same 60 Hz, the [full flights](data/rex-complete.csv) imply **2.67 times as much data** going into Rex. We added a [trace-only comparison](#try-the-rust-comparison) and kept level 1 for ordinary `format=shm-zlib` use. In [four flights with a Mac viewer](rex-stored.md), stored blocks raised combined CPU by 7.3%.
 
 ## Why wrap uncompressed pixels in zlib?
 
@@ -10,7 +10,7 @@ A zlib stream can contain [stored DEFLATE blocks](https://github.com/google/wuff
 
 ## Same image in, same image out
 
-These are **thread CPU times from a standalone program** on an M4 Max on AC power. Each entry is the mean of nine [per-image medians](stored-blocks.csv). The decoder here is a public Wuffs build. We don't know the exact version or build settings inside Rex.
+These are **thread CPU times from a standalone program** on an M4 Max on AC power. Each entry is the mean of nine [per-image medians](data/stored-blocks.csv). The decoder here is a public Wuffs build. We don't know the exact version or build settings inside Rex.
 
 | 759 × 444 RGB | Level 1 | Level 0, stored |
 | --- | ---: | ---: |
@@ -72,7 +72,7 @@ end
 
 The reader checked 1,065 shared uploads. Ten sampled image checksums and five pairs of change counts agreed in every run, at slots 0 and 1, 60 and 61, through 240 and 241. In separate checks, all 52 marked placements matched the trace. A delayed reader and resize still produced an updated image. A click while the reader held the first object ended the run in 7 ms and the name was gone. Automatic transfer still sent raw RGB here.
 
-Read the [sender CSV](stored-sender.csv) using the following conventions.
+Read the [sender CSV](data/stored-sender.csv) using the following conventions.
 
 - `flight` spans the first and last trace readings. `steady` subtracts the last readings strictly before seconds 1 and 4. `poses` subtracts the readings for slots 59 and 239. Each placement in these runs advanced the camera by one slot.
 - The counters cover `(from_us, to_us]` in elapsed microseconds. Slot numbers include both endpoints. Divide CPU microseconds by the elapsed difference for a fraction of a core, or by uploads for per-image costs. Average the two runs at each level equally.
@@ -80,7 +80,7 @@ Read the [sender CSV](stored-sender.csv) using the following conventions.
 
 ## Repeat the codec check
 
-1. Run the [desktop stills test](rex-profile.md#repeat-the-desktop-scale-comparison) from the repository root. Keep its `$frames` directory. Use the nine 759-wide files in [camera order](field-desktop.csv). They use the seed 3 field with detail 2, no marker and fully prepared textures.
+1. Run the [desktop stills test](rex-profile.md#repeat-the-desktop-scale-comparison) from the repository root. Keep its `$frames` directory. Use the nine 759-wide files in [camera order](data/field-desktop.csv). They use the seed 3 field with detail 2, no marker and fully prepared textures.
 2. Use the [standalone C probe](../tests/stored_blocks.c) with the release build's libdeflate 1.27 and the [Wuffs single-file library](https://github.com/google/wuffs/tree/main/release/c). Set `$wuffs` to the directory containing `wuffs-v0.4.c`. We used `0.4.0-alpha.9+3837.20240914`, SHA-256 `51d2f73b757adfab105386fd3641aebd69dabc3a19126d5e060b6996ede94714`. This is an optional measurement tool. Hubble does not need Wuffs.
 3. On macOS with Xcode and FFmpeg, select the matching Cargo output directory if there is more than one. We used Xcode 27.3 on macOS 27.2.1. The linker warned that the existing static library targeted 27.3 while the probe targeted 27.2. The binary ran on this Mac.
 
@@ -99,7 +99,7 @@ end
 
 The probe reuses buffers and compressors, warms each pair once, then rotates the images for 16 rounds. Each level goes first eight times per image. The encode timer covers compression. The decode timer covers initialization and transform, including checksum verification. After each pair of timers the probe checks full consumption and byte equality. It reports nanoseconds and the input CRC32. Group by zero-based frame and level, take medians, then divide by 1,000 for the microseconds in the CSV. Columns ending in `_1` and `_0` denote levels. As a separate check, piping one raster into `blocks --check` writes **binary** level 0 then level 1 streams. We decoded both independently with Python zlib at 6 and 26 seconds.
 
-**Keep exact input checks separate from playback.** All nine input CRCs matched both the desktop stills and the [earlier detail 2 renders](field-poses.csv) marked `final2`. An initial check against the live sender found a two-byte size difference at 6 s. The still uses exactly 6 s. A 60 Hz clock stepping by 16,666,667 ns reaches 6 s plus 120 ns at step 360. Matching a rounded time doesn't establish identical pixels. We kept the two [unmarked full-density traces](field-density.md) as a size check only. Both agreed at each nominal slot (`nearby_live_bytes`), within 1–20 bytes of the still.
+**Keep exact input checks separate from playback.** All nine input CRCs matched both the desktop stills and the [earlier detail 2 renders](data/field-poses.csv) marked `final2`. An initial check against the live sender found a two-byte size difference at 6 s. The still uses exactly 6 s. A 60 Hz clock stepping by 16,666,667 ns reaches 6 s plus 120 ns at step 360. Matching a rounded time doesn't establish identical pixels. We kept the two [unmarked full-density traces](field-density.md) as a size check only. Both agreed at each nominal slot (`nearby_live_bytes`), within 1–20 bytes of the still.
 
 ## Decision after the Mac comparison
 

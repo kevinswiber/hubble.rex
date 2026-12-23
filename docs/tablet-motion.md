@@ -46,7 +46,7 @@ Smaller changes at 60 Hz cost about twice as many PNG bytes if sent as individua
 
 ### How we counted
 
-The [table](tablet-motion.csv) groups images by nominal frame number divided by 60, including the start and excluding the end. Each clip includes both the 30 Hz subset and the denser sequence as separate rows. Within each row, compare consecutive pairs whose two images are inside the window. This leaves out the boundary pair. The [sender report](rex-shared-png8.md#was-the-beginning-less-regular) keeps boundary gaps because those can contain a stall.
+The [table](data/tablet-motion.csv) groups images by nominal frame number divided by 60, including the start and excluding the end. Each clip includes both the 30 Hz subset and the denser sequence as separate rows. Within each row, compare consecutive pairs whose two images are inside the window. This leaves out the boundary pair. The [sender report](rex-shared-png8.md#was-the-beginning-less-regular) keeps boundary gaps because those can contain a stall.
 
 Decode each indexed image with the [PNG reader](../tests/png8_reader.py). Map each index through the fixed palette. Take absolute differences for all red, green and blue channels on the 0–255 scale, then average over all channels and pixels in the image. Average the resulting numbers across steps. For the changed-pixel fraction, compare the palette indices at the same pixel in successive images. The peak timestamp refers to the second image in the pair.
 
@@ -293,7 +293,7 @@ Each viewer used built-in Tailscale to the Mac. Each pass requested four loops o
 | iPad 1.0.4, 1600 × 2160 | Live | 356 | 8 | 75 ms | 10.35 ms |
 | iPad | Select | 360 | 0 | 50 ms | 1.26 ms |
 
-The [counter trace](rex-selection.csv) records the first video timestamp of each distinct pose. Read the two decimal digits at the top left of the image using the 3 × 5 templates in `mark_pose`. Sampling one pixel either side on the diagonal gave the same results. Collapse consecutive repeats and unwrap 89 → 00. No undecodable samples intervened. Subtract consecutive timestamps within a pass and divide by 600 for seconds. Exclude the first 00 → 01 interval for selection because 00 was already visible during setup. Count strictly over 30 timestamp units. Restricting both modes to poses 30–329 still gives 22 versus zero long gaps on iPhone and seven versus zero on iPad.
+The [counter trace](data/rex-selection.csv) records the first video timestamp of each distinct pose. Read the two decimal digits at the top left of the image using the 3 × 5 templates in `mark_pose`. Sampling one pixel either side on the diagonal gave the same results. Collapse consecutive repeats and unwrap 89 → 00. No undecodable samples intervened. Subtract consecutive timestamps within a pass and divide by 600 for seconds. Exclude the first 00 → 01 interval for selection because 00 was already visible during setup. Count strictly over 30 timestamp units. Restricting both modes to poses 30–329 still gives 22 versus zero long gaps on iPhone and seven versus zero on iPad.
 
 Xcode recorded one pair per viewer. A notification appeared above the iPhone counter. Missing poses could reflect capture sampling. These observations cannot separate network, decoding, display scheduling or recording effects. Both devices had different app versions. No network throughput was measured here.
 
@@ -316,7 +316,7 @@ The same two viewers, versions, panes and 30 Hz clip as above ran live first. Th
 | iPad | Live | 356 | 8 | 258.3 ms | 16.18 ms |
 | iPad | Ring | 360 | 1 | 58.3 ms | 10.00 ms |
 
-Use the [ring counter trace](rex-ring.csv) with the same 600 Hz procedure as above. Exclude the opening hold for ring mode. The iPad live recording showed pose 85 in 14 consecutive samples from 5.010 to 5.227 s before pose 86 at 5.268 s. The corresponding Mac writes completed 31 ms apart. This rules out a sender pause of that length. The recording cannot locate the delay downstream.
+Use the [ring counter trace](data/rex-ring.csv) with the same 600 Hz procedure as above. Exclude the opening hold for ring mode. The iPad live recording showed pose 85 in 14 consecutive samples from 5.010 to 5.227 s before pose 86 at 5.268 s. The corresponding Mac writes completed 31 ms apart. This rules out a sender pause of that length. The recording cannot locate the delay downstream.
 
 For intervals within poses 1–315, mean absolute error from 33⅓ ms went from 11.99 to 13.08 ms on iPhone and 5.65 to 3.23 ms on iPad. During the final selection-only stretch (316–359), all 43 recorded iPhone intervals were exactly 20 video time units. The iPad had 40 of 43 within one unit of target. The tail is short and always comes last. It suggests refill work matters, without isolating the cause.
 
@@ -341,7 +341,7 @@ Both passes preload 45 frames, then issue 360 selections and 315 separate replac
 | iPad | Immediate | 358 | 8 | 66.7 ms | 4.34 ms | 0 |
 | iPad | Delayed | 357 | 5 | 75 ms | 6.74 ms | 8 |
 
-[Recorded changes](rex-phase.csv) use the same 600 Hz timebase. Skip the initial 00 → 01 setup interval on both passes. For mean error take each observed interval wholly within unwrapped poses 1–315 and measure its absolute distance from 33⅓ ms. Missing values may reflect recording. No long holds occurred in the selection-only tail. Median time from selection write completion to upload start was 0.002 ms for both controls, 16.97 ms for delayed iPhone and 16.67 ms for delayed iPad. The worst delayed upload ended 13.37 and 30.95 ms past the next deadline respectively.
+[Recorded changes](data/rex-phase.csv) use the same 600 Hz timebase. Skip the initial 00 → 01 setup interval on both passes. For mean error take each observed interval wholly within unwrapped poses 1–315 and measure its absolute distance from 33⅓ ms. Missing values may reflect recording. No long holds occurred in the selection-only tail. Median time from selection write completion to upload start was 0.002 ms for both controls, 16.97 ms for delayed iPhone and 16.67 ms for delayed iPad. The worst delayed upload ended 13.37 and 30.95 ms past the next deadline respectively.
 
 One pair per device leaves substantial run-to-run uncertainty. The immediate iPhone control was much worse than the prior combined ring run. The iPad had fewer large holds with delay but less regular motion overall. If pursuing this design, compare an earlier upload offset with immediate writes in both orders on the same viewer. Retain the deadline counts alongside the recording. There is no evidence yet for a universal 16.7 ms setting.
 
@@ -362,7 +362,7 @@ As in the half-tick experiment, the Mac sent 360 selections and 315 uploads as s
 | iPad | Immediate | 360 | 1 | 58.3 ms | 3.63 ms | 4.80 ms |
 | iPad | 8 ms | 358 | 1 | 66.7 ms | 1.88 ms | 8.90 ms |
 
-[Counter trace](rex-phase8.csv) uses the same recording and interval rules as the half-tick trial. During refill, the iPad recorded 250 of 312 intervals within one 600 Hz recording unit of target with delay, versus 199 of 314 immediately. The iPhone moved the other way, 90 of 312 versus 135 of 313. No pass had a long hold in the selection-only tail.
+[Counter trace](data/rex-phase8.csv) uses the same recording and interval rules as the half-tick trial. During refill, the iPad recorded 250 of 312 intervals within one 600 Hz recording unit of target with delay, versus 199 of 314 immediately. The iPhone moved the other way, 90 of 312 versus 135 of 313. No pass had a long hold in the selection-only tail.
 
 The delayed iPhone pass had fewer long holds but worse average error and a longer maximum. Both devices showed fewer distinct poses with delay. With only one pair per device, retain immediate writes as the control and avoid changing the saver. Test repeated orders on the same viewer before tuning to a single threshold.
 
@@ -376,7 +376,7 @@ The delayed iPhone pass had fewer long holds but worse average error and a longe
 | Frame numbers | 1.89 ms | 36.26 ms | 4,662 | 0.037 Mb/s |
 | Rex clock | One command | — | 29 | 0.001 Mb/s |
 
-The [recorded counters](rex-ipad-playback.csv) cover one app on [built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) at both checks, with no new data connections logged. The helper sent 30,871,631 bytes in 26.008 s overall. The playback rates above use 4.993, 5.000 and 5.000 seconds of complete samples respectively. The last window had just 468 outbound bytes. A possible pause in the final pass is worth investigating even with very little traffic. We can't line it up with a window or say whether Rex missed a frame.
+The [recorded counters](data/rex-ipad-playback.csv) cover one app on [built-in Tailscale](rex-traffic.md#does-ssh-change-the-path) at both checks, with no new data connections logged. The helper sent 30,871,631 bytes in 26.008 s overall. The playback rates above use 4.993, 5.000 and 5.000 seconds of complete samples respectively. The last window had just 468 outbound bytes. A possible pause in the final pass is worth investigating even with very little traffic. We can't line it up with a window or say whether Rex missed a frame.
 
 **Count the initial transfer.** Rex acknowledged the 90 frames in about 0.68 s. The test waited two more seconds before continuing. The helper sent 10,291,892 bytes in the 4.003 s around that step. Acknowledgements tell us what the server accepted. They don't tell us when the tablet was ready.
 
@@ -408,7 +408,7 @@ The Rust saver [uploads a hidden image](../rust/terminal/src/bin/hubble-hd/prese
 | 16 ms | 1.94 ms | 2.04 ms | 45.27 ms | 17.47 ms |
 | Immediate | 2.41 ms | 5.07 ms | 48.50 ms | 3.32 ms |
 
-In the [four 30-second flights](tablet-placements.csv), every run sent the same 91,746,277 upload bytes. The test decoded each PNG8 and checked the palette and indices against the trace. All four matched the 898 offline checksums at their scheduled camera positions. No skipped positions, resizes, late intervals or intervals shorter than half a period. Hubble used 42.3–43.7% of one CPU core.
+In the [four 30-second flights](data/tablet-placements.csv), every run sent the same 91,746,277 upload bytes. The test decoded each PNG8 and checked the palette and indices against the trace. All four matched the 898 offline checksums at their scheduled camera positions. No skipped positions, resizes, late intervals or intervals shorter than half a period. Hubble used 42.3–43.7% of one CPU core.
 
 The reader records the time of the read containing the end of each synchronized update. Multiple updates in a read get the same timestamp. We use the nearest rank of absolute differences from 33⅓ ms. The offset uses the sender's clock throughout. The Mac ran an ordinary pseudo-terminal, with no Rex server, app or network in this path. [The in-pane timings](rex-shared-png8.md#shared-first-on-the-ipad) can be quite different.
 
@@ -465,22 +465,22 @@ for trial in A1 B1 B2 A2 small
 end
 ```
 
-For the [per-image table](tablet-scale.csv), check that each fresh placement adds one upload. Take the increase in `upload_bytes` and align rows on camera tick. Verify `pose_us` against the [rounded clock](rex-shared-png8.md#which-timestamp-recreates-the-image) within half a microsecond. All four larger runs agreed on every upload length and checksum. The smaller run has its own checksums. To model waiting, begin with zero milliseconds. After each image of `n` bytes, the next waits `max(0, wait + 8 × n / (1000 × capacity_Mbps) − 1000 / 30)` ms before it can start. Take the largest wait across the 898 starts.
+For the [per-image table](data/tablet-scale.csv), check that each fresh placement adds one upload. Take the increase in `upload_bytes` and align rows on camera tick. Verify `pose_us` against the [rounded clock](rex-shared-png8.md#which-timestamp-recreates-the-image) within half a microsecond. All four larger runs agreed on every upload length and checksum. The smaller run has its own checksums. To model waiting, begin with zero milliseconds. After each image of `n` bytes, the next waits `max(0, wait + 8 × n / (1000 × capacity_Mbps) − 1000 / 30)` ms before it can start. Take the largest wait across the 898 starts.
 
 ### What changed on the iPad?
 
-**Start at 0.21875, 30 Hz, inline PNG8 with immediate placement.** In [one pair](rex-ipad-scales.csv) on 22 December 2026, the viewer saw jitter at the beginning and in the middle at 0.25. At 0.21875 it was barely noticeable. The viewer found the stars and bright galaxies about as detailed. The smaller flight ran second. [Earlier pairs](rex-shared-png8.md#what-the-ipad-viewer-saw) varied with order, so this is a starting point for this setup.
+**Start at 0.21875, 30 Hz, inline PNG8 with immediate placement.** In [one pair](data/rex-ipad-scales.csv) on 22 December 2026, the viewer saw jitter at the beginning and in the middle at 0.25. At 0.21875 it was barely noticeable. The viewer found the stars and bright galaxies about as detailed. The smaller flight ran second. [Earlier pairs](rex-shared-png8.md#what-the-ipad-viewer-saw) varied with order, so this is a starting point for this setup.
 
 | Scale in order | Fresh images | Mean upload at 895 common positions | Whole helper out | Helper peak | Hubble CPU |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0.25 | 897 | 102.14 kB | 99.64 MB at 25.712 Mb/s | 35.485 Mb/s | 39.8% |
 | 0.21875 | 896 | 82.59 kB | 80.31 MB at 20.730 Mb/s | 27.870 Mb/s | 38.2% |
 
-**Compare the same camera positions.** The larger flight missed tick 182. The smaller missed 747 and 883. Dropping those rows from their respective columns of the [898-position replay](tablet-scale.csv) reproduces the two reported upload totals exactly. Drop all three from both columns and the totals are 91,417,854 and 73,914,364 bytes, a **19.1%** saving. This checks sizes. We don't have per-image checksums from this device run.
+**Compare the same camera positions.** The larger flight missed tick 182. The smaller missed 747 and 883. Dropping those rows from their respective columns of the [898-position replay](data/tablet-scale.csv) reproduces the two reported upload totals exactly. Drop all three from both columns and the totals are 91,417,854 and 73,914,364 bytes, a **19.1%** saving. This checks sizes. We don't have per-image checksums from this device run.
 
 Both flights used one app on built-in Tailscale, a fixed 1600 × 2160 pane and no new logged Tailscale data connections. Each helper interval included about 0.98 s past exit. Both three-second tails sent only 234 bytes. The helper sent 111.1 and 89.6 kB per fresh image across the respective **whole flights**. Its counters include other activity and can't be split by camera position. The script correctly withheld a paired network percentage.
 
-**The smoother flight had worse sender timing in all three windows.** The [intervals](rex-ipad-windows.csv) are grouped by when the sender finished the second placement. Error is the absolute difference from 33⅓ ms. The traffic columns in the full report use ten samples each, with different boundaries.
+**The smoother flight had worse sender timing in all three windows.** The [intervals](data/rex-ipad-windows.csv) are grouped by when the sender finished the second placement. Error is the absolute difference from 33⅓ ms. The traffic columns in the full report use ten samples each, with different boundaries.
 
 | Seconds | 0.25 p95 error | 0.21875 p95 error | Gaps over 50 ms at 0.25 / 0.21875 |
 | --- | ---: | ---: | ---: |

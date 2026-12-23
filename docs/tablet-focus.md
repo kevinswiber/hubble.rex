@@ -16,7 +16,7 @@ On 22 December 2026 the viewer reported smooth motion for **4 minutes 19 seconds
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 crowd=0.5 --stats
 ```
 
-The [exit report](rex-ipad-fixed.csv) gives 7,772 fresh images in 259.231 s, 29.99 Hz from the first placement through the last, and 33.77% of a CPU core for Hubble. The 1600 × 2160 pane never resized. The [grid limit and rounding](../rust/terminal/src/bin/hubble-hd/camera.rs) give a 291 × 394 image. One sample covers about 5.5 pane pixels per axis. The viewer report identifies the visible problem. The stats don't tell us which scaling filter the client used.
+The [exit report](data/rex-ipad-fixed.csv) gives 7,772 fresh images in 259.231 s, 29.99 Hz from the first placement through the last, and 33.77% of a CPU core for Hubble. The 1600 × 2160 pane never resized. The [grid limit and rounding](../rust/terminal/src/bin/hubble-hd/camera.rs) give a 291 × 394 image. One sample covers about 5.5 pane pixels per axis. The viewer report identifies the visible problem. The stats don't tell us which scaling filter the client used.
 
 **Eight of 7,771 intervals exceeded 50 ms** (0.10%). At 30 Hz, even a perfect interval exceeds 25 ms. The longest was 71.885 ms at 134.874 s. The closing tick spent 38.448 of its 39.138 ms writing. Just 1.068 ms separated that placement from the next one. No scheduled ticks expired or were deliberately skipped. The first image appeared in the sender log on tick three. The worker missed three more ticks. We don't have presentation timestamps or a frame trace for this run.
 
@@ -26,7 +26,7 @@ The 457,410,052 bytes of inline Kitty uploads average 58.85 kB per image and **1
 
 **The larger standard palette won the still comparison.** On 22 December, the viewer picked B with the labels hidden. The revealed settings were 333 × 450, 256 colors, 88.9 kB. Only tick 840 (28 s) in the eight views matches all three at 88,916 bytes. Letters shuffle on reload. Record the settings with the choice.
 
-**The moving image used compact.** The viewer thought it looked better than the earlier run, with visible bands in the large galaxy's halo. This was a tentative preference from memory. The [second exit report](rex-ipad-fixed.csv) covers 15.076 s, 451 fresh images at 30.00 Hz, 33.95% of one core and no resizes, expired ticks or worker misses. The longest sender gap was 49.456 ms. The 437 intervals above 25 ms include ordinary 30 Hz steps. None exceeded 50 ms.
+**The moving image used compact.** The viewer thought it looked better than the earlier run, with visible bands in the large galaxy's halo. This was a tentative preference from memory. The [second exit report](data/rex-ipad-fixed.csv) covers 15.076 s, 451 fresh images at 30.00 Hz, 33.95% of one core and no resizes, expired ticks or worker misses. The longest sender gap was 49.456 ms. The 437 intervals above 25 ms include ordinary 30 Hz steps. None exceeded 50 ms.
 
 The 24,530,099 terminal bytes match the total for the first 451 compact positions offline, about 13.02 Mb/s over the run. The report has no per-image checksums. It ends before seconds 23–27, when the uploads were largest. We can't compare the two runs as a controlled timing pair or infer iPad presentation times.
 
@@ -44,11 +44,11 @@ We tried adding a quarter of the difference between each channel and the average
 | Protect highlights (`compact`) | 333 × 450 | 120 | 56.73 | 23.16 | 4.89 | 2.26 | 1.94 |
 | Larger reference (`large`) | 333 × 450 | 256 | 72.61 | 29.55 | 4.80 | 0 | 0 |
 
-**Leave both filters out.** Brightening centers raised edge contrast beyond the larger reference. It made the changes between frames less like the reference on all 90 pairs. Dimming only the glow improved the still error slightly, but increased change error on 89 pairs. Both filters raised the peak load. The [measurements](tablet-focus.csv) describe the encoded pictures. A change in them can be a clue to shimmer, but it can't tell us whether a viewer saw a stutter.
+**Leave both filters out.** Brightening centers raised edge contrast beyond the larger reference. It made the changes between frames less like the reference on all 90 pairs. Dimming only the glow improved the still error slightly, but increased change error on 89 pairs. Both filters raised the peak load. The [measurements](data/tablet-focus.csv) describe the encoded pictures. A change in them can be a clue to shimmer, but it can't tell us whether a viewer saw a stutter.
 
 ### How we compared motion
 
-The [offline renderer](../rust/terminal/src/bin/hubble-hd/field/tests/focus.rs) completes portraits synchronously. It measures every upload from camera tick 0 through 897 on seed 3 with a fixed half-density background. The 291 × 394 images matched all 898 [smaller control](field-pressure-poses.csv) checksums and lengths. The larger reference matched all 896 available [larger control](field-density-large.csv) entries. Here we can include the two missing positions, ticks 200 and 323.
+The [offline renderer](../rust/terminal/src/bin/hubble-hd/field/tests/focus.rs) completes portraits synchronously. It measures every upload from camera tick 0 through 897 on seed 3 with a fixed half-density background. The 291 × 394 images matched all 898 [smaller control](data/field-pressure-poses.csv) checksums and lengths. The larger reference matched all 896 available [larger control](data/field-density-large.csv) entries. Here we can include the two missing positions, ticks 200 and 323.
 
 Take every tenth tick and its immediate successor. Enlarge both decoded pictures to the same 800 × 1080 grid with [bilinear sampling](../rust/terminal/src/bin/hubble-hd/quality.rs). Use the 333 × 450, 256-color PNG8 as a comparison target. It's another rendering of the scene, with its own sampling errors. The three scores are root mean squares in 0–255 channel levels.
 
@@ -72,7 +72,7 @@ In the CSV, divide each sum of squares by the pair count, three channels and the
 
 We [fit the map](../tests/tablet_palette.py) on ticks 74, 390, 630 and 771. Each original entry starts with its observed count, at least one. Merge the pair with the smallest increase in squared RGB error, using its weighted mean. Hold black at zero. For the protected trials, exclude all 53 entries with R + G + B ≥ 576 from merging. The reported errors use only ticks 180, 490, 705 and 840. These four pictures were held out of fitting. Their file sizes helped us choose the palette size, so the choice still needs an independent check.
 
-The [palette trials](tablet-palette.csv) compare with the original 333 × 450 PNG8 **before enlargement**. Divide `held_out_rgb_sq` by 4 × 333 × 450 × 3 and take the square root. We counted all 56,475 channels of bright pixels. Exact preservation here means the bright colors already present in PNG8 stay the same. The initial conversion from full RGB can still lose color. Dimmer gradients may show bands.
+The [palette trials](data/tablet-palette.csv) compare with the original 333 × 450 PNG8 **before enlargement**. Divide `held_out_rgb_sq` by 4 × 333 × 450 × 3 and take the square root. We counted all 56,475 channels of bright pixels. Exact preservation here means the bright colors already present in PNG8 stay the same. The initial conversion from full RGB can still lose color. Dimmer gradients may show bands.
 
 The first nine CSV rows were exploratory. To repeat that part, start with all 256 groups eligible for merging. Keep the black and white centers at their original values and never merge those two groups with each other. For a merge into either endpoint, multiply the squared distance by the other group's count. For ordinary groups of sizes `m` and `n`, use `m × n / (m + n)`. Keep fractional centers until the final rounding and order the output by the lowest original index in each group.
 
@@ -86,7 +86,7 @@ Across 898 positions, `compact` cut the two errors after enlargement by 36.6% an
 
 **Both sent every camera position at 30 Hz in a private test terminal.** The larger image used another 1.64 percentage points of a CPU core on the host. It has 30.7% more pixels to paint and decode. This pair didn't measure Rex server CPU, network traffic, iPad decode time or visible playback.
 
-| [Sender trial](tablet-focus-terminal.csv) | Smooth setting | Larger compact |
+| [Sender trial](data/tablet-focus-terminal.csv) | Smooth setting | Larger compact |
 | --- | ---: | ---: |
 | Fresh images verified | 898 | 898 |
 | Fresh Hz | 29.998 | 30.001 |
@@ -105,7 +105,7 @@ One short check per setting preceded the pair on an M4 Max on AC power, macOS 27
 
 **Add shades where the original light changes gently.** In the view at 7.67 s, close to the reported halo, large brightness steps fell from 2,152 to 1,302 across the whole picture. The standard palette still gave the best result at 452. The count measures abrupt transitions in a picture. A single visible ring can contain many transitions.
 
-| 333 × 450, [seed 3](tablet-tones.csv) | Standard | Compact | Gradient |
+| 333 × 450, [seed 3](data/tablet-tones.csv) | Standard | Compact | Gradient |
 | --- | ---: | ---: | ---: |
 | Colors in each PNG | 256 | 120 | 252 |
 | Large steps in first 10 s, 60 pictures | 19,788 | 108,776 | 64,899 |
@@ -121,7 +121,7 @@ For each pixel, take brightness as `(R + 2G + B) / 4`. Leave the outer two pixel
 
 **Why these limits?** A first pass used only the four closest neighbors, allowing each to differ by four levels. At 25.7 s it added 6,986 bytes over compact, with just 1,880 bytes to spare against the smaller control. The wider check added 888. We also tried allowing the mean to differ by 1.5 levels and correcting errors from 2.75. It reduced the step count to 327,537, but used 58.70 MB and exceeded the smaller control in 396 of 869 rolling windows. We favored more room for steady motion.
 
-Gradient used **2.5% more terminal bytes than compact and 19.9% fewer than standard** overall. Its total and busiest 30 images were 1.2% and 0.7% below the smaller 291 × 394 control. It still took more bytes in 243 of the 869 matched windows, by at most 10,108 bytes in a window of 30. The [smaller control](tablet-focus.csv) remains useful if motion suffers.
+Gradient used **2.5% more terminal bytes than compact and 19.9% fewer than standard** overall. Its total and busiest 30 images were 1.2% and 0.7% below the smaller 291 × 394 control. It still took more bytes in 243 of the 869 matched windows, by at most 10,108 bytes in a window of 30. The [smaller control](data/tablet-focus.csv) remains useful if motion suffers.
 
 ### How we counted steps and changes
 
@@ -133,7 +133,7 @@ Compared with compact, gradient reduced large steps in all 180 pictures, most in
 
 ### Did gradient hold 30 Hz?
 
-**Yes at the sender.** A later [private terminal run](tablet-focus-terminal.csv) verified all 898 placements against their offline checksums and lengths, with no expired ticks. It reported 29.999 Hz. The longest gap, 49.964 ms, was followed by 14.958 ms at about 6.8 s. No sender interval exceeded 50 ms. During seconds 23–27 the longest was 36.296 ms.
+**Yes at the sender.** A later [private terminal run](data/tablet-focus-terminal.csv) verified all 898 placements against their offline checksums and lengths, with no expired ticks. It reported 29.999 Hz. The longest gap, 49.964 ms, was followed by 14.958 ms at about 6.8 s. No sender interval exceeded 50 ms. During seconds 23–27 the longest was 36.296 ms.
 
 Hubble used 42.33% of a core. Encoding accounted for 8.12%, compared with 5.07% in the earlier compact run. Painting also took less CPU in this run, so the difference in total CPU understates the difference in encoding. The trials used different builds at different times on the same Mac. We didn't time the Rex server, link or tablet.
 

@@ -51,7 +51,7 @@ These readings include scaling, exposure, camera motion and the scene itself. Th
 | 3 | 0.5 | 51.06% | 26.92% | 18.90% | 2,694 | 45.103 ms |
 | 4 | 1 | 53.04% | 27.07% | 20.79% | 2,696 | 33.832 ms |
 
-The [four sender trials](field-crowd.csv) used the unmodified release build, a simulated terminal and no Rex process in the measurement. Each trial started fresh. The reader opened and decompressed the shared objects. The two densities used the same camera, large galaxies, 759 × 444 output and 60 Hz target. Only the background population setting changed. Hubble's process CPU includes workers and startup. The painting and encoding columns measure only those stages on the painting thread.
+The [four sender trials](data/field-crowd.csv) used the unmodified release build, a simulated terminal and no Rex process in the measurement. Each trial started fresh. The reader opened and decompressed the shared objects. The two densities used the same camera, large galaxies, 759 × 444 output and 60 Hz target. Only the background population setting changed. Hubble's process CPU includes workers and startup. The painting and encoding columns measure only those stages on the painting thread.
 
 Halving `crowd` saved 1.9% of process CPU in the first pair and 3.7% in reverse. Encoding used less CPU both times. Painting went up in one pair and down in the other. Run 3 skipped camera positions 119 and 516, with one expired tick and one shared memory wait. Run 4 skipped position 2,264. Lower density didn't guarantee smoother delivery.
 
@@ -85,7 +85,7 @@ In the [reversed viewer comparison](field-pressure.md#did-the-controller-overcor
 | 0.75 | 61.49% | 274,688 | 383,726 | 66.39 MB | 171 |
 | 0.5 | 57.70% | 236,760 | 335,059 | 58.84 MB | 444 |
 
-The [totals](field-density-tablet.csv) cover about 103 million pixels per setting. Nonblack area uses the final PNG8 images. Pure white means all three channels equal 255. The palette can turn a near-white pixel white, so we counted before and after that step. At half density, pure white fell from 0.66% to 0.33% of the final pixels. The decrease was already present before palette conversion.
+The [totals](data/field-density-tablet.csv) cover about 103 million pixels per setting. Nonblack area uses the final PNG8 images. Pure white means all three channels equal 255. The palette can turn a near-white pixel white, so we counted before and after that step. At half density, pure white fell from 0.66% to 0.33% of the final pixels. The decrease was already present before palette conversion.
 
 Look at the bright core on the left at **2.47 seconds**. Removing some overlapping light leaves more of the structure visible. At other positions, an entire galaxy disappears. Fewer pure-white pixels could help explain the impression of a cleaner sky. They don't measure sharpness, the number of overexposed objects or what a viewer prefers. This is one course.
 
@@ -107,7 +107,7 @@ open "$work/study/density.html"
 
 The [page generator](../tests/tablet_density.py) checks 24 exported PNGs against their render checksums. The letters shuffle on each reload and stay fixed across eight positions. Tap one letter at a time to compare in place, then reveal the settings. The page contains stills and stores no votes.
 
-The 22 December 2026 run used the same [seed 3 tablet setup](field-pressure.md#what-we-measured) with 291 × 394 samples. The test renders ticks 0 through 897 at the 30 Hz camera positions, completing each painting job before sampling. It measures the inline Kitty upload size without sending frames or running a controller. All 1,796 checksums and upload sizes matched the earlier runs at [full](tablet-scale.csv) and [half density](field-pressure-poses.csv). In `density.csv` the start tick is inclusive and the end is exclusive. The 690–810 window overlaps the last 298 ticks.
+The 22 December 2026 run used the same [seed 3 tablet setup](field-pressure.md#what-we-measured) with 291 × 394 samples. The test renders ticks 0 through 897 at the 30 Hz camera positions, completing each painting job before sampling. It measures the inline Kitty upload size without sending frames or running a controller. All 1,796 checksums and upload sizes matched the earlier runs at [full](data/tablet-scale.csv) and [half density](data/field-pressure-poses.csv). In `density.csv` the start tick is inclusive and the end is exclusive. The 690–810 window overlaps the last 298 ticks.
 
 ## Can the lighter sky pay for more pixels?
 
@@ -122,9 +122,9 @@ The 22 December 2026 run used the same [seed 3 tablet setup](field-pressure.md#w
 
 At 30 Hz the last column represents one second of inline Kitty upload demand. It excludes placement commands and network framing. Of these two sizes, 0.25 has about 31% more pixels to decode even if it compresses well. The [later iPad comparison](tablet-resolution.md#what-did-the-viewer-see) kept half density and added a third size.
 
-On 22 December 2026 the [larger half-density run](field-density-large.csv) used the same Mac test terminal and the release binary from `783b33a`. The reader decoded and verified all 896 images. The sender reached 29.93 Hz with four gaps over 50 ms. Its longest was 93.84 ms, including 62.06 ms writing, followed by only 4.21 ms. The [smaller half-density run](field-pressure.md#fewer-stars-or-fewer-galaxies) reached 30.00 Hz with a 44.65 ms maximum. These were separate runs. They don't establish which size caused a pause or how the iPad played either one.
+On 22 December 2026 the [larger half-density run](data/field-density-large.csv) used the same Mac test terminal and the release binary from `783b33a`. The reader decoded and verified all 896 images. The sender reached 29.93 Hz with four gaps over 50 ms. Its longest was 93.84 ms, including 62.06 ms writing, followed by only 4.21 ms. The [smaller half-density run](field-pressure.md#fewer-stars-or-fewer-galaxies) reached 30.00 Hz with a 44.65 ms maximum. These were separate runs. They don't establish which size caused a pause or how the iPad played either one.
 
-Join the larger half-density CSV to [both full skies](tablet-scale.csv) and [the smaller half-density sky](field-pressure-poses.csv) by `camera_tick` and `pose_us`. The new trace lacks camera ticks 200 and 323. Exclude both everywhere and count only complete 30-tick windows. There are 809, including the peak for each setting. Use decimal kB and Mb. The slight difference from the 898-image table above comes from using the shared positions.
+Join the larger half-density CSV to [both full skies](data/tablet-scale.csv) and [the smaller half-density sky](data/field-pressure-poses.csv) by `camera_tick` and `pose_us`. The new trace lacks camera ticks 200 and 323. Exclude both everywhere and count only complete 30-tick windows. There are 809, including the peak for each setting. Use decimal kB and Mb. The slight difference from the 898-image table above comes from using the shared positions.
 
 ```fish
 set work (mktemp -d)
@@ -140,9 +140,9 @@ Use an unmetered connection. `--visual` needs no app count or server logs. Omit 
 
 ## How to check the counts
 
-The [center counts](field-centers.csv) use 0.25, 0.75, …, 44.75 seconds of camera time. Add the `deep_` and `middle_` columns for each criterion before averaging. `rust-half` changes only `crowd`. Rust sampled the exact positions. LuaJIT sampled the first placement at or after each target, at most 17.022 ms later. We kept the coordinates from the layer being shown, even when a replacement was already being prepared.
+The [center counts](data/field-centers.csv) use 0.25, 0.75, …, 44.75 seconds of camera time. Add the `deep_` and `middle_` columns for each criterion before averaging. `rust-half` changes only `crowd`. Rust sampled the exact positions. LuaJIT sampled the first placement at or after each target, at most 17.022 ms later. We kept the coordinates from the layer being shown, even when a replacement was already being prepared.
 
-The [window data by second](field-coverage.csv) use the original, uninstrumented flights. Keep readings from second 1 up to 45 with at least 20 changed green values. For each run sum `bright`, `changed` or `large` and divide by the sum of `changes` times 21,480. Average the two run fractions equally. `large` counts absolute changes greater than two levels. Match `series` and `run` to the [six-run](rex-complete.csv) or [four-run](rex-engines.csv) table. ScreenCaptureKit supplied the timestamps. The observer reduced the window to 384 × 240 before counting. No screenshots were retained.
+The [window data by second](data/field-coverage.csv) use the original, uninstrumented flights. Keep readings from second 1 up to 45 with at least 20 changed green values. For each run sum `bright`, `changed` or `large` and divide by the sum of `changes` times 21,480. Average the two run fractions equally. `large` counts absolute changes greater than two levels. Match `series` and `run` to the [six-run](data/rex-complete.csv) or [four-run](data/rex-engines.csv) table. ScreenCaptureKit supplied the timestamps. The observer reduced the window to 384 × 240 before counting. No screenshots were retained.
 
 ### Reproduce the object counts
 

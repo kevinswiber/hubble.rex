@@ -101,7 +101,7 @@ A background thread prepares detailed galaxy images. Rex's Lua module passes the
 
 The field is inspired by the Hubble Space Telescope’s deep field photographs. The project isn't affiliated with NASA, ESA, or STScI.
 
-See the [development guide](docs/development.md) for tests, packaging and a map of the source code.
+Browse the [documentation](docs/README.md) or see the [development guide](docs/development.md) for tests, packaging and a map of the source code.
 
 ## License
 
