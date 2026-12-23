@@ -6,7 +6,7 @@ The initial pins target **v0.1.0-preview.1**. Check that the [release](https://g
 
 Use a managed Git checkout of Hubble. Remove any competing local Hubble spec or manual Hubble package path from the configuration **after backing it up**. Keep the other screensavers and their options. On Windows provide PowerShell 7 (`pwsh`) on the Rex server's PATH and the matching Visual C++ runtime. On macOS the installer uses the system shell, curl, unzip, shasum and codesign.
 
-Copy [managed.lua](../examples/clutch/managed.lua) to the Rex config's `plugins/hubble.lua`. Use a plugin revision that contains the installer and the pins for the release you want. Add Hubble to the existing screensaver spec. For example, to start only Hubble HD after one minute while retaining the manual menu, use the following.
+Copy [managed.lua](../examples/clutch/managed.lua) to the Rex config's `plugins/hubble.lua`. The example pins the preview tag so it works before the installer lands on the default branch. Add Hubble to the existing screensaver spec. For example, to start only Hubble HD after one minute while retaining the manual menu, use the following.
 
 ```lua
 return {
@@ -26,9 +26,9 @@ Reload the configuration and choose **Plugins: Install** or **Plugins: Sync**. R
 
 ## Update and recover
 
-1. Save the working Clutch lockfile or record the current plugin commit. Use **Plugins: Update**. The build runs outside config load when the managed checkout changes.
+1. Save the working Clutch lockfile or record the current plugin commit. Change the tag in the spec to the next published version, reload, then use **Plugins: Update**. The build runs outside config load when the managed checkout changes.
 2. On failure Clutch can withhold the plugin. Use **Plugins: Build** to retry a transient failure. A digest mismatch needs investigation. Never fix it by trusting the bytes just downloaded.
-3. To roll back, restore the saved lockfile and use **Plugins: Restore** or select the old managed commit and rebuild. Reload and check the path. The old binary can be reused offline if the checkout and binary are cached. A missing checkout may still need Git access. Returning to a version before managed installs requires restoring the old spec.
+3. To roll back, restore the previous tag in the spec, reload, then restore the saved lockfile and use **Plugins: Restore** or select the old managed commit and rebuild. Reload and check the path. The old binary can be reused offline if the checkout and binary are cached. A missing checkout may still need Git access. Returning to a version before managed installs requires restoring the old spec.
 4. If a cached executable is damaged, stop using it, move its entire digest directory aside, and rebuild. The installer never overwrites a cached executable.
 
 The cache lives at `~/.local/share/rex/hubble/managed` or `%LOCALAPPDATA%/rex/hubble/managed`. A marker records only the host target. The checked-out pin selects the executable by SHA-256. Rollback changes that selection with the plugin revision. It leaves manual installs, their `current` links, and running processes alone. Keep old digest directories until you no longer need rollback.
