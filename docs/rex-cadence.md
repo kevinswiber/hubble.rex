@@ -68,9 +68,30 @@ To repeat the offline check, decode each of the 45 PNGs to grayscale before scal
 
 Confirm the mobile app and server versions and display settings before filing.
 
+## Native iPhone control
+
+[Hubble Cadence](../tests/ios/README.md) 0.1 build 1 used the same PNGs without Rex, a terminal or a network connection. The iPhone 14 Pro Max supplied 480 display-link callbacks per pass at 59.95 Hz with Low Power Mode off. The bit strip and visible digits agreed in all 2,299 decoded counter samples. All 1,002 changes from the CSV appeared in order, excluding the resets between passes.
+
+| Policy | Target fps | Recording seconds | Changes | App summary fps | Fitted video fps | Earlier Rex fps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 30 | 5.755–13.695 | 239 | 29.91 | 29.98 | 19.99 |
+| Fixed | 40 | 14.778–22.735 | 319 | 39.93 | 39.97 | 29.98 |
+| Reset | 30 | 23.802–31.742 | 205 | 25.66 | 25.69 | 19.99 |
+| Reset | 40 | 32.827–40.767 | 239 | 29.91 | 29.98 | 29.98 |
+
+Summary rates count changes over the full callback span. Video rates fit the first recorded appearance of each change starting with 01, using timestamps at 1/600 s resolution. Fitting the corresponding CSV target timestamps instead gave rates within 0.002 fps. The two clocks need no common origin for that comparison.
+
+At 30 fps the fixed timeline advanced every two callbacks. At 40 fps it alternated one and two, so correct average speed still has uneven frame durations. Resetting from each update target turned the 33/33/34 ms pattern into two, two and three callbacks. At 25 ms it always waited two. The phone could sustain both requested averages during recording. Resetting reproduced the 40 fps slowdown without networking, but did not fully reproduce the 30 fps result.
+
+### How small a timing change could explain the remaining gap?
+
+In an offline sensitivity check we replayed the target timestamps of passes 3 and 4. Starting at the first target, advance on the first callback at or beyond the deadline, then schedule from that callback's target. Zero added delay reproduced every CSV update index. Adding a hypothetical 0.5 ms to each new deadline made all 159 intervals in the first replay take three callbacks (19.98 fps), while all 239 in the second still took two (29.98 fps). Two callbacks span about 33.36 ms, so 33 ms fits and 33.5 ms misses. This is a possible mechanism, not a measured Rex overhead or evidence of a particular timer implementation.
+
+A useful discriminator in Rex would be constant 32 versus 34 ms on this iPhone. The simple model predicts roughly 30 versus 20 fps. Check the native iPad first to see whether the callback rate differs there.
+
 ## Follow-up controls
 
-Run [Hubble Cadence](../tests/ios/README.md) before changing network routing. The same PNGs and requested delays run under two native clocks. Compare screen recordings with the display-link trace. This controls for the need for a terminal and transport together. It cannot separate a client timer from a transport effect inside Rex.
+Repeat the native comparison on iPad before changing network routing. The same PNGs and requested delays run under two native clocks. Compare screen recordings with the display-link trace. This controls for the need for a terminal and transport together. It cannot separate a client timer from a transport effect inside Rex.
 
 For a transport control, keep the Rex client, server, test and recording method fixed. Compare a local route with the remote route where available. Record helper bytes in both directions and connection changes for load and playback separately. In an [earlier preloaded test](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) the whole Mac Tailscale helper sent just 468 bytes during five interior seconds. That was a different clip. It does not establish silence on a particular WebSocket. The rollover test continuously appends and retires frames and is more sensitive to delivery timing.
 
