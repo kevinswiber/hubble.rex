@@ -868,7 +868,11 @@ impl Live {
                 // never comes.
                 let made = panic::catch_unwind(|| {
                     let mut renderer = Renderer::new()?;
-                    match renderer.warm() {
+                    // A panic in the first draw must not unwind past
+                    // `retire`, or the queue would go while work is queued.
+                    let warmed = panic::catch_unwind(panic::AssertUnwindSafe(|| renderer.warm()))
+                        .unwrap_or_else(|_| Err("the first draw panicked".to_owned()));
+                    match warmed {
                         Ok(()) => Ok(renderer),
                         Err(why) => {
                             renderer.retire();
