@@ -1,8 +1,8 @@
-# Preloaded Kitty animations run slower than requested on an iPad
+# Preloaded Kitty animations run slower than requested on iPhone and iPad
 
 Draft for Rex feedback. No report submitted.
 
-The same preloaded 45-frame animation played at 23.95 fps on an iPad and 28.84 fps on a Mac when requesting 30 fps. At a requested 40 fps we measured 29.99 and 39.25 fps respectively. Both viewers showed every intermediate counter value. Is this expected timer behavior? Can the viewer preserve average playback time across refresh boundaries?
+The same preloaded 45-frame animation played at 19.99 fps on an iPhone, 23.95 fps on an iPad and 28.84 fps on a Mac when requesting 30 fps. At a requested 40 fps we measured 29.98, 29.99 and 39.25 fps respectively. All three viewers showed every intermediate counter value. Is this expected timer behavior? Can the viewer preserve average playback time across refresh boundaries?
 
 ## Reproduce with a small counter
 
@@ -14,10 +14,21 @@ python3 kitty_cadence.py
 
 Each pass loads 45 indexed 208 × 144 PNGs with visible numbers 00–44. It waits for each image or frame acknowledgement, sets frame 1's gap explicitly, places the image, holds for one second and starts playback with `a=a,s=3,v=16`. There are no writes during the next eight seconds. Measure from the first visible 01 to later returns to 01 using recording timestamps. Exclude the initial hold and any partial loops.
 
-| Requested frame delays | Target loop | iPad mean loop | Mac mean loop |
-| --- | ---: | ---: | ---: |
-| 33, 33, 34 ms repeating | 1.500 s | 1.880 s | 1.560 s |
-| 25 ms constant | 1.125 s | 1.499 s | 1.152 s |
+| Requested frame delays | Target loop | iPhone mean loop | iPad mean loop | Mac mean loop |
+| --- | ---: | ---: | ---: | ---: |
+| 33, 33, 34 ms repeating | 1.500 s | 2.246 s | 1.880 s | 1.560 s |
+| 25 ms constant | 1.125 s | 1.501 s | 1.499 s | 1.152 s |
+
+## iPhone counter results
+
+The same probe ran in the same order. The recording yielded 1,468 decoded samples with timestamps in 1/600 s units. We fit the first appearance of each successive counter value against its unwrapped step number from the first 01, excluding the opening hold and change of pass.
+
+| Request | Recording interval | Steps | Fitted fps | Fitted ms | Complete returns from 01 to 01 in seconds |
+| --- | --- | ---: | ---: | ---: | --- |
+| 33⅓ ms | 2.502–10.642 s | 163 | 19.99 | 50.04 | 2.235, 2.252, 2.252 |
+| 25 ms | 11.710–19.548 s | 235 | 29.98 | 33.36 | 1.500, 1.502, 1.502, 1.500, 1.502 |
+
+The checked bit strip decoded in 550 and 532 samples. The decimal digits independently matched in 1,051 samples, including every measured change. The remaining 31 were during the first 00 hold. Every one of the 398 measured transitions advanced by one modulo 45. In the first pass 158/163 intervals lasted exactly 50 ms and in the second 230/235 lasted 33⅓ ms. The phone played the sequence steadily at a slower rate. A fixed extra delay cannot account for both passes. The steps are consistent with multiples of 16⅔ ms, but recording timestamps cannot establish the viewer's refresh rate or timer implementation.
 
 ## iPad counter results
 
@@ -32,7 +43,7 @@ The check byte and opposing bit rows decoded in 391 and 429 samples, including t
 
 ## Evidence and limits
 
-The earlier [seven-delay Hubble sweep](tablet-motion.md#seven-delays-on-the-ipad-1600--2160) used 333 × 450 images and yielded 23.99 and 29.99 fps at these delays. The smaller counter reproduces the difference without a continuous stream of image data. The first pass continued at the slower rate after the keyboard disappeared. This implicates playback timing on this setup. The two capture methods, display settings, app versions and connection paths may differ. We cannot identify the scheduler or generalize to every iPad from one matched pair.
+The earlier [seven-delay Hubble sweep](tablet-motion.md#seven-delays-on-the-ipad-1600--2160) used 333 × 450 images and yielded 23.99 and 29.99 fps at these delays. The smaller counter reproduces the difference without a continuous stream of image data. The first pass continued at the slower rate after the keyboard disappeared. This implicates playback timing on this setup. The two capture methods, display settings, app versions and connection paths may differ. We cannot identify the scheduler or generalize to every iPad from a single run per device.
 
 ## Mac counter results
 
@@ -55,4 +66,4 @@ The original marker used one source pixel per cell. It passed the initial neares
 
 To repeat the offline check, decode each of the 45 PNGs to grayscale before scaling with bilinear interpolation. Place each resized picture at the bottom right of a black 384 × 240 canvas and pipe the concatenated grayscale bytes to `pose_watch --decode`. At 384 × 240, 380 × 210, 320 × 210, 300 × 190 and 285 × 215, the original decoded 0/225 and the larger version decoded 225/225. We did not observe the actual scaling filter used by Rex.
 
-Confirm the iPad app and server versions and display settings before filing.
+Confirm the mobile app and server versions and display settings before filing.
