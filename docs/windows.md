@@ -34,6 +34,14 @@ Rex reported 61 × 23 cells at 23 × 46 pixels each, or 1403 × 1058 pixels. The
 
 `pane_px` in `--stats` gives the initial size. The visible run began at 640 × 384 before the app attached and resized the pane. For the comparison below we set the cell count **before** starting each command and checked for zero resizes.
 
+### Can Rex supply the missing size?
+
+**Yes, once the app has sized the saver pane.** A `size` call on the specific terminal block gave us the applied cell dimensions. In all seven private launches it returned 80 × 24 at 8 × 16 initially and 103 × 37 at 9 × 17 after a controlled resize. The visible 23 × 46 cells came from a separate app session. The [screensaver launcher](https://github.com/kevinswiber/screensaver.rex/blob/d73eedda740996ecf801ae0325d74ab48ae3381f/lua/screensaver/pane.lua) prepares the command before it creates the floating pane. It then gives up block ownership so the app can size it. A size copied into the command at launch can already be stale. The Windows implementation of `window_size()` in Crossterm 0.29.0 returns `Unsupported` even after a resize.
+
+If we add this later, keep the Rex calls in an adapter. Read the applied size for the new saver block by its session and block IDs and follow [size changes](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). Keep the current fallback available. We would still need separate feedback to learn when a viewer displayed a frame.
+
+Hold the sample count steady for the first comparison. At 1403 × 1058, `scale=0.375` would request **526 × 397**, or **8.27 times** as many samples as 183 × 138. On the same pane, `scale=0.21875` with real pixels would give 307 × 231, close to the 305 × 230 already tested at `scale=0.625` with estimated pixels. These are calculations. The current executable still uses the estimate on Windows.
+
 ### Four short sender checks
 
 We ran the first eight seconds of seed 3 once per row, in order, in a background Rex pane. All four used `scene=field trust=1 seconds=8 --stats` and the same 61 × 23 cells. The terminal byte count includes Kitty framing and Base64. It does not measure network traffic.

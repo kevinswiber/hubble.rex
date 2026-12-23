@@ -4,11 +4,13 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Decision, 22 December 2026.** Keep the full Rust field opt-in with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex) and immediate placement. The picture choices are settled. iPad jitter varied between locations even with similar sender timing. [Viewer timing](#next-milestone) remains open. The installed plugin and the no-argument Dense study are unchanged.
+**Decision, 22 December 2026.** Keep the full Rust field opt-in with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex) and immediate placement. [Native ZIPs](install.md) work on Apple silicon and Windows ARM64. They are local previews. Existing installations still work without the binary and the no-argument Dense study is unchanged. Keep the current mobile settings while [viewer timing](#next-milestone) remains open.
 
-For a repeatable desktop run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
+For a repeatable Mac run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
 
 **On a Mac**, keep 0.375 for fine stars. Try [`format=shm-zlib`](rex-transfers.md) to lower server CPU at the same quality if Hubble has room to do the compression. Try [scale 0.333](rex-profile.md#does-a-smaller-frame-help-in-the-full-field) for less CPU at 60 Hz or [detail 0](rex-profile.md#does-lower-detail-help-in-the-mac-app) for less memory. We measured each change separately.
+
+**On a Windows host**, start with [`scene=field trust=1 fps=30` in Rex](windows.md). Windows cannot probe for graphics. Only use `trust=1` in a compatible terminal. Viewing a Mac pane from Windows still uses the Mac executable.
 
 **On this iPhone**, use `fps=30 scale=0.25 format=png8 palette=gradient`. This combines the [sharper size in the phone comparison](rendering-decisions.md#which-scale-should-we-use-on-the-phone) with the [smoother glow in a separate live test](tablet-resolution.md#what-did-the-viewer-see). Use 0.21875 if the connection struggles.
 
@@ -348,13 +350,21 @@ The viewer described the [marked flight](pose-tracking.md#what-reached-the-ipad-
 
 [Seven launches in one private Rex session](rust-field.md#check-the-launcher-separately) covered the older LuaJIT setup, a module upgrade, all three Rust menu choices, a return to LuaJIT and the character saver alone. Each command survived resize and returned focus on dismissal. A separate Clutch check exposed a fallback to LuaJIT after a failed Rust setup. The [optional local spec](rust-field.md#use-a-local-build-with-clutch) preserves the plugin error and selects the character saver in that case. The default launcher behavior is unchanged.
 
+## 65. Verify Windows ARM64 and rollback · passed
+
+The [native checks](windows.md#what-the-native-tests-cover) exposed two bugs. Hubble changed console flags on exit and a late key release could dismiss the saver. Both fixes passed on Windows, including the refusal path without `trust=1`. Seven launches across two private Rex sessions covered upgrade, resize, dismissal, focus and rollback. We also saw the field move in the Windows app over Remote Desktop. The [visible 60 Hz run](windows.md#why-start-at-30-hz) spent 9.46 of 14 seconds writing. A background run at 30 Hz kept pace with no expired ticks. Use 30 Hz in the Windows example. Client playback timing remains unmeasured.
+
+## 66. Try native packages outside the checkout · passed
+
+Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 hosts. Verified SHA-256, extracted into paths with spaces and ran each binary. The [manual setup](install.md#add-it-to-rex) registered the expected commands on both hosts. Windows also passed the example's Lua callback. On the Mac, Clutch loaded the packaged plugin and selected `hubble-hd`. With its binary removed, Clutch reported the setup error and kept the character saver. Neither archive needs the LuaJIT script. These checks used isolated configurations with the idle watcher off.
+
 ## Next milestone
 
-**Make the Rust field easy to use as an optional Rex saver.** The [17-kind field and launcher](rust-field.md#in-rex) already run without LuaJIT or FFI. Use one binary and three entries in the existing screensaver menu. Keep the desktop choice for idle playback in the example. Leave installed settings alone.
+**Decide how to distribute the optional native build.** Keep the existing launcher default for now. The ZIPs verify the install layout. Users still need a trusted download for their host, and the two hosts have different pacing limits.
 
-1. **Ready for opt-in use on the Mac.** The [menu and rollback checks](rust-field.md#check-the-launcher-separately) passed from a clean checkout. The [update guide](rust-field.md#update-or-switch-back) covers returning to LuaJIT or the character saver.
-2. **Pause sender tuning for the brief iPad jitter.** If it recurs, keep the picture fixed and look for a change on the [affected viewer](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same time. Separate connection changes, queue growth and repeated frames. An automatic response needs a signal that tracks the symptom across both smooth and jittery flights.
-3. **Before a wider release**, repeat the clean installation and plugin upgrade on each additional target host. Start with Windows. Check the native build, `trust=1`, input, resize, dismissal and return to the original pane. The simulated Windows paths cover only launcher validation. Keep existing installations working without a Rust binary.
+1. **Before publishing**, choose the supported targets and signing process. Check a downloaded archive on a clean host, including OS launch policy, [update and rollback](install.md#update-or-roll-back) and a real idle activation. Repeat the native checks for any additional host. The local tests cover ARM64 only.
+2. **On Windows**, Rex [reported cell dimensions through a resize](windows.md#can-rex-supply-the-missing-size). The running saver used an estimate. Compare the two paths at a matched sample count before trying sharper images. Simply using the actual size at the same scale would have increased the sample count more than eightfold on the observed pane.
+3. **Pause sender tuning for the brief iPad jitter.** If it recurs, keep the picture fixed and look for a change on the [affected viewer](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same time. Separate connection changes, queue growth and repeated frames. An automatic response needs a signal that tracks the symptom across both smooth and jittery flights.
 
 Leave automatic selection, battery policy and custom blocks for later. Each pane shares a stream and Hubble lacks [per-viewer playback feedback](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). A device attaching alone is too little evidence to reduce quality for everyone.
 
