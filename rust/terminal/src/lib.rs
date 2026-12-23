@@ -1,6 +1,8 @@
 //! A terminal and a clock for command screensavers. The application owns the
 //! scene and all image IDs. Only the foreground thread writes to the terminal.
 mod cadence;
+#[cfg(windows)]
+mod console;
 pub use cadence::{Adjustment, Cadence};
 use crossterm::{
     cursor::{Hide, Show},
@@ -178,12 +180,23 @@ pub fn run<T>(
             "needs an interactive Kitty graphics terminal",
         ));
     }
+    #[cfg(not(unix))]
+    if !trust {
+        return Err(io::Error::other(
+            "Kitty graphics probe unavailable on this platform (use trust=1 in a compatible terminal)",
+        ));
+    }
+    #[cfg(windows)]
+    let modes = console::Modes::save()?;
     let raw = terminal::is_raw_mode_enabled()?;
     if !raw {
         terminal::enable_raw_mode()?;
     }
     let mut guard = Restore {
+        #[cfg(not(windows))]
         raw,
+        #[cfg(windows)]
+        modes,
         entered: false,
         active: true,
     };
@@ -199,12 +212,8 @@ pub fn run<T>(
             "no Kitty graphics reply (use trust=1 only in a compatible terminal)",
         ));
     }
-    #[cfg(not(unix))]
-    if !trust {
-        return Err(io::Error::other(
-            "Kitty graphics probe unavailable on this platform (use trust=1 in a compatible terminal)",
-        ));
-    }
+    #[cfg(windows)]
+    guard.modes.enable_vt()?;
     guard.entered = true;
     execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
     let result = body(&mut out);
@@ -215,7 +224,10 @@ pub fn run<T>(
 }
 
 struct Restore {
+    #[cfg(not(windows))]
     raw: bool,
+    #[cfg(windows)]
+    modes: console::Modes,
     entered: bool,
     active: bool,
 }
@@ -228,12 +240,15 @@ impl Restore {
         } else {
             Ok(())
         };
-        let raw = if !self.raw {
+        #[cfg(windows)]
+        let modes = self.modes.restore();
+        #[cfg(not(windows))]
+        let modes = if !self.raw {
             terminal::disable_raw_mode()
         } else {
             Ok(())
         };
-        screen.and(raw)
+        screen.and(modes)
     }
 }
 
@@ -243,6 +258,21 @@ impl Drop for Restore {
             let _ = self.restore(&mut io::stdout().lock());
         }
     }
+}
+
+fn dismisses(event: &Event, elapsed: Duration) -> bool {
+    // A Windows key-up can arrive well after the press that started the saver.
+    elapsed >= Duration::from_millis(500)
+        && matches!(
+            event,
+            Event::Key(event::KeyEvent {
+                kind: event::KeyEventKind::Press | event::KeyEventKind::Repeat,
+                ..
+            }) | Event::Mouse(event::MouseEvent {
+                kind: MouseEventKind::Down(_),
+                ..
+            })
+        )
 }
 
 /// Schedule against elapsed time. After a stall, skip expired ticks instead of
@@ -282,16 +312,11 @@ impl Clock {
         if !event::poll(timeout)? {
             return Ok(false);
         }
-        match event::read()? {
-            Event::Resize(..) => self.observe_screen(Screen::current()?),
-            Event::Key(_)
-            | Event::Mouse(event::MouseEvent {
-                kind: MouseEventKind::Down(_),
-                ..
-            }) if self.start.elapsed() >= Duration::from_millis(500) => return Ok(true),
-            _ => {}
+        let event = event::read()?;
+        if let Event::Resize(..) = event {
+            self.observe_screen(Screen::current()?);
         }
-        Ok(false)
+        Ok(dismisses(&event, self.start.elapsed()))
     }
 
     /// Check input between complete graphics commands on a slow writer.
@@ -391,6 +416,42 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dismissal_ignores_key_releases_even_after_the_startup_grace_period() {
+        use event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent};
+
+        let key = |kind| {
+            Event::Key(KeyEvent::new_with_kind(
+                KeyCode::Enter,
+                KeyModifiers::NONE,
+                kind,
+            ))
+        };
+        let mouse = |kind| {
+            Event::Mouse(MouseEvent {
+                kind,
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        let ready = Duration::from_millis(500);
+        for event in [
+            key(KeyEventKind::Press),
+            key(KeyEventKind::Repeat),
+            mouse(MouseEventKind::Down(MouseButton::Left)),
+        ] {
+            assert!(!dismisses(&event, Duration::from_millis(499)));
+            assert!(dismisses(&event, ready));
+        }
+        assert!(!dismisses(&key(KeyEventKind::Release), ready));
+        assert!(!dismisses(
+            &mouse(MouseEventKind::Up(MouseButton::Left)),
+            ready
+        ));
+        assert!(!dismisses(&Event::Resize(103, 37), ready));
+    }
 
     fn test_clock() -> Clock {
         let start = Instant::now();

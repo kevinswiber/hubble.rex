@@ -17,6 +17,7 @@ fn require_shared_memory() -> io::Result<()> {
 /// No kernel object exists while an image is queued or being discarded.
 #[must_use]
 pub struct Prepared {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     name: String,
     pixels: Vec<u8>,
 }
@@ -144,7 +145,11 @@ impl Prepared {
             "\x1b_Ga={action},i={id},t=s,S={size},{format},q={quiet};{}\x1b\\",
             STANDARD.encode(&name)
         )?;
-        Ok(Self { name, pixels })
+        Ok(Self {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            name,
+            pixels,
+        })
     }
 
     /// Stored payload bytes, after optional compression and before page rounding.

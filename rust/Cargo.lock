@@ -204,6 +204,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "crossterm",
+ "crossterm_winapi",
  "libdeflater",
  "rex-saver",
  "rustix",
