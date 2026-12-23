@@ -8,7 +8,7 @@
 
 The GPU path has slow frames of its own. Its first frame took 12 to 90 ms. A frame that meets new textures used up to 14 ms of CPU. At a very small frame it costs more than the CPU painter. The pixels were close but not identical.
 
-This is a comparison inside a test. When we ran it the saver painted on the CPU only, and `hubble-hd` linked none of this. [We said we would try it live before deciding](#what-to-do-next). [The trial](gpu-trial.md) now does that behind `gpu=1`.
+This is a comparison inside a test. When we ran it the saver painted on the CPU only, and `hubble-hd` linked none of this. [We said we would try it live before deciding](#what-to-do-next). [The trial](gpu-trial.md) now does that behind `gpu=1`. [With Rex](gpu-pipeline.md) it saved 17 points at the desktop settings, more than the 10 to 14 we estimate here.
 
 ## What we compared
 
@@ -159,7 +159,7 @@ The trial should do four things.
 
 **Stop if the pipeline's total CPU doesn't fall or power rises.** The price of keeping it is a second painter, pixels that no longer match and 118 more packages.
 
-[The trial](gpu-trial.md) has built the first two steps and measured the saver on its own. Steps 3 and 4 are still to do.
+[The trial](gpu-trial.md) has built the first two steps and measured the saver on its own. [The pipeline flights](gpu-pipeline.md) did steps 3 and 4. The pipeline's CPU fell by 17 points at the desktop settings and 9 at the phone settings, and the CPU and GPU power we can count fell, so the stop rule didn't trigger. They also found that macOS charges the saver about 450 MiB more memory at the peak.
 
 ## Not measured
 

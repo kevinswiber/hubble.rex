@@ -2,15 +2,15 @@
 
 **Yes, for the saver on its own.** With `gpu=1` the saver used 18 to 22% of one core at the desktop settings, where it used 33 to 35% without it. At the phone settings it used 16 to 19%, where it used 24 to 30%. That is 13 points saved on average at the desktop settings and 9 to 13 at the phone settings.
 
-**The saver ran hotter here than it does with Rex, so expect less there.** [The complete flights](rex-complete.md) measured it at 26.5% of a core, and [the comparison](gpu-painter.md#what-would-a-live-flight-save) estimated 10 to 14 points saved on that base. The ratios we measured here give [about 10 points](#what-to-do-next) on it.
+**With Rex it saved more than these runs led us to expect.** The saver ran hotter here than it does with Rex, so [we predicted about 10 points](#what-to-do-next) there. [The pipeline flights](gpu-pipeline.md) then measured 17 points at the desktop settings and 9 at the phone settings.
 
 **The prototype's two slow spots are gone.** The first GPU frame took 2.4 to 7.9 ms, where it took 12 to 90 ms. No portrait's texture is made inside a frame. In the paced flights no frame's job took longer than a frame period with `gpu=1`.
 
 **It hands over and back.** The CPU paints until the device is ready, which took 36 to 172 ms in the timed runs. A device that fails hands the same frame back to the CPU. A frame that runs out of time goes back without waiting for the GPU.
 
-**We haven't measured what decides it.** [The stop rule](gpu-painter.md#what-to-do-next) is about the whole pipeline and power. These runs had no Rex server and no viewer, and nothing read power. A virtual machine also ran on the test machine throughout. [That measurement is next](#what-to-do-next).
+**These runs don't measure what decides it.** [The stop rule](gpu-painter.md#what-to-do-next) is about the whole pipeline and power. These runs had no Rex server and no viewer, and nothing read power. A virtual machine also ran on the test machine throughout. [The pipeline flights](gpu-pipeline.md) measured both afterwards, and the stop rule didn't trigger.
 
-It has costs. The saver's peak memory rose by 33 to 41 MiB. The stages after painting used more CPU for the same work. A few more frames sat idle for a while.
+It has costs. The saver's peak resident memory rose by 33 to 41 MiB, and [its footprint by about 450 MiB](gpu-pipeline.md#memory). The stages after painting used more CPU for the same work. A few more frames sat idle for a while.
 
 ## What the trial is
 
@@ -126,7 +126,7 @@ All eight passed the terminal's checks and ended with `gpu_failed=0`. [The runs 
 
 **The phone runs show no direction.** They had 1 and 0 gaps over 50 ms without the GPU and 0 and 2 with it.
 
-**Peak memory rose by 33 to 41 MiB.** It went from 92 and 93 MiB to 125 and 130 MiB at the desktop settings, and from 85 and 90 MiB to 126 and 123 MiB at the phone settings. We didn't split that between the driver, the textures and the readback buffer. The later desktop runs peaked at 124 to 135 MiB with it and 87 MiB without.
+**Peak memory rose by 33 to 41 MiB.** It went from 92 and 93 MiB to 125 and 130 MiB at the desktop settings, and from 85 and 90 MiB to 126 and 123 MiB at the phone settings. We didn't split that between the driver, the textures and the readback buffer. The later desktop runs peaked at 124 to 135 MiB with it and 87 MiB without. This is resident memory, which leaves out what the GPU holds for the saver. [The pipeline flights](gpu-pipeline.md#memory) read the footprint too, and it was about 450 MiB higher with `gpu=1`.
 
 ### Seven later desktop runs
 
@@ -167,7 +167,7 @@ The three phone pairs, the traced one included, averaged 27.7% without and 17.2%
 
 **The rest of the saver gave some of that back.** Everything else in the process rose by 0.46 and 0.52 ms per image. That row holds the portrait worker, the device thread and Metal's own threads. Encoding and writing rose too, by 0.13 ms per image at the desktop settings and 0.72 ms at the phone settings.
 
-**PNG8 encoding cost 65% more CPU for the same work.** It went from 0.95 to 1.56 ms per image. The images were the same size, 91,292 and 91,274 bytes each on average. At the desktop settings the encoding stage is a copy into shared memory, and it went from 0.06 to 0.10 ms. We don't know why. With `gpu=1` the worker sleeps while the GPU draws, and [paced frames already cost more than back-to-back ones](gpu-painter.md#a-45-second-flight). A thread that has just slept may resume on a slower core or with a cold cache. That is our guess, and we didn't test it.
+**PNG8 encoding cost 65% more CPU for the same work.** It went from 0.95 to 1.56 ms per image. The images were the same size, 91,292 and 91,274 bytes each on average. At the desktop settings the encoding stage is a copy into shared memory, and it went from 0.06 to 0.10 ms. We don't know why. With `gpu=1` the worker sleeps while the GPU draws, and [paced frames already cost more than back-to-back ones](gpu-painter.md#a-45-second-flight). A thread that has just slept may resume on a slower core or with a cold cache. That is our guess, and we didn't test it. [The pipeline flights](gpu-pipeline.md#the-phone-settings) later found slower clocks at the phone settings, which would explain part of it.
 
 [The stage figures as a file](gpu-trial-stages.csv) also give each stage's elapsed time.
 
@@ -175,7 +175,7 @@ The three phone pairs, the traced one included, averaged 27.7% without and 17.2%
 
 **Memory, a larger `gpu` build, more CPU after painting and a wait in every frame.**
 
-- **Memory.** 33 to 41 MiB more at the peak in the first eight runs, and up to 48 MiB in the later ones.
+- **Memory.** 33 to 41 MiB more resident memory at the peak in the first eight runs, and up to 48 MiB in the later ones. By footprint it is [about 450 MiB more](gpu-pipeline.md#memory). Metal charges about 340 MiB of that to a process while it draws and copies.
 - **A larger program, in the `gpu` build only.** The saver is 1,305,216 bytes without the feature and 6,404,832 bytes with it. Without it the program links only `libSystem` and `libiconv`. With it, it also links Metal and QuartzCore. `Cargo.lock` lists the 118 extra packages either way.
 - **Work at the start.** The device was ready 36 to 144 ms after the painter started in the first four timed runs and 38 to 172 ms in the six later ones. The first run after a build needed 491 ms. The CPU paints meanwhile. It painted the first 2 to 9 images in those runs. The first batch still left one tick later in two of the four, after 52.1 and 69.2 ms. It left after 35 ms in the other two and in all four runs without the GPU.
 - **More CPU in the later stages,** as above.
@@ -192,6 +192,8 @@ Five things are left as they are for a trial.
 
 ## Not measured
 
+[The pipeline flights](gpu-pipeline.md) have since measured the first five of these.
+
 - **The pipeline.** The saver, the Rex server and the app together. The stop rule needs this.
 - **Power.** `powermetrics` needs administrator rights, and we didn't run it.
 - **GPU use.** We sampled the machine's GPU utilization every two seconds during the flights. It read 9% to 28% with `gpu=0` and 6% to 20% with `gpu=1`, in no consistent direction. Other programs dominate that figure, so it tells us nothing about the saver. We have no reading for one process.
@@ -199,16 +201,14 @@ Five things are left as they are for a trial.
 - **Sharing the GPU with a viewer.** No viewer ran.
 - **A host with no usable GPU.** [A test](../rust/terminal/src/bin/hubble-hd/gpu.rs) covers that path without a GPU, and another destroys a working device. Neither is a real host without one.
 - **Other machines.** One Apple GPU on Metal. On Vulkan, wgpu can panic when a device is lost during the wait. The saver catches a panic in a frame and paints on the CPU. We have no such host to try it on.
-- **Why encoding and writing cost more, and where the idle frames wait.**
+- **Why encoding and writing cost more, and where the idle frames wait.** [The pipeline flights](gpu-pipeline.md#the-phone-settings) found part of the first: at the phone settings the cores ran slower.
 - **Other seeds and scenes.** Seed 3 of the field only.
 
 ## What to do next
 
-**Run step 3 and step 4 of [the plan](gpu-painter.md#what-to-do-next).** Measure the saver, the Rex server and the app together with `gpu=0` and `gpu=1`, in both orders, at the desktop and phone settings, and read power alongside. [The complete flights](rex-complete.md) are the method and the baseline. They measured 115% of a core for the pipeline, of which the saver was 26.5%.
+**Steps 3 and 4 of [the plan](gpu-painter.md#what-to-do-next) are done.** [The pipeline flights](gpu-pipeline.md) measured the saver, the Rex server and the app together with `gpu=0` and `gpu=1`, in both orders, at the desktop and phone settings, and read power alongside. The pipeline's CPU fell by 17 points at the desktop settings and 9 at the phone settings. The CPU and GPU power we can count fell at both. The stop rule didn't trigger. [What comes next is there](gpu-pipeline.md#what-to-do-next).
 
-**The stop rule stands.** Stop if the pipeline's total CPU doesn't fall or power rises. The server and the app do the same work either way, so the pipeline should fall by about what the saver saves.
-
-**Expect about 10 points at the desktop settings, not 13.** With `gpu=0` the saver used 32.9 to 34.8% of a core here. In the complete flights it used 26.4 and 26.6% at the same pane, scale, rate and seed. We don't know why it ran hotter here. The test terminal isn't Rex, and the machine was busier. Over all the desktop runs `gpu=1` cut the saver's CPU by 40% on average, and by 35 to 47% by run. On 26.5% that is 10.5 points, between 9.2 and 12.3. We had estimated 10 to 14. It is still a prediction. The GPU the saver now uses is the one the app draws with.
+**We predicted about 10 points at the desktop settings, and it saved 17.** This is what we wrote before those flights. With `gpu=0` the saver used 32.9 to 34.8% of a core here. In the complete flights it used 26.4 and 26.6% at the same pane, scale, rate and seed. We don't know why it ran hotter here. The test terminal isn't Rex, and the machine was busier. Over all the desktop runs `gpu=1` cut the saver's CPU by 40% on average, and by 35 to 47% by run. On 26.5% that is 10.5 points, between 9.2 and 12.3. We had estimated 10 to 14. The prediction was low. Scaling a percentage onto a smaller base undercounted it. The saver saved 2.2 ms a frame here and 2.8 ms with Rex, and we don't know why it saved less here.
 
 ## Reproduce
 
