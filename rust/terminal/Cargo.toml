@@ -29,5 +29,10 @@ base64 = "0.22"
 # the saver links no GPU code.
 gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
 
+# Measures what a bare device costs in memory. docs/gpu-pipeline.md uses it.
+[[example]]
+name = "gpu_device"
+required-features = ["gpu"]
+
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
 rustix = { version = "1", features = ["shm", "mm"] }

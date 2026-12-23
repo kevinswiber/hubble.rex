@@ -1,0 +1,79 @@
+// What does Metal cost in memory with no wgpu?
+//
+//     swiftc -O -o metal-device tests/metal_device.swift
+//     /usr/bin/time -l ./metal-device 4096 clear fill
+//
+// The number is how many command buffers the queue may hold. wgpu asks for
+// 4096. Each word after it runs one command buffer and waits for it:
+//
+//     empty   commits it with nothing in it
+//     fill    fills a 4 KB buffer, which is a copy pass
+//     clear   clears a 64-pixel target, which is a render pass
+//     read    clears a target the CPU shares and reads a pixel back from it
+//             with no copy pass
+//     hold    does no GPU work and sleeps ten seconds, so `footprint` can read
+//             the process
+import Foundation
+import Metal
+
+var words = Array(CommandLine.arguments.dropFirst())
+var count = 64
+if let first = words.first, let number = Int(first) {
+    count = number
+    words.removeFirst()
+}
+guard let device = MTLCreateSystemDefaultDevice(),
+    let queue = device.makeCommandQueue(maxCommandBufferCount: count)
+else { fatalError("no Metal device") }
+
+var shared: MTLTexture?
+for word in words {
+    if word == "hold" {
+        print("pid \(getpid())")
+        fflush(stdout)
+        sleep(10)
+        continue
+    }
+    guard let buffer = queue.makeCommandBuffer() else { fatalError("no command buffer") }
+    switch word {
+    case "empty":
+        break
+    case "fill":
+        guard let target = device.makeBuffer(length: 4096, options: .storageModePrivate),
+            let copy = buffer.makeBlitCommandEncoder()
+        else { fatalError("no copy pass") }
+        copy.fill(buffer: target, range: 0..<4096, value: 1)
+        copy.endEncoding()
+    case "clear", "read":
+        let texture = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: 64, height: 64, mipmapped: false)
+        texture.usage = .renderTarget
+        texture.storageMode = word == "read" ? .shared : .private
+        guard let target = device.makeTexture(descriptor: texture) else {
+            fatalError("no target")
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1)
+        pass.colorAttachments[0].storeAction = .store
+        guard let render = buffer.makeRenderCommandEncoder(descriptor: pass) else {
+            fatalError("no render pass")
+        }
+        render.endEncoding()
+        shared = word == "read" ? target : nil
+    default:
+        fatalError("unknown word \(word)")
+    }
+    buffer.commit()
+    buffer.waitUntilCompleted()
+    if let error = buffer.error { fatalError("\(error)") }
+    if let target = shared {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        target.getBytes(
+            &pixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
+        if pixel != [255, 0, 255, 255] { fatalError("read \(pixel), not the cleared color") }
+        shared = nil
+    }
+}
+withExtendedLifetime(queue) {}
