@@ -6,7 +6,7 @@
 
 Use a managed Git checkout of Hubble. Remove any competing local Hubble spec or manual Hubble package path from the configuration **after backing it up**. Keep the other screensavers and their options. On Windows provide PowerShell 7 (`pwsh`) on the Rex server's PATH and the matching Visual C++ runtime. On macOS the installer uses the system shell, curl, unzip, shasum and codesign.
 
-Copy [managed.lua](../examples/clutch/managed.lua) to the Rex config's `plugins/hubble.lua`. The example pins the preview tag so it works before the installer lands on the default branch. Add Hubble to the existing screensaver spec. For example, to start only Hubble HD after one minute while retaining the manual menu, use the following.
+Copy [managed.lua](../examples/clutch/managed.lua) to the Rex config's `plugins/hubble.lua`. The example pins the preview tag so a branch update cannot silently change the binary selection. Add Hubble to the existing screensaver spec. For example, to start only Hubble HD after one minute while retaining the manual menu, use the following.
 
 ```lua
 return {

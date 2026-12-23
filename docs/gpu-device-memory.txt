@@ -4,20 +4,20 @@ Memory pressure level 1 (1 is normal), swap in use 0.00M, up 1:10
 
 Peak memory footprint in MiB from /usr/bin/time -l, three runs each.
 wgpu example (rust/terminal/examples/gpu_device.rs), stops after the named step:
-  adapter                                   3.9 3.8 3.9 
-  device                                    364.5 364.5 364.4 
-  device strict (flag on the descriptor)    5.8 5.7 5.7 
-  device, WGPU_STRICT_WEBGPU_COMPLIANCE=1   364.4 364.4 364.3 
-  frame (one render pass)                   364.4 364.4 364.4 
-  frame strict                              341.8 341.7 341.7 
+  adapter                                   3.9 3.8 3.9
+  device                                    364.5 364.5 364.4
+  device strict (flag on the descriptor)    5.8 5.7 5.7
+  device, WGPU_STRICT_WEBGPU_COMPLIANCE=1   364.4 364.4 364.3
+  frame (one render pass)                   364.4 364.4 364.4
+  frame strict                              341.8 341.7 341.7
 plain Metal (tests/metal_device.swift), queue of 4096, one command buffer per word:
-  queue only                                4.3 4.3 4.3 
-  fill (blit pass)                          141.4 141.3 141.4 
-  clear (render pass)                       203.4 203.5 203.4 
-  clear fill                                339.9 339.8 339.8 
-  clear clear                               203.4 203.5 203.5 
-  clear fill clear fill                     339.9 339.8 340.1 
-  queue of 64: clear fill                   339.9 340.0 339.8 
+  queue only                                4.3 4.3 4.3
+  fill (blit pass)                          141.4 141.3 141.4
+  clear (render pass)                       203.4 203.5 203.4
+  clear fill                                339.9 339.8 339.8
+  clear clear                               203.4 203.5 203.5
+  clear fill clear fill                     339.9 339.8 340.1
+  queue of 64: clear fill                   339.9 340.0 339.8
 
 Footprint over time (tests/footprint_timeline.py, 20 ms samples, a line when it moves by more than 8 MiB):
 -- gpu_device device hold
