@@ -6,6 +6,7 @@ local apps = {
     { client_id = "C", info = { platform = "ios" } },
   },
 }
+local view
 local size = {
   columns = 144,
   rows = 42,
@@ -22,6 +23,10 @@ local api = {
   block_id = "b",
   args = {},
   call = function(method, args)
+    if method == "session.view" then
+      assert(args.session_id == "s")
+      return view
+    end
     assert(method == "client.list" and args.session_id == "s" and args.kinds[1] == "app")
     return apps
   end,
@@ -85,4 +90,26 @@ events.block_closed({}, { block_id = "elsewhere" })
 assert(not stopped)
 events.block_closed({}, { block_id = "b" })
 assert(stopped)
+api.args.layout = 1
+local layer = { blocks = { { block_id = "b" } } }
+view = { active_window_id = "w", windows = { { window_id = "w", layers = { layer } } } }
+size = { columns = 80, rows = 24, desired = {} }
+apps.clients = {}
+probe()
+assert(lines[#lines]:match("apps=0 lost=0 tab=active layer=normal$"))
+layer.state = "minimized"
+events.session_view_changed()
+table.remove(timers)()
+assert(lines[#lines]:match("tab=active layer=minimized$"))
+view.active_window_id, layer.state = "other", nil
+apps.clients = { { info = { platform = "ios" } } }
+events.session_view_changed()
+events.client_connected()
+assert(#timers == 1)
+table.remove(timers)()
+assert(lines[#lines]:match("apps=1 lost=0 tab=inactive layer=normal ios=%?$"))
+view = nil
+events.session_view_changed()
+table.remove(timers)()
+assert(lines[#lines]:match("tab=%? layer=%?"))
 print("PASS viewer snapshots and event handling")

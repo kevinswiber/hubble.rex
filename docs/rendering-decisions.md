@@ -318,6 +318,10 @@ The [screensaver manager](https://github.com/kevinswiber/screensaver.rex/blob/33
 
 **Test before enabling it.** Keep the Mac as owner, join from a phone and a tablet, slow just one link and compare each screen's presented frame numbers with the sender. Background the slow viewer, reconnect it, then switch owners without changing link speed. Check that membership and size changes alone never cause a downgrade and that old limits expire. A sum of Tailscale traffic across clients can't answer this question.
 
+### When nobody is watching
+
+On 23 December 2026 the [v0.1.0 no-app trial](unseen.md) still delivered 898 images to Rex in 15 seconds. A minimized Rex layer continued to run. Investigate the last app leaving in the screensaver manager. Keep immediate placement and the standalone clock unchanged. An attached app, pane owner or fast write does not establish that anyone saw a frame.
+
 ### Inspect one shared pane
 
 Run the [read-only diagnostic](../tests/rex_viewers.lua) from another terminal on the server host. Substitute the target session and block IDs. The first invocation takes one snapshot. The second watches for changes for a minute. Neither starts a saver, takes ownership or requests a resize.
@@ -335,7 +339,7 @@ Example with [simulated app records](../tests/viewers_spec.lua) for two iOS devi
 applied=144x42 owner=app requests=3 apps=3 lost=0 *macos=144x42 ios=48x36 ios=96x40
 ```
 
-`*` marks the owner. `?` means no matching request. `requests` counts all clients with a stored size. `apps` counts attached apps excluding `lost`. `owner=other` means the owner didn't match a current app. A client can change between the two API calls. The script omits IDs and labels, combines events for 200 ms and prints only changes to the summary. It can miss brief changes and identical-looking replacements. Run a new snapshot for the latest requests. Keep this observer out of timing trials.
+`*` marks the owner. `?` means no matching request. `requests` counts all clients with a stored size. `apps` counts attached apps excluding `lost`. `owner=other` means the owner didn't match a current app. Add `layout=1` to also read [tab and layer state](unseen.md#observe-a-pane) and watch view changes. A client can change between API calls. The script omits IDs and labels, combines events for 200 ms and prints only changes to the summary. It can miss brief changes and identical-looking replacements. Run a new snapshot for the latest requests. Keep this observer out of timing trials.
 
 **What the private server actually did.** Three CLI clients attached to one terminal, requested ownership in turn with `mode=request` and asked for 144 × 42, 96 × 40 and 48 × 36. The terminal kept the first size while reporting all three requests. When the owner left, the most recent waiting client got its 48 × 36. After all three left, the terminal still had that size and the request list was empty.
 

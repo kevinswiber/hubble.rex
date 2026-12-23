@@ -4,7 +4,9 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Decision, 23 December 2026.** Keep the full Rust field opt-in with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex) and immediate placement. [Native ZIPs](install.md) work on Apple silicon and Windows ARM64. They are local previews. Existing installations still work without the binary and the no-argument Dense study is unchanged. Keep the current mobile settings and [pause viewer timing experiments](#67-playback-decision-and-revisit-triggers).
+**Shipped 23 December 2026.** [v0.1.0](native-release.md#stable-v010-verification) recommends the Rust field through [Clutch](managed-install.md) or [native ZIPs](install.md) for Mac and Windows on ARM64 and x64. Both ARM64 hosts passed a fresh install, a Clutch upgrade, one-minute idle activation and visible playback. Physical x64 playback is still open. The [original script](luajit.md) remains available. Running the binary without arguments still selects the Dense study.
+
+[Next milestone](#next-milestone) tracks proposed work. The numbered experiments below record the decisions at the time. Keep immediate placement and [explicit remote settings](remote-viewing.md) until the [revisit conditions](#67-playback-decision-and-revisit-triggers) change.
 
 For a repeatable Mac run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
 
@@ -360,7 +362,7 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## 67. Playback decision and revisit triggers
 
-**Keep sending complete images with immediate placement.** Leave the Rust saver, mobile presets, Windows settings and opt-in adaptation unchanged. Stop sweeping fixed delays. Preserve the diagnostic probes. The next project decision is distribution of the native preview.
+**Keep sending complete images with immediate placement.** Leave the Rust saver, mobile presets, Windows settings and opt-in adaptation unchanged. Stop sweeping fixed delays. Preserve the diagnostic probes. The [stable release](native-release.md#stable-v010-verification) retained those choices.
 
 | Observation | Decision now | Reopen when |
 | --- | --- | --- |
@@ -371,13 +373,16 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**Decide how to distribute the optional native build.** Keep the existing launcher default for now. The ZIPs verify the install layout. Users still need a trusted download for their host, and the two hosts have different pacing limits.
+**First, avoid rendering after the last viewer leaves.** [The private server check](unseen.md) found that the launch filter skips an unattached session, but an existing flight can keep sending 60 images a second without an app. Next, observe a real last disconnect and reconnect with a second viewer as a control. Test an opt-in policy in screensaver.rex before changing the renderer. Keep OS window visibility separate from Rex layer state.
 
-1. **Before publishing**, choose the supported targets and signing process. Check a downloaded archive on a clean host, including OS launch policy, [update and rollback](install.md#update-or-roll-back) and a real idle activation. Repeat the native checks for any additional host. The local tests cover ARM64 only.
-2. **On Windows**, Rex [reported cell dimensions through a resize](windows.md#can-rex-supply-the-missing-size). The running saver used an estimate. Compare the two paths at a matched sample count before trying sharper images. Simply using the actual size at the same scale would have increased the sample count more than eightfold on the observed pane.
-3. **Pause sender tuning for the brief iPad jitter.** If it recurs, keep the picture fixed and look for a change on the [affected viewer](rendering-decisions.md#can-one-pane-adapt-to-three-viewers) at the same time. Separate connection changes, queue growth and repeated frames. An automatic response needs a signal that tracks the symptom across both smooth and jittery flights.
+| Proposed milestone | Work and decision criteria |
+| --- | --- |
+| 0.1.x · Maintenance | Add routine renderer and launcher CI, fixed-pose image checks and repeatable upgrade and idle checks. Record physical x64 playback when hardware is available. |
+| 0.2 · Efficiency | Compare full-session CPU, memory and power on battery and on AC over longer runs. Test recovery after pressure clears. Offer explicit quality, remote and energy-saving profiles with individual overrides. Make the standalone field the default while retaining explicit study scenes. |
+| 0.3 · Platform integration | Put verified viewer signals in the Rex adapter. Compare [Windows pane dimensions](windows.md#can-rex-supply-the-missing-size) at equal sample counts before increasing resolution. Keep Mac GPU painting opt-in until its [memory and power trade-off](gpu-pipeline.md#what-to-do-next) holds on more machines. |
+| Later | Use a second full saver to guide library extraction. Revisit custom blocks if they provide lifecycle or presentation feedback. Review LuaJIT retirement after more native installations. |
 
-Leave automatic selection, battery policy and custom blocks for later. Each pane shares a stream and Hubble lacks [per-viewer playback feedback](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). A device attaching alone is too little evidence to reduce quality for everyone.
+Treat host battery policy separately from viewer speed. Keep adapting to local pressure optional. Reopen mobile pacing only for a reproducible viewer regression or useful new telemetry.
 
 ## Deferred investigations
 

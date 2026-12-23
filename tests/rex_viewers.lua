@@ -1,5 +1,5 @@
 -- Read-only diagnostic for one Rex terminal. Run outside the observed pane.
---   rex do -s SESSION -b BLOCK tests/rex_viewers.lua [watch=1 --for 60s]
+--   rex do -s SESSION -b BLOCK tests/rex_viewers.lua [layout=1] [watch=1 --for 60s]
 -- An attached app may be looking elsewhere. A request is only a size hint.
 -- luacheck: read globals rex
 local session, block = rex.session_id, rex.block_id
@@ -8,6 +8,25 @@ local platforms = { macos = true, ios = true, windows = true, linux = true, web 
 
 local function grid(size)
   return size and ("%dx%d"):format(size.columns, size.rows) or "?"
+end
+
+-- This describes the server layout, never the visibility of an OS window.
+local layout = rex.args and rex.args.layout == 1
+local function placement()
+  local view = rex.call("session.view", { session_id = session })
+  if view and view.active_window_id then
+    for _, window in ipairs(view.windows or {}) do
+      for _, layer in ipairs(window.layers or {}) do
+        for _, item in ipairs(layer.blocks or {}) do
+          if item.block_id == block and window.window_id then
+            local tab = window.window_id == view.active_window_id and "active" or "inactive"
+            return " tab=" .. tab .. " layer=" .. (layer.state == "minimized" and "minimized" or "normal")
+          end
+        end
+      end
+    end
+  end
+  return " tab=? layer=?"
 end
 
 local function snapshot()
@@ -51,6 +70,9 @@ local function snapshot()
     #grids,
     lost
   )
+  if layout then
+    summary = summary .. placement()
+  end
   if #grids == 0 then
     return summary
   end
@@ -74,6 +96,9 @@ if rex.args and rex.args.watch == 1 then
     if not pending then
       pending = rex.after(0.2, report)
     end
+  end
+  if layout then
+    rex.on("session_view_changed", changed)
   end
   rex.on("client_connected", changed)
   rex.on("client_disconnected", changed)
