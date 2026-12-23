@@ -40,7 +40,7 @@ Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, th
 | Filtered with a positive `mbps` cap | PNG, then zlib |
 | `trust=1` or any other rendering mode | zlib |
 
-Hubble still requires a successful base graphics query unless `trust=1`. A shared memory probe needs a positive reply and a reader that removes the test object's name. A missing facility, refusal or unconfirmed removal lets Hubble try PNG. Terminal I/O errors end the run. If a reader accepts the probe and later stops releasing images, Hubble cleans up and exits. It never switches formats in the middle of a flight.
+Hubble still requires a successful base graphics query unless `trust=1`. A shared memory probe needs a positive reply and a reader that removes the test object's name. A missing facility, refusal or unconfirmed removal lets Hubble try PNG. Terminal I/O errors end the run. If the first full image times out, Hubble exits. Later timeouts drop the abandoned image and let the flight continue. It never switches formats in the middle of a flight.
 
 The probe checks the handoff to the terminal server. In a [remote iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer) the server could open shared RGB on the Mac. Hubble cannot observe how Rex forwards the images. Use the [optional network diagnostic](rex-traffic.md#measure-a-remote-flight) when viewing a Mac through Rex's built-in Tailscale. An explicit byte budget paces inline uploads to the server. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
 
@@ -80,7 +80,7 @@ Lua passes arguments once. The executable owns the terminal, input, animation an
 
 For the fixed fly-through, use `"scene=pass", "mode=filtered", "format=auto", "fps=60", "scale=0.375"` after the path. On an isolated server, `screensaver.rex` at `333dc45` opened that version with `Pane.show`. We verified the foreground process path and that sending `q` removed just the saver and left its parent pane running. This exercised a direct command launch without the idle watcher or a graphical app.
 
-On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has been tested on macOS only.
+On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has run in Rex on Apple silicon and Windows ARM64.
 
 `format=png8` explicitly selects indexed PNG for Filtered mode. It checks an indexed image before the first upload unless you supply `trust=1`. A refusal restores the terminal and exits. Try `format=png` for full color. The [phone comparison](rex-traffic.md#one-minute-on-an-iphone) shows the cost of each choice. Automatic negotiation never reduces the number of colors.
 
@@ -177,6 +177,8 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 
 To measure only painting, use the [fixed camera profile](rendering-decisions.md#two-shortcuts-we-left-out). For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
 
+For the focused terminal checks, run `sh tests/run.sh --rust` after building the release binary on macOS or Linux. Run the workspace tests separately with `cargo test --locked --release --workspace --manifest-path rust/Cargo.toml`. The default shell suite does not build Rust.
+
 For shared memory, the PTY reader opens the images, checks sizes and permissions, then removes their names. The following checks cover success, a late reader, a pause after the first image, refusal, a false positive, a timeout and dismissal with a reader that has stopped. They use CPython's POSIX shared memory module. The `auto` cases also check the exact probe order, reported format and actual image payload.
 
 For `wake` and `hangup`, the test must dismiss the saver before the 750 ms timeout on the first shared image. The harness starts its timer before a 200 ms launch delay. A 1.45 s wake check reached the timeout and produced no exit statistics. The 0.93 s check below reached the dismissal path. Use `stall` to test the timeout itself.
@@ -268,3 +270,10 @@ If `worker_misses` is nonzero, the [trace can show when encoding finished](rex-p
 | How long did an uploaded image wait for placement? | `place_wait_ms` sums actual elapsed time in the optional [PNG8 wait](rust-field.md#timing-png8-placements), including late wake-ups and interrupted waits. A wait is part of `gap_work_ms` on that tick and excluded from `write_ms`. A timer can skip the last upload if its earliest placement would reach the limit. It cannot interrupt a blocking write. |
 
 See [the iPhone field run](rex-profile.md#an-iphone-viewing-the-full-field) for a case where the batch and image counts differ. These counters describe work on the sender. The clock discovers expired slots on the next tick, so a write that blocks across several deadlines can affect the next interval's count. Observing a resize or a wait within an interval cannot establish why the viewer paused. For a closer look at individual ticks, [collect a trace](rex-profile.md#collect-another-trace). Its clock starts after the probes and it keeps only the first 3,600 ticks.
+
+
+## Shutdown and recovery checks at 64f0f16
+
+The Mac release workspace tests passed (105 passed, 22 ignored). Six PTY cases covered INT, TERM, HUP, first-image timeout, hangup while holding an image and a delayed second release. In a separate 12-second probe we withheld the second full image indefinitely. The next name arrived after 10.033 seconds and the previous name was already gone. A broken stderr pipe during argument or terminal errors gave exit codes 2 and 1 respectively.
+
+A two-second 640 × 384 Mac Rex field run sent 118 shared images. The Mac run preceded the final change to diagnostics on broken streams. The native Windows ARM64 build ran in a 640 × 384 Rex pane with `scene=field fps=30 trust=1 seconds=2 --stats`. It sent five zlib images in 2.37 seconds and spent 1.87 seconds writing, with a longest write of 481 ms. Two other idle savers had started on that host. These are launch checks on different hosts, formats and loads. Neither measures display cadence or isolates the cause of slow writes.
