@@ -96,6 +96,32 @@ Both passes now load their own 45-frame prefix. Both hold the first picture for 
 
 A private Mac Rex run sent 14,128,319 playback bytes per pass, with four late writes each. Sender p95 interval error fell from 29.99 to 8.42 ms while the longest gaps stayed similar (236.10 and 233.86 ms). Watch for a speedup after motion begins, especially at seconds 1, 2 and 4. The restart at 3 seconds is intentional. Keep this out of the saver unless the viewer benefit is clear. A longer trial would need to check drift, dismissal and clearing and refilling on resize.
 
+#### Recorded refill comparison
+
+In one iPad recording the viewer leaned toward Paced refill. We matched the grayscale pane below the label to each of the 90 Middle source images by normalized correlation at decoded video timestamps. Minimum winning correlation was 0.986. We counted each pose once per loop, unwrapped the intentional restart, and excluded the initial still and final hold from timing.
+
+| Recorded motion | Burst | Paced |
+| --- | ---: | ---: |
+| First change to final pose | 5.518–10.463 s | 15.182–20.050 s |
+| Distinct poses seen in loops 1 + 2 | 74 + 48 | 67 + 69 |
+| Longest interval between changes | 92 ms | 50 ms |
+| Advances of at least three poses | 16 | 12 |
+| Largest advance | 5 poses | 7 poses |
+
+Paced showed more of the second loop, but at 17.315–17.365 s it went from pose 63 to 70. Both advanced from pose 1 to 179 in under five seconds instead of the intended 5.93 s. The sender requested 30 Hz, yet both recordings show acceleration. The two moving spans had 207 and 210 capture intervals respectively. Variable capture timing can hide displayed images. These counts cannot isolate Rex from the recorder or locate dropped frames.
+
+Keep this experimental. Before adding more buffering, compare the same clip fully preloaded with no append or delete commands. Check whether it also reaches the end early. That would help separate playback clock behavior from the effects of changing the queue.
+
+### Record a longer clock comparison
+
+```fish
+python3 tests/rex_motion.py --clock "$scratch/site/middle.bin"
+```
+
+Record from before launch until the report appears. Allow about 45–50 seconds on an unmetered connection. The label appears over a one-second still before each pass. Each pass requests six three-second loops at 30 Hz. The top-left number is baked into each PNG and runs from 00 to 89. It resets at each intentional restart. Check how long each loop takes in the recording, especially the first and last. Use `--reverse` to swap order.
+
+**Preloaded** loads 90 images (about 51.4 MiB decoded RGBA) and sends one playback command. **Paced refill** starts with 45 images, then appends and deletes with the same 33/33/34 ms gaps as the control. The four 200 ms sender pauses repeat every six seconds during refill. The control sends nothing during those pauses. Both rely on viewer timing, but the fixed loop uses Kitty running mode and the rolling queue uses loading mode. A difference could reflect the mode, queue changes or transfer load. The sender's 18-second interval alone cannot establish six completed loops.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.

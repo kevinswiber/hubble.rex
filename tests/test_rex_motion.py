@@ -163,6 +163,48 @@ class Motion(unittest.TestCase):
             self.assertAlmostEqual(paced.times[i] - paced.start, i/30 + .2)
             self.assertAlmostEqual(paced.times[i+24] - paced.start, (i+24)/30)
 
+    def test_clock_marks_every_pose_without_changing_the_rest(self):
+        size = motion.WIDTH * motion.HEIGHT
+        pixels = bytes([4]) * size
+        self.assertEqual(field_palette()[:6], bytes([0] * 3 + [255] * 3))
+        marked = {motion.mark_pose(pixels, i) for i in range(90)}
+        self.assertEqual(len(marked), 90)
+        for frame in marked:
+            self.assertEqual(frame[14 * motion.WIDTH:], pixels[14 * motion.WIDTH:])
+            for start in range(0, 14 * motion.WIDTH, motion.WIDTH):
+                self.assertEqual(frame[start + 18:start + motion.WIDTH],
+                                 pixels[start + 18:start + motion.WIDTH])
+
+    def test_clock_static_control_and_paced_refill(self):
+        frames = [bytes([i]) for i in range(90)]
+        for reverse in (False, True):
+            now = 0
+
+            def wait(deadline, size):
+                nonlocal now
+                now = max(now, deadline)
+
+            with patch.object(motion, "pane", return_value=(30, 80, 1600, 2160)), \
+                    patch.object(motion.termios, "tcgetattr"), patch.object(motion.tty, "setraw"), \
+                    patch.object(motion.termios, "tcsetattr"), patch.object(motion, "send") as send, \
+                    patch.object(motion, "preload", return_value=123) as preload, \
+                    patch.object(motion.time, "monotonic", side_effect=lambda: now), \
+                    patch.object(motion, "wait", side_effect=wait):
+                _, windows = motion.compare(frames, reverse=reverse, clock=True)
+            order = [frames, frames[:45]]
+            self.assertEqual([c.args[1] for c in preload.call_args_list], order[::-1] if reverse else order)
+            by_name = {w.name: w for w in windows}
+            for label in ("Preloaded", "Paced refill"):
+                self.assertAlmostEqual(by_name[label].end - by_name[label].start, 18)
+            self.assertEqual(by_name["Preloaded"].count, 1)
+            times = by_name["Paced refill"].times
+            self.assertEqual(len(times), 540)
+            self.assertEqual(sum(b-a > .1 for a, b in zip(times, times[1:])), 12)
+            wire = b"".join(c.args[0] for c in send.call_args_list)
+            self.assertEqual(wire.count(b"s=3,v=7,"), 1)
+            self.assertEqual(wire.count(b"a=f,"), 540 - 45)
+            self.assertEqual(wire.count(b"d=f,"), 540 - 16)
+
     def test_traffic_edges_do_not_enter_playback(self):
         samples = [(i, 0, n) for i, n in enumerate([0, 100, 150, 270, 300, 305, 310, 500])]
         windows = [motion.Window("Load", 0.7, 2.6, 90, 10, []),

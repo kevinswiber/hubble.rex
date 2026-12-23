@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compare ways of playing the first three seconds of a Hubble tablet clip.
 
-Run in a Rex pane on the Mac. Use an unmetered connection. Each pass restarts
-once at three seconds. Use --buffered for two passes with sender stalls. A key or resize stops the comparison.
+Run in a Rex pane on the Mac. Use an unmetered connection. Each pass repeats a three-second clip.
+Use --clock for six loops per pass. Use --buffered for two passes with sender stalls. A key or resize stops the comparison.
 """
 
 import argparse
@@ -32,6 +32,7 @@ import rex_traffic as meter
 
 WIDTH, HEIGHT = 333, 450
 N = 90
+CLOCK_LOOPS = 6
 GAPS = (33, 34, 33)  # milliseconds, 100 ms for each three poses
 BUFFER_GAPS = (33, 33, 34)
 AHEAD = 45  # 1.5 seconds of poses
@@ -44,7 +45,23 @@ def chunk(name, body):
     return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
 
 
-def pictures(path):
+def mark_pose(pixels, pose):
+    """Burn 00–89 into the image so the counter follows the viewer clock."""
+    digits = ("75557", "26227", "71747", "71717", "55711",
+              "74717", "74757", "71111", "75757", "75717")
+    out = bytearray(pixels)
+    for y in range(14):
+        for x in range(18):
+            row, col = (y - 2) // 2, (x - 2) // 2
+            value = 0  # field palette 0 is black and 1 is white
+            if 0 <= row < 5 and 0 <= col < 7 and col != 3:
+                digit = pose // 10 if col < 3 else pose % 10
+                value = (int(digits[digit][row]) >> (2 - col % 4)) & 1
+            out[y * WIDTH + x] = value
+    return bytes(out)
+
+
+def pictures(path, marked=False):
     """Recover every other indexed image from tablet_motion.py, before timing."""
     size = WIDTH * HEIGHT
     header = struct.pack(">IIBB3x", WIDTH, HEIGHT, 8, 3)
@@ -63,6 +80,8 @@ def pictures(path):
             previous ^= int.from_bytes(delta, "little")
             if n % 2 == 0:
                 pixels = previous.to_bytes(size, "little")
+                if marked:
+                    pixels = mark_pose(pixels, n // 2)
                 rows = b"".join(b"\0" + pixels[i:i+WIDTH] for i in range(0, size, WIDTH))
                 yield prefix + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
         if stream.read(1):
@@ -174,7 +193,7 @@ class Window:
                        else "  one start command, playback unmeasured")
 
 
-def run_pass(name, script, size, stalls=(), paced=False):
+def run_pass(name, script, size, stalls=(), paced=False, duration=6):
     start = time.monotonic()
     times = []
     earliest = start
@@ -189,7 +208,7 @@ def run_pass(name, script, size, stalls=(), paced=False):
             earliest = time.monotonic() + 0.025
         send(data)
         times.append(time.monotonic())
-    wait((times[0] if len(times) == 1 else start) + 6, size)
+    wait((times[0] if len(times) == 1 else start) + duration, size)
     return Window(name, start, time.monotonic(), len(script), sum(map(len, script)),
                   times if len(script) > 1 else [])
 
@@ -208,23 +227,25 @@ def passes(image, frames, cols, rows):
     return [first] + live[1:] + live, selects, [control(image, "s=3,v=3")]
 
 
-def buffered_pass(image, frames):
+def buffered_pass(image, frames, loops=2):
     """One tick per sender write. Play the acknowledged prefix while appending."""
     # The sender has no playback cursor. Retire based on the requested clock
     # with a lag allowance. Each deletion renumbers the next oldest as 1.
     retire = command(f"a=d,d=f,i={image},r=1,q=1")
-    for tick in range(2 * N):
+    for tick in range(loops * N):
         data = control(image, "s=2") if tick == 0 else b""
         if tick > TRAIL:
             data += retire
         index = AHEAD + tick
-        if index < 2 * N:
+        if index < loops * N:
             data += upload(image, frames[index % N], index, quiet=1, gaps=BUFFER_GAPS)
         yield data
 
 
-def compare(frames, reverse=False, buffered=False, refill=False):
-    buffered = buffered or refill
+def compare(frames, reverse=False, buffered=False, refill=False, clock=False):
+    buffered = buffered or refill or clock
+    loops = CLOCK_LOOPS if clock else 2
+    stalls = tuple(i + cycle for cycle in range(0, loops * N, 2 * N) for i in STALL_TICKS)
     size = pane()
     rows, cols = size[:2]
     if rows < 3 or cols < 24:
@@ -242,12 +263,18 @@ def compare(frames, reverse=False, buffered=False, refill=False):
         names = ("Live PNG", "Buffered PNG")
         prefix = frames[:AHEAD]
         gaps = BUFFER_GAPS
-        rolling = list(buffered_pass(image, frames))
+        rolling = list(buffered_pass(image, frames, loops))
         scripts = (scripts[0], rolling)
         if refill:
             modes = (1, 2)
             names = ("", "Burst refill", "Paced refill")
             scripts = (None, rolling, rolling)
+        if clock:
+            # Kitty v counts the initial state too. Loading mode waits at
+            # the tail, so the static control needs normal looping mode.
+            modes = (1, 2)
+            names = ("", "Preloaded", "Paced refill")
+            scripts = (None, [control(image, f"s=3,v={loops + 1}")], rolling)
     windows = []
     original = termios.tcgetattr(0)
     loaded = False
@@ -255,6 +282,8 @@ def compare(frames, reverse=False, buffered=False, refill=False):
         tty.setraw(0, termios.TCSANOW)
         send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
         for n, mode in enumerate(modes[::-1] if reverse else modes, 1):
+            if clock:
+                prefix = frames if mode == 1 else frames[:AHEAD]
             if mode and not loaded:
                 send(f"\033[H\033[2KLoading {len(prefix)} frames...".encode())
                 start = time.monotonic()
@@ -267,8 +296,8 @@ def compare(frames, reverse=False, buffered=False, refill=False):
             if mode:
                 send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
             wait(time.monotonic() + 1, size)
-            windows.append(run_pass(names[mode], scripts[mode], size, STALL_TICKS if buffered else (),
-                                    paced=refill and mode == 2))
+            windows.append(run_pass(names[mode], scripts[mode], size, stalls if buffered else (),
+                                    paced=(refill or clock) and mode == 2, duration=loops * 3))
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
@@ -308,6 +337,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
     pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--clock", action="store_true",
+                      help="compare preloaded loops with paced refill for 18 seconds each, with pose numbers")
     pair.add_argument("--refill", action="store_true",
                       help="compare burst and paced refill of the same rolling buffer during sender stalls")
     pair.add_argument("--buffered", action="store_true",
@@ -321,21 +352,26 @@ def main():
         parser.error("--observe requires the Mac hosting Rex")
     intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
              if args.buffered or args.refill else "Three six-second passes.")
-    print(intro, "Expect one restart halfway through each. Press a key or click to stop.", flush=True)
-    frames = list(pictures(args.clip))
+    if args.clock:
+        intro = "Two 18-second passes. Watch the 00–89 counter repeat six times per pass."
+    else:
+        intro += " Expect one restart halfway through each."
+    print(intro, "Press a key or click to stop.", flush=True)
+    frames = list(pictures(args.clip, marked=args.clock))
     target = meter.helper() if args.observe else None
     if target and not target.apps:
         raise ValueError("no built-in Tailscale apps connected, omit --observe for a visual test")
     with (meter.samples(target.pid) if target else nullcontext()) as take:
         samples = [take()] if take else []
-        size, windows = compare(frames, args.reverse, args.buffered, args.refill)
+        size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
                     samples.append(take())
         finally:
-            print(f"Pane {size[2]}x{size[3]}. Sender only. Each pass requests two 3s loops at 30 Hz.")
-            if args.buffered or args.refill:
+            loops = CLOCK_LOOPS if args.clock else 2
+            print(f"Pane {size[2]}x{size[3]}. Sender only. Each pass requests {loops} x 3s loops at 30 Hz.")
+            if args.buffered or args.refill or args.clock:
                 print("Buffered writes include frame deletions. Playback and viewer lag are unmeasured.")
             for window in windows:
                 print(window.describe())
