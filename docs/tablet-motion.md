@@ -141,6 +141,26 @@ At 44.902–45.135 s, seven samples in a row showed 44 in loop six. That is zero
 
 Keep rolling playback out of the saver for now. The two passes differ in playback mode, traffic and queue changes. To isolate the effect of deleting frames, compare short loading-mode runs with identical appends and either retain or retire old frames, staying within the preloaded memory budget. For steady preloaded playback, test sampling the camera at 24 Hz before assuming a particular device clock.
 
+### Isolate deletion first
+
+Use the same Middle clip on an unmetered link. Record from before launch through the sender report, including the pass labels. Allow about 40 seconds.
+
+```fish
+python3 tests/rex_motion.py --deletion "$scratch/site/middle.bin"
+```
+
+**Keep → Delete → Delete → Keep.** Each trial starts fresh in Kitty loading mode with 45 acknowledged frames. Both conditions append the same 45 PNGs on the same 30 Hz schedule with no injected stalls. Only Delete sends `d=f,r=1` starting at tick 16 and continuing through tick 89. Each trial plays 00–89 once. The first still and a hold on 89 are intentional. A 4.5-second window allows time for a 24 Hz viewer to finish. The order balances first and last position. Use `--reverse` to swap the two conditions.
+
+Check the interval from 01 to 89, jumps in the counter and holds before 89. Compare the last append times and longest append intervals in the report. The overall write statistics include 45 extra deletion-only ticks in Delete. If speedups appear only with deletion, investigate the viewer cursor during renumbering. If both accelerate, removing frames is unnecessary to reproduce it. Short trials cannot rule out drift over a longer flight. Keep caps retained data at 90 frames (51.4 MiB of RGBA before overhead).
+
+### Test 24 Hz separately
+
+```fish
+python3 tests/rex_motion.py --cadence "$scratch/site/middle.bin"
+```
+
+Allow about 50 seconds for two fully preloaded passes. Both request six loops in 18 seconds. The 30 Hz control uses 90 poses (00–89) with gaps of 33/33/34 ms. The 24 Hz pass uses 72 poses (00–71) with gaps of 42/41/42 ms. Sample each from the same 60 Hz source at the nearest available position, rounding ties forward. Both cover three seconds per loop by design. One start command runs each pass with no live updates or deletions during playback. Compare actual time between counter resets and the number of loops completed. A steady rate below 24 Hz is possible if the viewer rounds the requested intervals up.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.

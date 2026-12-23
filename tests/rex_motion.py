@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare ways of playing the first three seconds of a Hubble tablet clip.
 
-Run in a Rex pane on the Mac. Use an unmetered connection. Each pass repeats a three-second clip.
+Run in a Rex pane on the Mac. Use an unmetered connection. Each pass uses a three-second clip.
 Use --clock for six loops per pass. Use --buffered for two passes with sender stalls. A key or resize stops the comparison.
 """
 
@@ -35,6 +35,7 @@ N = 90
 CLOCK_LOOPS = 6
 GAPS = (33, 34, 33)  # milliseconds, 100 ms for each three poses
 BUFFER_GAPS = (33, 33, 34)
+GAPS_24 = (42, 41, 42)
 AHEAD = 45  # 1.5 seconds of poses
 TRAIL = 15  # leave half a second for possible viewer lag
 STALL_TICKS = (30, 60, 90, 120)
@@ -61,8 +62,11 @@ def mark_pose(pixels, pose):
     return bytes(out)
 
 
-def pictures(path, marked=False):
-    """Recover every other indexed image from tablet_motion.py, before timing."""
+def pictures(path, marked=False, fps=30):
+    """Sample the 60 Hz source at the nearest pose, before timing."""
+    if fps not in (24, 30):
+        raise ValueError("expected 24 or 30 Hz")
+    poses = {(i * 60 + fps // 2) // fps: i for i in range(3 * fps)}
     size = WIDTH * HEIGHT
     header = struct.pack(">IIBB3x", WIDTH, HEIGHT, 8, 3)
     with gzip.open(path, "rb") as stream:
@@ -78,10 +82,10 @@ def pictures(path, marked=False):
             if n >= N * 2:
                 continue
             previous ^= int.from_bytes(delta, "little")
-            if n % 2 == 0:
+            if n in poses:
                 pixels = previous.to_bytes(size, "little")
                 if marked:
-                    pixels = mark_pose(pixels, n // 2)
+                    pixels = mark_pose(pixels, poses[n])
                 rows = b"".join(b"\0" + pixels[i:i+WIDTH] for i in range(0, size, WIDTH))
                 yield prefix + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
         if stream.read(1):
@@ -227,14 +231,15 @@ def passes(image, frames, cols, rows):
     return [first] + live[1:] + live, selects, [control(image, "s=3,v=3")]
 
 
-def buffered_pass(image, frames, loops=2):
+def buffered_pass(image, frames, loops=2, retire_old=True):
     """One tick per sender write. Play the acknowledged prefix while appending."""
     # The sender has no playback cursor. Retire based on the requested clock
     # with a lag allowance. Each deletion renumbers the next oldest as 1.
     retire = command(f"a=d,d=f,i={image},r=1,q=1")
-    for tick in range(loops * N):
+    ticks = loops * N if retire_old else loops * N - AHEAD
+    for tick in range(ticks):
         data = control(image, "s=2") if tick == 0 else b""
-        if tick > TRAIL:
+        if retire_old and tick > TRAIL:
             data += retire
         index = AHEAD + tick
         if index < loops * N:
@@ -242,7 +247,8 @@ def buffered_pass(image, frames, loops=2):
         yield data
 
 
-def compare(frames, reverse=False, buffered=False, refill=False, clock=False):
+def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
+            deletion=False, frames24=None):
     buffered = buffered or refill or clock
     loops = CLOCK_LOOPS if clock else 2
     stalls = tuple(i + cycle for cycle in range(0, loops * N, 2 * N) for i in STALL_TICKS)
@@ -251,11 +257,33 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False):
     if rows < 3 or cols < 24:
         raise ValueError("use a wider or taller pane")
     image = 100000 + secrets.randbelow(800000)
-    scripts = passes(image, frames, cols, rows)
+    if len(frames) != N:
+        raise ValueError("expected 90 pictures")
     modes = (0, 1, 2)
     names = MODES
     prefix = frames
     gaps = GAPS
+    duration = loops * 3
+    if deletion:
+        # Repeat in opposite order. Stop after one clip so even Keep fits
+        # in the same memory as the already tested 90-frame preload.
+        modes = (1, 2, 2, 1)
+        names = ("", "Keep", "Delete")
+        prefix = frames[:AHEAD]
+        gaps = BUFFER_GAPS
+        duration = 4.5  # allow a 24 Hz viewer to finish the requested 30 Hz clip
+        scripts = (None, list(buffered_pass(image, frames, 1, retire_old=False)),
+                   list(buffered_pass(image, frames, 1)))
+    elif frames24 is not None:
+        if len(frames24) != 72:
+            raise ValueError("expected 72 pictures at 24 Hz")
+        modes = (1, 2)
+        names = ("", "Preloaded 30 Hz", "Preloaded 24 Hz")
+        duration = CLOCK_LOOPS * 3
+        start_loop = [control(image, f"s=3,v={CLOCK_LOOPS + 1}")]
+        scripts = (None, start_loop, start_loop)
+    else:
+        scripts = passes(image, frames, cols, rows)
     if buffered:
         if (AHEAD + TRAIL + 1) * WIDTH * HEIGHT * 4 > 40 * 1024**2:
             raise ValueError("buffer exceeds 40 MiB of decoded RGBA")
@@ -281,7 +309,12 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False):
     try:
         tty.setraw(0, termios.TCSANOW)
         send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
-        for n, mode in enumerate(modes[::-1] if reverse else modes, 1):
+        order = modes[::-1] if reverse else modes
+        if deletion and reverse:
+            order = (2, 1, 1, 2)
+        for n, mode in enumerate(order, 1):
+            if frames24 is not None:
+                prefix, gaps = (frames, BUFFER_GAPS) if mode == 1 else (frames24, GAPS_24)
             if clock:
                 prefix = frames if mode == 1 else frames[:AHEAD]
             if mode and not loaded:
@@ -297,11 +330,11 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False):
                 send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
             wait(time.monotonic() + 1, size)
             windows.append(run_pass(names[mode], scripts[mode], size, stalls if buffered else (),
-                                    paced=(refill or clock) and mode == 2, duration=loops * 3))
+                                    paced=deletion or ((refill or clock) and mode == 2), duration=duration))
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
-                if buffered or (n == 2 and reverse):
+                if buffered or deletion or frames24 is not None or (n == 2 and reverse):
                     send(delete(image))
                     loaded = False
             else:
@@ -337,6 +370,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
     pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--deletion", action="store_true",
+                      help="isolate frame deletion in four single-clip loading-mode trials")
+    pair.add_argument("--cadence", action="store_true",
+                      help="compare fully preloaded 30 Hz and 24 Hz camera samples")
     pair.add_argument("--clock", action="store_true",
                       help="compare preloaded loops with paced refill for 18 seconds each, with pose numbers")
     pair.add_argument("--refill", action="store_true",
@@ -352,29 +389,47 @@ def main():
         parser.error("--observe requires the Mac hosting Rex")
     intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
              if args.buffered or args.refill else "Three six-second passes.")
-    if args.clock:
+    if args.deletion:
+        intro = "Four trials. Each plays 00–89 once, then holds. No injected stalls."
+    elif args.cadence:
+        intro = "Two 18-second preloaded passes. 30 Hz uses 00–89, 24 Hz uses 00–71."
+    elif args.clock:
         intro = "Two 18-second passes. Watch the 00–89 counter repeat six times per pass."
     else:
         intro += " Expect one restart halfway through each."
     print(intro, "Press a key or click to stop.", flush=True)
-    frames = list(pictures(args.clip, marked=args.clock))
+    frames = list(pictures(args.clip, marked=args.clock or args.deletion or args.cadence))
+    frames24 = list(pictures(args.clip, marked=True, fps=24)) if args.cadence else None
     target = meter.helper() if args.observe else None
     if target and not target.apps:
         raise ValueError("no built-in Tailscale apps connected, omit --observe for a visual test")
     with (meter.samples(target.pid) if target else nullcontext()) as take:
         samples = [take()] if take else []
-        size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock)
+        size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock,
+                                deletion=args.deletion, frames24=frames24)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
                     samples.append(take())
         finally:
             loops = CLOCK_LOOPS if args.clock else 2
-            print(f"Pane {size[2]}x{size[3]}. Sender only. Each pass requests {loops} x 3s loops at 30 Hz.")
+            description = f"Each pass requests {loops} x 3s loops at 30 Hz."
+            if args.deletion:
+                description = "45 preloaded + 45 appended. Delete adds 74 retirement commands."
+            elif args.cadence:
+                description = "Six requested loops per pass. No writes during playback after start."
+            print(f"Pane {size[2]}x{size[3]}. Sender only. {description}")
             if args.buffered or args.refill or args.clock:
                 print("Buffered writes include frame deletions. Playback and viewer lag are unmeasured.")
             for window in windows:
                 print(window.describe())
+                if args.deletion and window.times:
+                    # Delete has extra deletion-only ticks. Compare just the
+                    # matching upload intervals, including the final append.
+                    times = window.times[:N - AHEAD]
+                    gaps = [1000 * (b - a) for a, b in zip(times, times[1:])]
+                    print(f"  Last append at {times[-1]-window.start:.3f}s, "
+                          f"longest append interval {max(gaps):.2f} ms")
     if target:
         final = meter.helper()
         if target != final:

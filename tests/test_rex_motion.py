@@ -205,6 +205,58 @@ class Motion(unittest.TestCase):
             self.assertEqual(wire.count(b"a=f,"), 540 - 45)
             self.assertEqual(wire.count(b"d=f,"), 540 - 16)
 
+    def paired_trials(self, **options):
+        now = 0
+
+        def wait(deadline, size):
+            nonlocal now
+            now = max(now, deadline)
+
+        with patch.object(motion, "pane", return_value=(30, 80, 1600, 2160)), \
+                patch.object(motion.termios, "tcgetattr"), patch.object(motion.tty, "setraw"), \
+                patch.object(motion.termios, "tcsetattr"), patch.object(motion, "send") as send, \
+                patch.object(motion, "preload", return_value=123) as preload, \
+                patch.object(motion.time, "monotonic", side_effect=lambda: now), \
+                patch.object(motion, "wait", side_effect=wait):
+            _, windows = motion.compare([bytes([n]) for n in range(90)], **options)
+        return windows[1::2], preload.call_args_list, [c.args[0] for c in send.call_args_list]
+
+    def test_deletion_only_changes_retirement_commands(self):
+        frames = [bytes([n]) for n in range(90)]
+        keep = list(motion.buffered_pass(40, frames, 1, retire_old=False))
+        delete = list(motion.buffered_pass(40, frames, 1))
+        retire = motion.command("a=d,d=f,i=40,r=1,q=1")
+        self.assertEqual(len(keep), 45)
+        self.assertEqual(delete[:16], keep[:16])
+        self.assertEqual(delete[16:45], [retire + data for data in keep[16:]])
+        self.assertEqual(delete[45:], [retire] * 45)
+        for reverse in (False, True):
+            runs, loads, wire = self.paired_trials(deletion=True, reverse=reverse)
+            names = ["Delete", "Keep"] if reverse else ["Keep", "Delete"]
+            self.assertEqual([w.name for w in runs], names + names[::-1])
+            self.assertEqual([c.args[1] for c in loads], [frames[:45]] * 4)
+            self.assertEqual(b"".join(wire).count(b"s=2,"), 4)
+            for w in runs:
+                self.assertAlmostEqual(w.end - w.start, 4.5)
+                for i, at in enumerate(w.times):
+                    self.assertAlmostEqual(at - w.start, i / 30)
+
+    def test_cadence_resamples_source_and_requests_three_seconds(self):
+        with tempfile.TemporaryDirectory() as dest, patch.multiple(motion, WIDTH=1, HEIGHT=1):
+            path = Path(dest) / "clip.bin"
+            path.write_bytes(gzip.compress(field_palette() + bytes(n ^ max(0, n-1) for n in range(180))
+                                           + bytes(180)))
+            frames = list(motion.pictures(path, fps=24))
+            indices = [decode_png(p, indexed=True)[2][0] for p in frames]
+            self.assertEqual(indices, [(5*i + 1)//2 for i in range(72)])
+        runs, loads, wire = self.paired_trials(frames24=frames)
+        self.assertEqual([len(c.args[1]) for c in loads], [90, 72])
+        for c in loads:
+            self.assertEqual(sum(c.args[3][i % 3] for i in range(len(c.args[1]))), 3000)
+        self.assertEqual([w.count for w in runs], [1, 1])
+        self.assertEqual(b"".join(wire).count(b"s=3,v=7,"), 2)
+        self.assertNotIn(b"d=f,", b"".join(wire))
+
     def test_traffic_edges_do_not_enter_playback(self):
         samples = [(i, 0, n) for i, n in enumerate([0, 100, 150, 270, 300, 305, 310, 500])]
         windows = [motion.Window("Load", 0.7, 2.6, 90, 10, []),
