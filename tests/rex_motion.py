@@ -174,14 +174,19 @@ class Window:
                        else "  one start command, playback unmeasured")
 
 
-def run_pass(name, script, size, stalls=()):
+def run_pass(name, script, size, stalls=(), paced=False):
     start = time.monotonic()
     times = []
+    earliest = start
     for index, data in enumerate(script):
         deadline = start + index / 30
-        wait(deadline, size)
         if index in stalls:
-            wait(deadline + 0.2, size)  # then catch up on the same timeline
+            deadline += 0.2
+        wait(max(deadline, earliest), size)
+        if paced:
+            # Limit write starts to 40/s while recovering. Preserve the
+            # viewer clock, frame gaps, retirement order and original timeline.
+            earliest = time.monotonic() + 0.025
         send(data)
         times.append(time.monotonic())
     wait((times[0] if len(times) == 1 else start) + 6, size)
@@ -218,7 +223,8 @@ def buffered_pass(image, frames):
         yield data
 
 
-def compare(frames, reverse=False, buffered=False):
+def compare(frames, reverse=False, buffered=False, refill=False):
+    buffered = buffered or refill
     size = pane()
     rows, cols = size[:2]
     if rows < 3 or cols < 24:
@@ -236,7 +242,12 @@ def compare(frames, reverse=False, buffered=False):
         names = ("Live PNG", "Buffered PNG")
         prefix = frames[:AHEAD]
         gaps = BUFFER_GAPS
-        scripts = (scripts[0], list(buffered_pass(image, frames)))
+        rolling = list(buffered_pass(image, frames))
+        scripts = (scripts[0], rolling)
+        if refill:
+            modes = (1, 2)
+            names = ("", "Burst refill", "Paced refill")
+            scripts = (None, rolling, rolling)
     windows = []
     original = termios.tcgetattr(0)
     loaded = False
@@ -256,12 +267,14 @@ def compare(frames, reverse=False, buffered=False):
             if mode:
                 send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
             wait(time.monotonic() + 1, size)
-            windows.append(run_pass(names[mode], scripts[mode], size, STALL_TICKS if buffered else ()))
+            windows.append(run_pass(names[mode], scripts[mode], size, STALL_TICKS if buffered else (),
+                                    paced=refill and mode == 2))
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
                 if buffered or (n == 2 and reverse):
                     send(delete(image))
+                    loaded = False
             else:
                 send(delete(image + 2))
         return size, windows
@@ -294,7 +307,10 @@ def traffic(samples, windows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
-    parser.add_argument("--buffered", action="store_true",
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--refill", action="store_true",
+                      help="compare burst and paced refill of the same rolling buffer during sender stalls")
+    pair.add_argument("--buffered", action="store_true",
                         help="compare live PNG against a rolling 1.5s buffer with the same sender stalls")
     parser.add_argument("--reverse", action="store_true", help="play the passes in reverse order")
     parser.add_argument("--observe", action="store_true", help="also sample the Mac Rex Tailscale helper")
@@ -304,7 +320,7 @@ def main():
     if args.observe and sys.platform != "darwin":
         parser.error("--observe requires the Mac hosting Rex")
     intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
-             if args.buffered else "Three six-second passes.")
+             if args.buffered or args.refill else "Three six-second passes.")
     print(intro, "Expect one restart halfway through each. Press a key or click to stop.", flush=True)
     frames = list(pictures(args.clip))
     target = meter.helper() if args.observe else None
@@ -312,14 +328,14 @@ def main():
         raise ValueError("no built-in Tailscale apps connected, omit --observe for a visual test")
     with (meter.samples(target.pid) if target else nullcontext()) as take:
         samples = [take()] if take else []
-        size, windows = compare(frames, args.reverse, args.buffered)
+        size, windows = compare(frames, args.reverse, args.buffered, args.refill)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
                     samples.append(take())
         finally:
             print(f"Pane {size[2]}x{size[3]}. Sender only. Each pass requests two 3s loops at 30 Hz.")
-            if args.buffered:
+            if args.buffered or args.refill:
                 print("Buffered writes include frame deletions. Playback and viewer lag are unmeasured.")
             for window in windows:
                 print(window.describe())

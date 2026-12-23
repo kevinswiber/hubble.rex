@@ -136,6 +136,33 @@ class Motion(unittest.TestCase):
             self.assertIn(motion.control(100000, "s=1") + motion.delete(100000), wire)
             restore.assert_called_once_with(0, motion.termios.TCSANOW, "saved")
 
+    def test_refill_pair_changes_only_sender_timing(self):
+        now = 0
+        def wait(deadline, size):
+            nonlocal now
+            now = max(now, deadline)
+
+        with patch.object(motion, "pane", return_value=(30, 80, 1600, 2160)), \
+                patch.object(motion.termios, "tcgetattr"), patch.object(motion.tty, "setraw"), \
+                patch.object(motion.termios, "tcsetattr"), patch.object(motion, "send") as send, \
+                patch.object(motion, "preload", return_value=123) as preload, \
+                patch.object(motion.time, "monotonic", side_effect=lambda: now), \
+                patch.object(motion, "wait", side_effect=wait):
+            _, windows = motion.compare([b"x"] * 90, refill=True)
+        self.assertEqual([w.name for w in windows], ["Load", "Burst refill", "Load", "Paced refill"])
+        self.assertEqual(preload.call_count, 2)
+        self.assertEqual(preload.call_args_list[0], preload.call_args_list[1])
+        burst, paced = windows[1::2]
+        writes = [c.args[0] for c in send.call_args_list if b"a=f," in c.args[0] or b"d=f," in c.args[0]]
+        self.assertEqual(len(writes), 360)
+        self.assertEqual(writes[:180], writes[180:])
+        self.assertAlmostEqual(paced.end - paced.start, 6)
+        self.assertGreaterEqual(min(b-a for a,b in zip(paced.times, paced.times[1:])), .025 - 1e-9)
+        for i in (30, 60, 90, 120):
+            self.assertAlmostEqual(burst.times[i+1], burst.times[i])
+            self.assertAlmostEqual(paced.times[i] - paced.start, i/30 + .2)
+            self.assertAlmostEqual(paced.times[i+24] - paced.start, (i+24)/30)
+
     def test_traffic_edges_do_not_enter_playback(self):
         samples = [(i, 0, n) for i, n in enumerate([0, 100, 150, 270, 300, 305, 310, 500])]
         windows = [motion.Window("Load", 0.7, 2.6, 90, 10, []),

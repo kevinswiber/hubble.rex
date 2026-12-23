@@ -84,7 +84,17 @@ Compare Live PNG with Buffered PNG on the same unmetered connection. Both delibe
 
 Buffered PNG loads 45 acknowledged frames before starting the viewer clock in loading mode (`a=a,s=2`). It appends full PNG8 frames with 33/33/34 ms gaps, omitting the frame number, and deletes the oldest frame (`d=f,r=1`) once the sender estimates it has been gone for half a second. Deletion renumbers the remaining frames. We have no viewer cursor. A slow viewer could lose a frame it still needs. With successful retirement, at most 61 frames occupy about 34.9 MiB of decoded RGBA before overhead. [Rex for iOS build 1942](https://www.superlogical.com/rex/changelog#ios-0.1.0-1942) describes a fix for a historical 64 MiB snapshot failure when opening a terminal with large images. That does not establish a current animation memory limit.
 
-In a private Mac Rex pane the longest sender gaps were 247 ms live and 251 ms buffered. All 45 preload replies arrived. The two passes still sent about 19 MB each including preload. This tests timing, not compression. Viewer smoothness remains unmeasured. Stop here unless the iPad shows a clear improvement. Before considering a saver mode, test drift, dismissal, and clearing and refilling on resize.
+In a private Mac Rex pane the longest sender gaps were 247 ms live and 251 ms buffered. All 45 preload replies arrived. The two passes still sent about 19 MB each including preload. This tests timing, not compression. On the iPad at 1600 × 2160, Buffered PNG looked less choppy but sped up slightly after an initial pause. Both passes had four late writes, with longest gaps of 234.60 ms live and 234.47 ms buffered. The buffered total was 18,969,182 PTY bytes including load, compared with 18,961,755 live. The 2.11 s load included a deliberate two-second settling pause. We have no measured viewer clock.
+
+### Does a refill burst cause the speedup?
+
+```fish
+python3 tests/rex_motion.py --refill "$scratch/site/middle.bin"
+```
+
+Both passes now load their own 45-frame prefix. Both hold the first picture for a second before starting the same 30 Hz viewer clock. Burst refill sends up to seven scheduled updates together after each injected pause. Paced refill spaces write starts at least 25 ms apart so the sender recovers over about 0.6 s. Both use the same append and delete commands. Changes in viewer speed could reflect how Rex processes those commands. The first artificial stall happens one second into motion, so a speedup before then needs another explanation.
+
+A private Mac Rex run sent 14,128,319 playback bytes per pass, with four late writes each. Sender p95 interval error fell from 29.99 to 8.42 ms while the longest gaps stayed similar (236.10 and 233.86 ms). Watch for a speedup after motion begins, especially at seconds 1, 2 and 4. The restart at 3 seconds is intentional. Keep this out of the saver unless the viewer benefit is clear. A longer trial would need to check drift, dismissal and clearing and refilling on resize.
 
 ### What the iPad viewer saw in Rex
 
