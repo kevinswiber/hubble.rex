@@ -7,7 +7,10 @@ It samples every 20 ms for up to N seconds, ten by default, and prints a line
 each time the footprint has moved by more than 8 MiB or the system's memory
 pressure level has changed. With --every it also prints a line every S seconds.
 Each line gives the time since the launch, the footprint, the pressure level
-(1 is normal, 2 is warn and 4 is critical) and the swap in use.
+(1 is normal, 2 is warn and 4 is critical) and the swap in use. The last line
+is the highest footprint the kernel recorded for the program up to the last
+sample. It can be higher than any line above it, because a peak can come and go
+between two samples.
 docs/gpu-pipeline.md uses it to time how long Metal keeps its memory, and to
 watch that memory while the Mac is short of it. macOS only.
 """
@@ -18,7 +21,7 @@ import subprocess
 import sys
 import time
 
-RUSAGE_INFO_V0 = 0
+RUSAGE_INFO_V4 = 4
 
 
 class Rusage(ctypes.Structure):
@@ -35,6 +38,31 @@ class Rusage(ctypes.Structure):
             "phys_footprint",
             "proc_start_abstime",
             "proc_exit_abstime",
+            "child_user_time",
+            "child_system_time",
+            "child_pkg_idle_wkups",
+            "child_interrupt_wkups",
+            "child_pageins",
+            "child_elapsed_abstime",
+            "diskio_bytesread",
+            "diskio_byteswritten",
+            "cpu_time_qos_default",
+            "cpu_time_qos_maintenance",
+            "cpu_time_qos_background",
+            "cpu_time_qos_utility",
+            "cpu_time_qos_legacy",
+            "cpu_time_qos_user_initiated",
+            "cpu_time_qos_user_interactive",
+            "billed_system_time",
+            "serviced_system_time",
+            "logical_writes",
+            "lifetime_max_phys_footprint",
+            "instructions",
+            "cycles",
+            "billed_energy",
+            "serviced_energy",
+            "interval_max_phys_footprint",
+            "runnable_time",
         )
     ]
 
@@ -83,14 +111,15 @@ def main():
     # The program's own output goes to stderr, so the timeline can be saved alone.
     child = subprocess.Popen(args.program, stdout=sys.stderr)
     start = time.monotonic()
-    last_mib = last_level = None
+    last_mib = last_level = peak = None
     due = 0.0
     while child.poll() is None:
         elapsed = time.monotonic() - start
         if elapsed >= args.seconds:
             break
-        if libproc.proc_pid_rusage(child.pid, RUSAGE_INFO_V0, ctypes.byref(usage)) == 0:
+        if libproc.proc_pid_rusage(child.pid, RUSAGE_INFO_V4, ctypes.byref(usage)) == 0:
             mib = usage.phys_footprint / 1048576
+            peak = usage.lifetime_max_phys_footprint / 1048576
             level = pressure_level()
             moved = last_mib is None or abs(mib - last_mib) > 8 or level != last_level
             if moved or (args.every and elapsed >= due):
@@ -105,7 +134,10 @@ def main():
                 if args.every:
                     due = (elapsed // args.every + 1) * args.every
         time.sleep(0.02)
+    if peak is not None:
+        print(f"   peak    {peak:6.1f} MiB", flush=True)
     child.kill()
+    child.wait()
 
 
 if __name__ == "__main__":

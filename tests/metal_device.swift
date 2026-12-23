@@ -12,11 +12,14 @@
 //     read     clears a target the CPU shares and reads a pixel back from it
 //              with no copy pass
 //
-// Two more words do no GPU work of their own:
+// Three more words do no GPU work of their own:
 //
 //     hold     sleeps ten seconds, so `footprint` can read the process
 //     pace=N   repeats the passes before it 60 times a second for N seconds,
 //              and prints how many rounds it ran in each second
+//     drop     releases the queue and makes a new one on the same device, and
+//              says whether the old one is gone. `pace` then repeats only the
+//              passes that come after it
 import Foundation
 import Metal
 
@@ -26,9 +29,18 @@ if let first = words.first, let number = Int(first) {
     count = number
     words.removeFirst()
 }
-guard let device = MTLCreateSystemDefaultDevice(),
-    let queue = device.makeCommandQueue(maxCommandBufferCount: count)
-else { fatalError("no Metal device") }
+guard let device = MTLCreateSystemDefaultDevice() else { fatalError("no Metal device") }
+
+func makeQueue() -> MTLCommandQueue {
+    guard let queue = device.makeCommandQueue(maxCommandBufferCount: count) else {
+        fatalError("no command queue")
+    }
+    return queue
+}
+
+// The pools let `drop` release the queue at once. Without them a command
+// buffer that is waiting to be freed would keep its queue alive.
+var queue = autoreleasepool { makeQueue() }
 
 func run(_ word: String) {
     guard let buffer = queue.makeCommandBuffer() else { fatalError("no command buffer") }
@@ -105,8 +117,16 @@ for word in words {
             if wait > 0 { Thread.sleep(forTimeInterval: wait) } else { due = Date() }
         }
         say("second \(second): \(rounds) rounds")
+    } else if word == "drop" {
+        weak var old: MTLCommandQueue?
+        autoreleasepool {
+            old = queue
+            queue = makeQueue()
+        }
+        passes = []
+        say("the first queue is \(old == nil ? "released" : "still alive")")
     } else {
-        run(word)
+        autoreleasepool { run(word) }
         passes.append(word)
     }
 }
