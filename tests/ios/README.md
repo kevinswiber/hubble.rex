@@ -21,6 +21,18 @@ The summary shows changes submitted per second and callbacks per second during t
 
 If the fixed clock reaches 30/40 fps and the reset clock slows down, native scheduling alone can produce drift. A similar rate does not identify Rex's implementation. If both are accurate, investigate the viewer path. If both are slow, check the callback trace against the recorded images before blaming the terminal or link.
 
+## Check a trace offline
+
+From the worktree root, point the standard-library Python analyzer at the exported CSV.
+
+```fish
+python3 tests/ios/analyze.py ~/Downloads/cadence.csv
+```
+
+The analyzer checks all four passes, verifies the pose and step sequence against the app scheduler, then reports the app summary and a separate fit to target timestamps. The fit starts at the first change and omits repeated samples. Skipped steps can make step rate exceed visible updates. A trace missing more than 100 ms at either end of a pass is rejected for comparison. Inspect such a trace separately for interruption or startup delay.
+
+The extra 0.5 ms is an offline sensitivity check on the recorded callback grid. It does not estimate Rex overhead. The original iPhone trace reproduced all 1,920 scheduled samples and the four on-screen summaries. The replay also agreed with the Swift check at ideal 60 and 120 Hz.
+
 ## Rebuild
 
 Use XcodeGen and Xcode with an iOS 18 or newer destination. From this directory:
