@@ -274,7 +274,7 @@ The recording continued to sample the same pose through each hold, with no sampl
 
 #### Separate viewer check
 
-The [standalone probe](../tests/kitty_cadence.py) replaces the galaxy clip with 45 tiny indexed PNG counters and removes all refill traffic. The [Mac counter results](rex-cadence.md#mac-counter-results) were 28.84 fps at 33⅓ ms and 39.25 fps at 25 ms. The next check is the same counter on the iPad. The earlier iPad sweep used a larger galaxy clip, so it cannot isolate platform differences.
+The [standalone probe](../tests/kitty_cadence.py) replaces the galaxy clip with 45 tiny indexed PNG counters and removes all refill traffic. The [Mac counter results](rex-cadence.md#mac-counter-results) were 28.84 fps at 33⅓ ms and 39.25 fps at 25 ms. The [matching iPad counter](rex-cadence.md#ipad-counter-results) measured 23.95 and 29.99 fps. The smaller frames reproduced the earlier galaxy rates without refill traffic. Keep the 25 ms compensation out of the saver.
 
 ### What the iPad viewer saw in Rex
 

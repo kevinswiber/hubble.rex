@@ -2,7 +2,7 @@
 
 Draft for Rex feedback. No report submitted.
 
-In a screen recording of Rex on an iPad connected to a Mac Rex server, preloaded animations with 32, 33⅓ and 34 ms frame delays all played at about 24 fps. A 25 ms request played at 30 fps. Is this expected timer behavior? Can the viewer preserve average playback time across refresh boundaries?
+The same preloaded 45-frame animation played at 23.95 fps on an iPad and 28.84 fps on a Mac when requesting 30 fps. At a requested 40 fps we measured 29.99 and 39.25 fps respectively. Both viewers showed every intermediate counter value. Is this expected timer behavior? Can the viewer preserve average playback time across refresh boundaries?
 
 ## Reproduce with a small counter
 
@@ -14,14 +14,25 @@ python3 kitty_cadence.py
 
 Each pass loads 45 indexed 208 × 144 PNGs with visible numbers 00–44. It waits for each image or frame acknowledgement, sets frame 1's gap explicitly, places the image, holds for one second and starts playback with `a=a,s=3,v=16`. There are no writes during the next eight seconds. Measure from the first visible 01 to later returns to 01 using recording timestamps. Exclude the initial hold and any partial loops.
 
-| Requested frame delays | Expected seconds per 45 frames | Seconds if the original iPad timing repeats |
-| --- | ---: | ---: |
-| 33, 33, 34 ms repeating | 1.500 | 1.876 |
-| 25 ms constant | 1.125 | 1.500 |
+| Requested frame delays | Target loop | iPad mean loop | Mac mean loop |
+| --- | ---: | ---: | ---: |
+| 33, 33, 34 ms repeating | 1.500 s | 1.880 s | 1.560 s |
+| 25 ms constant | 1.125 s | 1.499 s | 1.152 s |
+
+## iPad counter results
+
+The screen recording showed 33.33 ms first and 25 ms second. We used decoded presentation timestamps at 1/600 s resolution. As on the Mac, the fitted rate includes partial loops from the first 01 onward. The table above averages complete 01-to-01 loops only.
+
+| Request | Recording interval | Steps | Fitted fps | Fitted ms | Complete returns from 01 to 01 in seconds |
+| --- | --- | ---: | ---: | ---: | --- |
+| 33⅓ ms | 2.818–10.755 s | 190 | 23.95 | 41.75 | 1.892, 1.877, 1.875, 1.875 |
+| 25 ms | 11.855–19.992 s | 244 | 29.99 | 33.35 | 1.492, 1.502, 1.500, 1.500, 1.502 |
+
+The check byte and opposing bit rows decoded in 391 and 429 samples, including the initial holds. All 434 measured transitions advanced by one modulo 45. The full decimal digits agreed in 705 samples. The keyboard obscured part of the digits in 115 early samples. The top three digit rows agreed throughout. Endpoint rates were 23.94 and 29.99 fps.
 
 ## Evidence and limits
 
-The iPad rates come from the [seven-delay Hubble sweep](tablet-motion.md#seven-delays-on-the-ipad-1600--2160) using 333 × 450 images. The recording showed every intervening pose at both delays. Frame deletion, live uploads and sender stalls were absent. The timing clustered near multiples of 8⅓ ms. The recording alone cannot identify which component scheduled those updates.
+The earlier [seven-delay Hubble sweep](tablet-motion.md#seven-delays-on-the-ipad-1600--2160) used 333 × 450 images and yielded 23.99 and 29.99 fps at these delays. The smaller counter reproduces the difference without a continuous stream of image data. The first pass continued at the slower rate after the keyboard disappeared. This implicates playback timing on this setup. The two capture methods, display settings, app versions and connection paths may differ. We cannot identify the scheduler or generalize to every iPad from one matched pair.
 
 ## Mac counter results
 
@@ -34,7 +45,7 @@ Rex for Mac 1.0.2-snapshot.2514 played the revised counter from commit `f410ab0`
 
 The [window reader](../tests/pose_watch.swift) decoded 1,355 of 1,371 ScreenCaptureKit samples. Fourteen unmatched samples preceded the first marker and two fell between passes. Starting at the first 01 after each one-second hold, all 230 and 300 observed transitions advanced one step, including wraparound. We fit the timestamp of each change against its unwrapped step number, including the final partial loop. Endpoint rates were 28.87 and 39.14 fps. The reader covered 7.97 and 7.66 seconds of motion respectively. These are window sample timings, with no physical display measurement.
 
-A 25 ms request would consume a 45-frame reserve in about 4.9 seconds at the Mac counter rate with a 30 Hz producer, assuming rolling playback ran at that rate. Keep the live saver on sender-controlled placement. The next comparison needs the same 208 × 144 counter on the iPad. The earlier iPad sweep used larger images and a different recording method, so the difference cannot yet be attributed to the platform.
+A 25 ms request would consume a 45-frame reserve in about 4.9 seconds at the Mac counter rate with a 30 Hz producer, assuming rolling playback ran at that rate. Keep the live saver on sender-controlled placement. The counter reproduces the slowdown on the iPad, but changing the delay globally would speed up the Mac.
 
 ### Reader calibration
 
@@ -44,4 +55,4 @@ The original marker used one source pixel per cell. It passed the initial neares
 
 To repeat the offline check, decode each of the 45 PNGs to grayscale before scaling with bilinear interpolation. Place each resized picture at the bottom right of a black 384 × 240 canvas and pipe the concatenated grayscale bytes to `pose_watch --decode`. At 384 × 240, 380 × 210, 320 × 210, 300 × 190 and 285 × 215, the original decoded 0/225 and the larger version decoded 225/225. We did not observe the actual scaling filter used by Rex.
 
-Include the iPad counter results, app and server versions, and display settings before filing.
+Confirm the iPad app and server versions and display settings before filing.
