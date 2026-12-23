@@ -5,13 +5,15 @@
 //! and read the peak memory footprint.
 //!
 //! ```text
-//! gpu_device none|adapter|device|frame [usage] [downlevel] [strict] [noflags]
+//! gpu_device none|adapter|device|frame [usage] [downlevel] [strict] [noflags] [hold]
 //! ```
 //!
 //! The words after the stage change what the device is asked for. `strict`
 //! turns off wgpu's test of indirect command buffers. On Metal that test draws
 //! once and copies the pixel out when the device opens, and those two passes
-//! are most of what a device costs. docs/gpu-pipeline.md has the figures.
+//! are most of what a device costs. `hold` keeps the process and its device
+//! alive for five seconds after the last step, so a sampler can watch what the
+//! memory does next. docs/gpu-pipeline.md has the figures.
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -20,6 +22,11 @@ fn main() {
     if stage == "none" {
         return;
     }
+    let hold = || {
+        if has("hold") {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+    };
 
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     if has("noflags") {
@@ -36,6 +43,7 @@ fn main() {
     }))
     .expect("an adapter");
     if stage == "adapter" {
+        hold();
         return;
     }
 
@@ -54,6 +62,7 @@ fn main() {
     }))
     .expect("a device");
     if stage == "device" {
+        hold();
         return;
     }
 
@@ -90,4 +99,5 @@ fn main() {
     }));
     queue.submit([encoder.finish()]);
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    hold();
 }
