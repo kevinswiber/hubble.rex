@@ -68,6 +68,17 @@ Both ARM64 servers approved and installed the tagged Hubble revision through Clu
 
 For migrations, register and approve the Hubble spec first. After the managed build succeeds, replace the manual package path and setup with the dependency and deferred options function in the [managed guide](managed-install.md). Keep custom render settings in the Hubble spec. Check the running executable as well as the watcher log, since the same saver name can refer to an older process. An attached Windows client viewing only a Mac session does not give the Windows watcher a local session.
 
-### Stable v0.1.0
+### Stable v0.1.0 verification
 
-Promote the exact eight preview assets. Keep their original build revisions, signatures and checksums. The release tag selects the updated plugin and documentation. The ZIPs retain the manual launcher and installation notes from their build revisions. Use the tagged repository for managed Clutch installs. Check both a cold install and a preview upgrade because an existing cache can hide a broken release URL.
+On 2026-12-23 we published [v0.1.0](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.1.0) at `7e4cc19` using the four ZIPs and four checksum files from `v0.1.0-preview.1`. All eight anonymous downloads matched the preview SHA-256 hashes. Both Mac builds passed signature and notarization checks. The Windows builds are unsigned. The ZIPs retain the manual launcher and installation notes from their original build revisions. Use the [tagged plugin](managed-install.md) for managed Clutch installs.
+
+On Apple silicon and Windows 11 ARM64, Clutch upgraded only `hubble.rex` from `74644c4` to `7e4cc19` and preserved the existing settings. After reloading Rex, we verified the lockfile, registered command, executable hash and `--help` on each host. The executable paths stayed the same because the binaries were identical. We also ran each native installer with an empty cache to verify the stable download URLs. A separate Mac test passed offline rollback and rejected a mismatched ZIP and a damaged cache.
+
+With the idle timer set to one minute, we matched each watcher's automatic start to a new process running the pinned executable. The times below bracket the launch between the last idle sample without a process and the first with one.
+
+| Host | Idle time at launch | Playback in the local Rex viewer |
+| --- | --- | --- |
+| Mac with Apple silicon | 58.7–60.8 seconds | Activity dismissed the first flight. On the next idle start, a spiral grew between frames. |
+| Windows 11 ARM64 VM | 59.8–61.8 seconds | A spiral moved through the pane during the automatic flight. |
+
+These checks confirmed visible motion. We did not measure frame rate or jitter. Intel Mac and Windows x64 passed packaging and startup checks. Playback on physical x64 hardware remains unverified.
