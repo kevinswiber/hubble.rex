@@ -71,10 +71,15 @@ def wait(seconds, reply=b""):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--threshold", action="store_true",
-                        help="compare constant 32 and 34 ms delays instead of the 30 and 40 fps targets")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--constant33", action="store_true",
+                      help="repeat the same constant 33 ms delay twice")
+    mode.add_argument("--threshold", action="store_true",
+                      help="compare constant 32 and 34 ms delays instead of the 30 and 40 fps targets")
     args = parser.parse_args()
     passes = ((32,) * 3, (34,) * 3) if args.threshold else ((33, 33, 34), (25, 25, 25))
+    if args.constant33:
+        passes = ((33,) * 3,) * 2
     if not os.isatty(0) or not os.isatty(1) or not os.path.samestat(os.fstat(0), os.fstat(1)):
         raise SystemExit("Run inside a Rex terminal pane")
     frames = [picture(n) for n in range(45)]

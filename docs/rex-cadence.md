@@ -106,7 +106,24 @@ Rex 1.0.3 (2427) on the iPhone 14 Pro Max connected to the Mac over built-in Tai
 | 32 ms | 2.168–10.175 | 239 | 29.84 | 1.508 s | 237 | 2 |
 | 34 ms | 11.258–19.148 | 161 | 20.38 | 2.208 s | 10 | 151 |
 
-Near 33 ms means 20 or 21 units of the 600 Hz recording timebase. Near 50 ms means 30 or 31 units. From the first to last measured change the endpoint rates were 29.85 and 20.41 fps. The observed shift is close to the prediction made before this run, with a few intervals in the other group. A two-millisecond change in the request moved the typical recorded interval by about 16.7 ms. This supports a timing threshold but cannot locate it within Rex or the OS. The iPad sweep previously put both delays near 24 fps. A constant 33 ms request on the phone would distinguish the illustrative zero and +0.5 ms reset models more directly than this pair.
+Near 33 ms means 20 or 21 units of the 600 Hz recording timebase. Near 50 ms means 30 or 31 units. From the first to last measured change the endpoint rates were 29.85 and 20.41 fps. The observed shift is close to the prediction made before this run, with a few intervals in the other group. A two-millisecond change in the request moved the typical recorded interval by about 16.7 ms. This supports a timing threshold but cannot locate it within Rex or the OS. The iPad sweep previously put both delays near 24 fps.
+
+#### Constant 33 ms on iPhone
+
+```fish
+python3 tests/kitty_cadence.py --constant33
+```
+
+Both passes use a fresh preload of the same 45 images with every delay set to 33 ms (nominal 30.30 fps). With a uniform 16.68 ms callback interval, resetting with zero added delay predicts 29.98 fps. Adding 0.5 ms predicts 19.98 fps. Neither prediction held.
+
+| Pass | Recording seconds | Steps | Fitted fps | Mean loop | 33–35 ms | 50–52 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.185–10.175 | 193 | 24.05 | 1.868 s | 100 | 93 |
+| 2 | 11.242–19.148 | 191 | 23.95 | 1.872 s | 96 | 95 |
+
+Xcode recorded Rex 1.0.3 on the iPhone over the same built-in Tailscale connection type as the 32/34 pair. Both labels showed 33.00 ms. The checked strip and digits agreed in all 550 counter samples. All 384 measured steps advanced by one. The intervals switched groups 131 times in each pass, with runs of up to three in one group. The average near 24 fps hides that variation.
+
+This falsifies both simple reset predictions at 33 ms. Variable scheduling near a deadline and the sampling of a different viewer clock could each produce a mixture. The recording alone cannot distinguish them. The earlier mixed 33/33/34 ms run reached 19.99 fps with a different capture method. Compare the two schedules under one capture before attributing that difference to the 34 ms frames. Keep the 0.5 ms example as a sensitivity check only.
 
 ## Native iPad control
 
@@ -125,7 +142,7 @@ The decimal digits and checked bit strip agreed on 1,770 samples. All 1,098 chan
 
 Before the iPad run, the [trace analyzer](../tests/ios/analyze.py) already modeled an extra 0.5 ms on each reset. Replaying the iPad timestamps with that same value predicts 23.99 and 29.99 fps. Four callbacks span about 33.35 ms, so a 33.5 ms deadline waits for a fifth. Three span about 25.01 ms, so 25.5 ms waits for a fourth. The iPhone and iPad together give four predictions within 0.05 fps of the corresponding Rex rates.
 
-This illustrates a threshold effect. Many small delays would yield the same whole callback counts. We did not measure an extra 0.5 ms in Rex or observe its internal callbacks. A fixed timeline met both targets without networking, and the model can explain the slower averages without a network bottleneck. Live streaming stalls remain a separate question.
+This illustrates a threshold effect. Many small delays would yield the same whole callback counts. We did not measure an extra 0.5 ms in Rex or observe its internal callbacks. A fixed timeline met both targets without networking, and the model can reproduce the original slower averages without a network bottleneck. It misses the constant 33 ms result above. Live streaming stalls remain a separate question.
 
 ## Follow-up controls
 
@@ -134,3 +151,7 @@ The native comparison bypasses both terminal processing and transport. It cannot
 For a transport control, keep the Rex client, server, test and recording method fixed. Compare a local route with the remote route where available. Record helper bytes in both directions and connection changes for load and playback separately. In an [earlier preloaded test](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) the whole Mac Tailscale helper sent just 468 bytes during five interior seconds. That was a different clip. It does not establish silence on a particular WebSocket. The rollover test continuously appends and retires frames and is more sensitive to delivery timing.
 
 Only investigate a proxy if gaps track traffic or route changes. First identify which connection actually carries terminal updates. Prefer timestamped byte counts and direction on the relevant connection, with an unproxied baseline. A proxy can itself add buffering. No proxy, certificate changes, message body capture or credential collection are needed for the native control.
+
+### Windows 11 VM comparison plan
+
+Use Rex for Windows to view the same Mac-hosted probe. Keep the Python process on macOS and run the preloaded counter before any live flight. Record in the guest if possible, with the Rex frame cap, virtual display rate, capture rate and remote desktop state noted. Measure complete 45-step loop durations as well as recorded changes. If only the Mac RDP window is captured, label the result end-to-end. A capture rate below playback can hide counter values while the loop still runs on time. Keep the VM result separate from native device measurements. Shared host load and virtual display timing limit attribution.
