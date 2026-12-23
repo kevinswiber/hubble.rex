@@ -71,7 +71,7 @@ rex do screensaver_status --json | jq '.options.savers["hubble-hd"].command'
 
 ## Settings
 
-The [LuaJIT settings](../README.md#settings) describe the same visual controls. The field uses its own random sequence, population schedule, exposure and texture sizes. A LuaJIT seed will produce a different sky. The Rust binary already contains the encoder, so it rejects the LuaJIT `encoder` option.
+The [LuaJIT settings](luajit.md#settings) describe the same visual controls. The field uses its own random sequence, population schedule, exposure and texture sizes. A LuaJIT seed will produce a different sky. The Rust binary already contains the encoder, so it rejects the LuaJIT `encoder` option.
 
 | Controls | Defaults | Effect in the Rust field |
 | --- | --- | --- |

@@ -52,7 +52,7 @@ At 2560x1440.
 
 ## What it sends
 
-The three runs at 2560x1440 sent 1,284 to 1,366 images, about 22 a second. This is what each sheet got in 60 seconds, as compressed images in base64. The sheets are named in [How it draws](../README.md#how-it-draws), from the farthest to the nearest.
+The three runs at 2560x1440 sent 1,284 to 1,366 images, about 22 a second. This is what each sheet got in 60 seconds, as compressed images in base64. The sheets are named in [How it draws](luajit.md#how-it-draws), from the farthest to the nearest.
 
 | Sheet | Images | Sent |
 | --- | --- | --- |
