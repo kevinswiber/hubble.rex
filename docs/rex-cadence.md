@@ -194,3 +194,7 @@ Explicit selection works in this configuration. Automatic playback is unconfirme
 #### Windows follow-up
 
 The guest still reported a 120 Hz Parallels display, console session and Parallels power plan during the mobile refill work. No VM settings were changed. The Windows Rex Max FPS value remains unknown. Keep the VM configuration fixed for the next comparison. First check 30 Hz explicit selection in the guest and record the app cap. A low cap could limit throughput, but the earlier successful 10 Hz selection and stationary automatic control give little reason to change host resources to diagnose that difference.
+
+#### Windows settings for the next control
+
+The user reported Max FPS 0, VSync newly enabled, Reduce Effects Without a GPU initially enabled, and all three tiled rendering switches off. The effect of 0 and the active renderer have not been verified. For the next control keep Max FPS 0, VSync on, driver Auto, the software-rendering limit enabled and tiled options off. Confirm those settings first. The reported 60 fps limit exceeds the probe’s 30 Hz target. Check the profiler for renderer identity and presentation timings if available. Test VSync alone first. Reserve Use Tiled Rendering for a separate comparison if rendering time warrants it. Leave Show Tiled Redraw Regions and Verify Tiled Rendering off for timing measurements. These are recommendations, not a measured Windows result.

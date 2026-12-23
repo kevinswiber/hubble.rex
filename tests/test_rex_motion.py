@@ -221,6 +221,45 @@ class Motion(unittest.TestCase):
             _, windows = motion.compare([bytes([n]) for n in range(90)], **options)
         return [w for w in windows if w.name != "Load"], preload.call_args_list, [c.args[0] for c in send.call_args_list]
 
+    def test_phase_keeps_identical_writes_and_absolute_deadlines(self):
+        for reverse in (False, True):
+            runs, loads, wire = self.paired_trials(phase=True, reverse=reverse)
+            self.assertEqual([len(c.args[1]) for c in loads], [45, 45])
+            self.assertEqual(runs[0].nbytes, runs[1].nbytes)
+            uploads = [b for b in wire if b"a=f," in b]
+            self.assertEqual(len(uploads), 630)
+            self.assertEqual(uploads[:315], uploads[315:])
+            for index, run in enumerate(runs):
+                self.assertEqual(len(run.times), 360)
+                self.assertEqual(len(run.refills), 315)
+                self.assertAlmostEqual(run.end - run.start, 12)
+                delay = (index ^ reverse) / 60
+                for i, begin, end in run.refills:
+                    self.assertAlmostEqual(run.times[i], run.start + i / 30)
+                    self.assertAlmostEqual(begin - run.times[i], delay)
+
+    def test_slow_refill_does_not_move_future_deadlines(self):
+        now = 0
+
+        def wait(deadline, size):
+            nonlocal now
+            now = max(now, deadline)
+
+        def send(data):
+            nonlocal now
+            if data == b"slow":
+                now += 0.025
+
+        with patch.object(motion, "send", side_effect=send), \
+                patch.object(motion.time, "monotonic", side_effect=lambda: now), \
+                patch.object(motion, "wait", side_effect=wait):
+            script = [(b"s", b""), (b"s", b"slow"), (b"s", b"ok"), (b"s", b"")]
+            result = motion.run_phase("Half", script, None, 1 / 60)
+        self.assertAlmostEqual(result.times[2], 0.075)
+        self.assertAlmostEqual(result.refills[1][1], 2.5 / 30)
+        self.assertAlmostEqual(result.times[3], 0.100)
+        self.assertIn("1 past next tick", result.describe())
+
     def test_ring_selects_current_pose_before_replacing_retired_slot(self):
         frames = [bytes([n]) for n in range(90)]
         slots = frames[:45]

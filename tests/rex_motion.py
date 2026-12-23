@@ -193,12 +193,16 @@ class Window:
     count: int
     nbytes: int
     times: list
+    refills: tuple = ()
 
     def describe(self):
         text = f"{self.name}  {self.end-self.start:.2f}s  {self.nbytes} PTY bytes"
         if self.times:
             gaps = [1000*(b-a) for a, b in zip(self.times, self.times[1:])]
             stats = interval_stats(gaps, 30)
+            if self.refills:
+                misses = sum(end > self.start + (i + 1) / 30 for i, _, end in self.refills)
+                text += f"  {len(self.refills)} uploads ({misses} past next tick)  selection timing"
             return (text + f"  {self.count} writes  p95 error {stats['fresh_p95_error_ms']:.2f} ms"
                     f"  longest {max(gaps):.2f} ms  late {stats['fresh_late']}")
         return text + (f"  {self.count} acknowledged frames, includes 2s pause" if self.name == "Load"
@@ -239,15 +243,36 @@ def passes(image, frames, cols, rows, loops=2):
     return [first] + live[1:] + live * (loops - 1), selects, [control(image, f"s=3,v={loops + 1}")]
 
 
-def ring_pass(image, frames, loops):
+def ring_pass(image, frames, loops, separate=False):
     """Select first, then refill the slot we just left, 44 ticks ahead."""
     for tick in range(loops * N):
         data = control(image, f"c={tick % AHEAD + 1}")
+        refill = b""
         future = tick + AHEAD - 1
         if tick and future < loops * N:
-            data += upload(image, frames[future % N], future, quiet=1,
-                           slot=future % AHEAD + 1)
-        yield data
+            refill = upload(image, frames[future % N], future, quiet=1,
+                            slot=future % AHEAD + 1)
+        yield (data, refill) if separate else data + refill
+
+
+def run_phase(name, script, size, offset):
+    """Anchor both writes to the same tick so slow uploads cannot shift the clock."""
+    selections, refills = [], []
+    start = time.monotonic()
+    for i, (select_frame, refill) in enumerate(script):
+        deadline = start + i / 30
+        wait(deadline, size)
+        send(select_frame)
+        selections.append(time.monotonic())
+        if refill:
+            if offset:
+                wait(deadline + offset, size)
+            begin = time.monotonic()
+            send(refill)
+            refills.append((i, begin, time.monotonic()))
+    wait(start + len(script) / 30, size)
+    return Window(name, start, time.monotonic(), len(script),
+                  sum(len(a) + len(b) for a, b in script), selections, tuple(refills))
 
 
 def buffered_pass(image, frames, loops=2, retire_old=True, gaps=BUFFER_GAPS):
@@ -267,10 +292,10 @@ def buffered_pass(image, frames, loops=2, retire_old=True, gaps=BUFFER_GAPS):
 
 
 def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
-            deletion=False, frames24=None, sweep=False, rolling_pair=False, selection=False, ring=False):
+            deletion=False, frames24=None, sweep=False, rolling_pair=False, selection=False, ring=False, phase=False):
     buffered = buffered or refill or clock or rolling_pair
     loops = CLOCK_LOOPS if clock or rolling_pair else 2
-    if selection or ring:
+    if selection or ring or phase:
         loops = 4
     stalls = tuple(i + cycle for cycle in range(0, loops * N, 2 * N) for i in STALL_TICKS)
     size = pane()
@@ -309,6 +334,11 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
         duration = CLOCK_LOOPS * 3
         start_loop = [control(image, f"s=3,v={CLOCK_LOOPS + 1}")]
         scripts = (None, start_loop, start_loop)
+    elif phase:
+        modes = (1, 2)
+        names = ("", "Immediate refill", "Half-tick refill")
+        prefix = frames[:AHEAD]
+        split = list(ring_pass(image, frames, loops, separate=True))
     elif ring:
         modes = (0, 1)
         names = ("Live PNG", "Rolling selection")
@@ -372,12 +402,15 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
             if mode:
                 send(control(image, "s=1") + control(image, "c=1") + place(image, cols, rows))
             wait(time.monotonic() + 1, size)
-            windows.append(run_pass(names[mode], scripts[mode], size, stalls if buffered else (),
-                                    paced=rolling_pair or deletion or ((refill or clock) and mode == 2), duration=duration))
+            if phase:
+                windows.append(run_phase(names[mode], split, size, 0 if mode == 1 else 1 / 60))
+            else:
+                windows.append(run_pass(names[mode], scripts[mode], size, stalls if buffered else (),
+                                        paced=rolling_pair or deletion or ((refill or clock) and mode == 2), duration=duration))
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
-                if sweep or buffered or deletion or frames24 is not None or (n == 2 and reverse):
+                if phase or sweep or buffered or deletion or frames24 is not None or (n == 2 and reverse):
                     send(delete(image))
                     loaded = False
             else:
@@ -413,6 +446,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
     pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--phase", action="store_true",
+                      help="compare separate uploads at 0 and 16.67 ms after the selection deadline")
     pair.add_argument("--ring", action="store_true",
                       help="compare live PNG with explicit selection while refilling 45 slots")
     pair.add_argument("--selection", action="store_true",
@@ -440,7 +475,7 @@ def main():
         parser.error("--observe requires the Mac hosting Rex")
     intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
              if args.buffered or args.refill else "Three six-second passes.")
-    if args.selection or args.ring:
+    if args.selection or args.ring or args.phase:
         intro = "Two 12-second passes. Watch 00–89 repeat four times at 30 Hz."
     elif args.sweep:
         intro = "Seven six-second passes. Same 00–44 loop, varying only the requested delay."
@@ -455,7 +490,7 @@ def main():
     else:
         intro += " Expect one restart halfway through each."
     print(intro, "Press a key or click to stop.", flush=True)
-    frames = list(pictures(args.clip, marked=args.ring or args.selection or args.rolling or args.sweep or args.clock or args.deletion or args.cadence))
+    frames = list(pictures(args.clip, marked=args.phase or args.ring or args.selection or args.rolling or args.sweep or args.clock or args.deletion or args.cadence))
     frames24 = list(pictures(args.clip, marked=True, fps=24)) if args.cadence else None
     target = meter.helper() if args.observe else None
     if target and not target.apps:
@@ -464,13 +499,13 @@ def main():
         samples = [take()] if take else []
         size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock,
                                 deletion=args.deletion, frames24=frames24, sweep=args.sweep, rolling_pair=args.rolling,
-                                selection=args.selection, ring=args.ring)
+                                selection=args.selection, ring=args.ring, phase=args.phase)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
                     samples.append(take())
         finally:
-            loops = 4 if args.selection or args.ring else CLOCK_LOOPS if args.clock else 2
+            loops = 4 if args.selection or args.ring or args.phase else CLOCK_LOOPS if args.clock else 2
             description = f"Each pass requests {loops} x 3s loops at 30 Hz."
             if args.rolling:
                 description = "30 Hz sender, 45 preloaded poses and 495 appends per pass."

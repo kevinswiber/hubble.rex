@@ -324,6 +324,27 @@ Ring mode used 4,837,363 preload bytes and 33,071,870 playback bytes at the PTY,
 
 Next isolate the timing of replacement. Keep all 315 uploads and the same slots, send the selection on the deadline, and start the replacement halfway to the next deadline. Record missed deadlines separately and reverse the order before recommending a change. One pair per device is insufficient to set a default.
 
+### Does waiting half a tick before uploading help?
+
+On 23 December 2026 the delay reduced long holds in both recordings, but it also cost sender headroom and made typical iPad timing less accurate. Keep the current saver defaults.
+
+```fish
+python3 tests/rex_motion.py --phase ~/.local/share/caddy-sites/hubble.zoinks.dev/field/motion/middle.bin
+```
+
+Both passes preload 45 frames, then issue 360 selections and 315 separate replacement writes. The immediate control now uses separate writes too, unlike the earlier combined ring batch. Each pass used 4,837,363 preload and 33,071,870 playback PTY bytes. Both deadlines use the same 30 Hz timeline. The delayed upload targets 1/60 s after the scheduled selection. A late write does not move future deadlines. Run with `--reverse` for delayed first, as on iPad. The iPhone ran immediate first.
+
+| Viewer | Refill | Observed poses | Holds >50 ms | Longest | Mean absolute timing error during refill | Uploads past next deadline |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| iPhone | Immediate | 335 | 35 | 200 ms | 15.07 ms | 0 |
+| iPhone | Delayed | 355 | 24 | 68.3 ms | 13.21 ms | 10 |
+| iPad | Immediate | 358 | 8 | 66.7 ms | 4.34 ms | 0 |
+| iPad | Delayed | 357 | 5 | 75 ms | 6.74 ms | 8 |
+
+[Recorded changes](rex-phase.csv) use the same 600 Hz timebase. Skip the initial 00 → 01 setup interval on both passes. For mean error take each observed interval wholly within unwrapped poses 1–315 and measure its absolute distance from 33⅓ ms. Missing values may reflect recording. No long holds occurred in the selection-only tail. Median time from selection write completion to upload start was 0.002 ms for both controls, 16.97 ms for delayed iPhone and 16.67 ms for delayed iPad. The worst delayed upload ended 13.37 and 30.95 ms past the next deadline respectively.
+
+One pair per device leaves substantial run-to-run uncertainty. The immediate iPhone control was much worse than the prior combined ring run. The iPad had fewer large holds with delay but less regular motion overall. If pursuing this design, compare an earlier upload offset with immediate writes in both orders on the same viewer. Retain the deadline counts alongside the recording. There is no evidence yet for a universal 16.7 ms setting.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
