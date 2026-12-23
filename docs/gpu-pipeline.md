@@ -171,7 +171,7 @@ The first copy pass costs about 137 MiB and the first render pass about 199 MiB,
 
 **Metal gives it back about a second after the last pass.** [A sampler](../tests/footprint_timeline.py) read that program every 20 ms. Its footprint reached 340 MiB within 150 ms of the launch and was under 10 MiB again at 1.3 seconds, with the process still running.
 
-**wgpu pays the charge when it opens a device, because it draws once to test the GPU.** [A small program](../rust/terminal/examples/gpu_device.rs) asks for the adapter and the device the way the saver does and stops where it is told.
+**wgpu pays the charge for a moment when it opens a device, because it draws once to test the GPU.** [A small program](../rust/terminal/examples/gpu_device.rs) asks for the adapter and the device the way the saver does and stops where it is told.
 
 | Stops after | Peak footprint | Peak resident |
 | --- | ---: | ---: |
@@ -182,9 +182,20 @@ The first copy pass costs about 137 MiB and the first render pass about 199 MiB,
 | One cleared 64-pixel target, with the strict flag | 342 MiB | 17 MiB |
 | One cleared 64-pixel target | 364 to 387 MiB | 18 MiB |
 
-When wgpu opens a device on Metal it tests indirect command buffers. The test draws once and copies the pixel out, which is a render pass and a copy pass. The strict flag turns the test off, and the device then costs 5.6 MiB until the first frame. The test's own set-up is the other 22 MiB. The memory hint, lower limits and clearing the instance flags each left the total at 364 MiB or more.
+When wgpu opens a device on Metal it tests indirect command buffers. The test draws once and copies the pixel out, which is a render pass and a copy pass. The strict flag turns the test off, and the device then costs 5.6 MiB until the first frame. With the test, the peak is 22 MiB higher than a first frame's. The memory hint, lower limits and clearing the instance flags each left the total at 364 MiB or more.
 
-**So the saver holds about 340 MiB because it never stops drawing.** It runs a render pass and copy passes for every frame, so Metal never gets its second of quiet. wgpu's test set-up is another 22 MiB. The rest, about 80 MiB at the peak, we didn't split.
+**The test's memory doesn't stay.** With `hold` the program keeps its device for five seconds, and the sampler reads it every 20 ms. We ran each line four times, and the strict device once.
+
+| Program | Footprint after launch |
+| --- | --- |
+| The device | 10 MiB by 50 ms |
+| The device, with the strict flag | Never above 6 MiB |
+| One cleared target | 335 MiB until 1.1 to 1.3 s, then 12 to 14 MiB |
+| One cleared target, with the strict flag | 342 MiB until 1.1 to 1.3 s, then 11 MiB |
+
+The test runs its passes on a command queue of its own and drops the queue when it is done. Its memory went with the queue and didn't wait a second. So the test raises the peak for a moment, and the 22 MiB is part of that moment. We had first counted it as memory the saver keeps. [The readings are here](gpu-device-memory.txt).
+
+**So the saver holds about 340 MiB because it never stops drawing.** It runs a render pass and copy passes for every frame, so Metal never gets its second of quiet. wgpu's test isn't part of it. The rest, about 100 MiB at the peak, we didn't split.
 
 **The Rex app pays part of it too.** It draws with Metal. We read it ten times after the flights. It held 200 MB of this kind of memory in the first reading and 8 MB in the other nine. That is close to what one render pass costs. We didn't check what it was drawing.
 
@@ -205,7 +216,7 @@ We didn't try the critical level. On a Mac that already has 6.7 GiB in swap, tha
 
 **We found nothing from Apple about this memory. One public report shows the same pattern.** Our searches of Apple's Metal documentation and developer forums found nothing that names it or gives its size. [A report on the Text³ editor](https://github.com/Zanttux/text3/issues/527) found the same pattern with a Metal program of its own, on an M5 with 24 GB and the same macOS build. It concludes that Apple's GPU driver keeps one command pool for copy and compute passes and one for render passes. Each is charged at the first commit that uses it and freed about a second after the last. Its pools were 28.5 and 38.5 MiB, 67 MiB together. Ours are 137 and 199 MiB. **So the size seems to depend on the Mac. That M5's two pools were a fifth the size of this M4 Max's.** The M5's figures are that report's and not ours, and its probes and raw data aren't published.
 
-We read about two other things and tested neither. Metal 4 gives an app its own [command allocator](https://developer.apple.com/documentation/metal/understanding-the-metal-4-core-api), whose memory the app can reset and use again. wgpu 31 uses the older command queue. wgpu has [an open issue](https://github.com/gfx-rs/wgpu/issues/11506) about the time its test adds when a device opens. We found none about the memory. We didn't read one Apple forum thread, [on residency sets that aren't freed](https://developer.apple.com/forums/thread/839089), because it asked for a bot check.
+We read about two other things and tested neither. Metal 4 gives an app its own [command allocator](https://developer.apple.com/documentation/metal/understanding-the-metal-4-core-api), whose memory the app can reset and use again. wgpu 31 uses the older command queue. wgpu has [an open issue](https://github.com/gfx-rs/wgpu/issues/11506) about the time its test adds when a device opens. We found none about the memory, so we added [our readings](https://github.com/gfx-rs/wgpu/issues/11506#issuecomment-8006375850) to that one. We didn't read one Apple forum thread, [on residency sets that aren't freed](https://developer.apple.com/forums/thread/839089), because it asked for a bot check.
 
 **Leaving wgpu would avoid part of it at most.** The render pass's 199 MiB stays. A Metal program that reads its target back with no copy pass costs 203 MiB. The saver copies three ways through wgpu: to read each frame back, to send each frame's instances and to send each new texture. All three would have to go to save the 137 MiB. The Text³ report says much the same of its 28.5 MiB: it goes only if every copy pass does, and that would take a patched wgpu.
 
@@ -283,6 +294,8 @@ for passes in none empty fill clear read "clear fill" "fill clear" "clear fill c
     /usr/bin/time -l "$lab/metal-device" 4096 (string split " " $passes | string match -v none) 2>&1 | grep "peak memory footprint"
 end
 python3 tests/footprint_timeline.py "$lab/metal-device" 4096 clear fill hold
+python3 tests/footprint_timeline.py --seconds 3 rust/target/release/examples/gpu_device device hold
+python3 tests/footprint_timeline.py --seconds 3 rust/target/release/examples/gpu_device frame hold
 ```
 
 For a running saver, `footprint -w (pgrep -n hubble-hd)` lists its memory by kind, with what is wired and what is swapped. `footprint (pgrep -x Rex)` does the same for the Mac app.
@@ -321,6 +334,10 @@ Three eight-second flights checked the harness: one before each series, and one 
 The first `footprint` readings came at 20:50, between the two series. The five six-second runs with parts of the scene off came right after the last flight. One of them repeated another's settings. The small programs came after those. The plain Metal passes, their timing and the Rex app's readings came 25 to 45 minutes after the last flight. We kept the Rex app's first reading and its last six.
 
 The pressure run came at 22:00. A watchdog was set to stop `memory_pressure` at the critical level, after 25 seconds or if swap grew by 2 GB. It stopped it at 25 seconds. The saver's readings in the test terminal came a minute later, with our pressure gone and the Mac still at the warn level.
+
+The readings of what stays after a device opens came the next morning. The Mac had restarted, so it was at the normal level with no swap in use. We read the peaks again then, and they agreed with the table above.
+
+**The restart cleared the raw files.** The flights' raw runs, the memory readings and the pressure run were in a temporary folder. The CSV files here were built from the flights before that, and we had rebuilt them from the raw runs a second time and got the same bytes. The other readings of 22 December now exist only as the figures in this report.
 
 ### Read the columns
 

@@ -1,0 +1,93 @@
+What a wgpu device costs in memory on Metal, and what stays after it opens. Readings of 2026-12-23 11:31:03 behind docs/gpu-pipeline.md.
+Apple M4 Max, 36 GiB, macOS 27.2.1 (26B131), wgpu 31.0.1, release build, rustc 1.100.0 (0ef1bc386 2026-11-09)
+Memory pressure level 1 (1 is normal), swap in use 0.00M, up 1:10
+
+Peak memory footprint in MiB from /usr/bin/time -l, three runs each.
+wgpu example (rust/terminal/examples/gpu_device.rs), stops after the named step:
+  adapter                                   3.9 3.8 3.9 
+  device                                    364.5 364.5 364.4 
+  device strict (flag on the descriptor)    5.8 5.7 5.7 
+  device, WGPU_STRICT_WEBGPU_COMPLIANCE=1   364.4 364.4 364.3 
+  frame (one render pass)                   364.4 364.4 364.4 
+  frame strict                              341.8 341.7 341.7 
+plain Metal (tests/metal_device.swift), queue of 4096, one command buffer per word:
+  queue only                                4.3 4.3 4.3 
+  fill (blit pass)                          141.4 141.3 141.4 
+  clear (render pass)                       203.4 203.5 203.4 
+  clear fill                                339.9 339.8 339.8 
+  clear clear                               203.4 203.5 203.5 
+  clear fill clear fill                     339.9 339.8 340.1 
+  queue of 64: clear fill                   339.9 340.0 339.8 
+
+Footprint over time (tests/footprint_timeline.py, 20 ms samples, a line when it moves by more than 8 MiB):
+-- gpu_device device hold
+      0 ms     0.2 MiB  level 1  swap 0 MiB
+     25 ms   279.6 MiB  level 1  swap 0 MiB
+     49 ms     9.8 MiB  level 1  swap 0 MiB
+-- gpu_device device strict hold
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   262.8 MiB  level 1  swap 0 MiB
+     50 ms   333.7 MiB  level 1  swap 0 MiB
+     72 ms   411.2 MiB  level 1  swap 0 MiB
+     95 ms   334.7 MiB  level 1  swap 0 MiB
+   1253 ms    11.9 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   272.1 MiB  level 1  swap 0 MiB
+     50 ms   341.7 MiB  level 1  swap 0 MiB
+   1102 ms   249.5 MiB  level 1  swap 0 MiB
+   1126 ms    11.0 MiB  level 1  swap 0 MiB
+   5043 ms     0.0 MiB  level 1  swap 0 MiB
+-- metal-device 4096 clear fill hold
+      0 ms     0.2 MiB  level 1  swap 0 MiB
+     50 ms   307.4 MiB  level 1  swap 0 MiB
+     75 ms   339.6 MiB  level 1  swap 0 MiB
+   1275 ms     9.3 MiB  level 1  swap 0 MiB
+
+Repeats of the timelines, three runs each (11:32:20):
+-- gpu_device device hold, run 1
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     23 ms   214.6 MiB  level 1  swap 0 MiB
+     48 ms     9.7 MiB  level 1  swap 0 MiB
+-- gpu_device device hold, run 2
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   318.6 MiB  level 1  swap 0 MiB
+     50 ms     9.5 MiB  level 1  swap 0 MiB
+-- gpu_device device hold, run 3
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     21 ms   222.8 MiB  level 1  swap 0 MiB
+     46 ms     9.7 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold, run 1
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     20 ms   222.7 MiB  level 1  swap 0 MiB
+     43 ms   334.7 MiB  level 1  swap 0 MiB
+   1202 ms   140.5 MiB  level 1  swap 0 MiB
+   1224 ms    11.9 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold, run 2
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     24 ms   364.2 MiB  level 1  swap 0 MiB
+     49 ms   334.6 MiB  level 1  swap 0 MiB
+   1149 ms    11.8 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold, run 3
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     23 ms   166.6 MiB  level 1  swap 0 MiB
+     48 ms   334.5 MiB  level 1  swap 0 MiB
+   1099 ms    14.4 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold, run 1
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   341.8 MiB  level 1  swap 0 MiB
+   1278 ms    11.1 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold, run 2
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     20 ms   160.3 MiB  level 1  swap 0 MiB
+     45 ms   341.9 MiB  level 1  swap 0 MiB
+   1105 ms   285.8 MiB  level 1  swap 0 MiB
+   1227 ms    96.9 MiB  level 1  swap 0 MiB
+   1249 ms    11.2 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold, run 3
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   341.9 MiB  level 1  swap 0 MiB
+   1060 ms   285.8 MiB  level 1  swap 0 MiB
+   1197 ms    11.3 MiB  level 1  swap 0 MiB
