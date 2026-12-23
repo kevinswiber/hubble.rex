@@ -97,6 +97,17 @@ python3 tests/kitty_cadence.py --threshold
 
 Only the delays change. Each of the 45 frames, including the first, gets 32 ms in pass one and 34 ms in pass two. Nominal rates are 31.25 and 29.41 fps. The reset model with a hypothetical 0.5 ms delay and the measured native iPhone callback spacing of 16.68 ms predicts 29.98 and 19.98 fps. Look for 45-step loops of 1.50 and 2.25 seconds versus the requested 1.44 and 1.53 seconds. Equal rates would challenge this particular threshold prediction. Even a match would not identify the actual overhead, since both delays already straddle two callback intervals without adding 0.5 ms.
 
+#### iPhone result
+
+Rex 1.0.3 (2427) on the iPhone 14 Pro Max connected to the Mac over built-in Tailscale. Xcode recorded the `398e373` probe. The checked bit strip and decimal digits agreed on all 544 samples showing the counter. Every change advanced by one modulo 45 within each pass. The fits exclude the opening hold and pass reset, starting at the first 01.
+
+| Delay | Recording seconds | Steps | Fitted fps | Mean loop | Intervals near 33 ms | Intervals near 50 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 32 ms | 2.168–10.175 | 239 | 29.84 | 1.508 s | 237 | 2 |
+| 34 ms | 11.258–19.148 | 161 | 20.38 | 2.208 s | 10 | 151 |
+
+Near 33 ms means 20 or 21 units of the 600 Hz recording timebase. Near 50 ms means 30 or 31 units. From the first to last measured change the endpoint rates were 29.85 and 20.41 fps. The observed shift is close to the prediction made before this run, with a few intervals in the other group. A two-millisecond change in the request moved the typical recorded interval by about 16.7 ms. This supports a timing threshold but cannot locate it within Rex or the OS. The iPad sweep previously put both delays near 24 fps. A constant 33 ms request on the phone would distinguish the illustrative zero and +0.5 ms reset models more directly than this pair.
+
 ## Native iPad control
 
 Hubble Cadence 0.1 build 2 on the 11-inch iPad Pro (3rd generation) used the same scheduler and PNGs as build 1. The update automated launch and CSV export. Xcode recorded the device in landscape, whereas the earlier Rex test used the iPad's own recorder. Low Power Mode stayed off. Each eight-second pass logged 960 callbacks at 119.95 Hz, about twice the iPhone rate.
