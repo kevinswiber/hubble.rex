@@ -117,7 +117,7 @@ def sign_mac(exe, identity):
 
 def verify_mac(exe):
     subprocess.run(["codesign", "--verify", "--strict", "--verbose=2",
-                    "-R", 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+                    "-R", '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
                     ' and identifier "dev.swiber.hubble.hd"', str(exe)], check=True)
 
 

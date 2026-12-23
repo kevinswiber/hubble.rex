@@ -33,6 +33,13 @@ class NativePackageTest(unittest.TestCase):
                         self.assertEqual(archive.read("test/" + path), (package.ROOT / path).read_bytes())
                     self.assertEqual(len(archive.namelist()), 8)
 
+    def test_mac_requirement_is_inline(self):
+        with patch.object(package.subprocess, "run") as run:
+            package.verify_mac(Path("hubble-hd"))
+            args = run.call_args.args[0]
+            self.assertTrue(args[args.index("-R") + 1].startswith("=anchor apple generic"))
+            self.assertTrue(run.call_args.kwargs["check"])
+
     def test_host_architecture(self):
         mac = "aarch64-apple-darwin"
         windows = "aarch64-pc-windows-msvc"
