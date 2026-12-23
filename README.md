@@ -15,45 +15,6 @@ The `hubble-hd` executable is written in Rust. Rex uses its built-in Lua to laun
 
 > Note: An older [LuaJIT version](docs/luajit.md) is still available but may be deprecated soon.
 
-## Running it by hand
-
-To build from source, install Rust, Cargo and a C compiler. From the checkout on macOS, run the following in a Rex pane. Press a key or click to exit. Omit `seed=101` for a new course each time.
-
-```fish
-cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
-./rust/target/release/hubble-hd scene=field seed=101
-```
-
-On a [Windows host](docs/windows.md) with a compatible Rex terminal, use PowerShell. Windows requires `trust=1` to skip the graphics probe. Start at 30 Hz.
-
-```powershell
-cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
-.\rust\target\release\hubble-hd.exe scene=field seed=101 trust=1 fps=30
-```
-
-## Settings
-
-Pass settings as `name=value` after the command. Try `speed=0.8` for a slower flight, `only=pair,ring` to choose which large galaxies you approach, or `crowd=0.5` to thin out the background. See the [illustrated guide to all 17 kinds](docs/galaxies.md), [field settings](docs/rust-field.md#settings) and [rate and transfer controls](docs/rust-field.md#rate-and-transfer).
-
-### Over a slower connection
-
-For the Rust field, start with **30 Hz and PNG8**. The viewer preferred a smoother glow on the [iPhone](docs/rust-field.md#viewing-from-a-phone) and more detail with the standard palette on the [iPad](docs/rust-field.md#viewing-from-an-ipad). You can [put both in the Rex menu](docs/rust-field.md#keep-both-choices-in-rex) and keep full color on the Mac. Everyone viewing a pane sees the same setting.
-
-```fish
-# iPhone
-./rust/target/release/hubble-hd scene=field fps=30 scale=0.25 format=png8 palette=gradient
-# iPad
-./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
-```
-
-On the iPad, 0.2925 looked smooth through one busy approach. In a [later comparison](docs/tablet-resolution.md#did-a-larger-picture-cause-the-jitter), both 0.375 and 0.2925 showed frequent brief jitter. Keep 0.2925 for detail or use `scale=0.21875` on either device for a lighter load. That size [stayed smooth for over four minutes on the iPad](docs/tablet-focus.md#the-ipad-run), with softer small stars.
-
-PNG8 trades some color precision and host CPU for lower traffic. Omit both `format` and `palette` for full color. The [shared PNG8 experiment](docs/rex-shared-png8.md) reduced local CPU. The [iPad results](docs/rex-shared-png8.md#what-the-ipad-viewer-saw) varied with run order.
-
-The Rust field can [fade distant galaxies before lowering the frame rate](docs/field-pressure.md). Add `adaptive=crowd --stats` to try it. This responds to sustained trouble drawing or sending frames, or to an explicit upload budget. A slow viewer can still fall behind without a signal reaching Hubble. Adaptation is off by default.
-
-On the iPad, [preloaded clips](docs/tablet-motion.md) looked smooth at both 30 and 60 Hz. For live viewing, keep 30 Hz while checking [how Rex connects over Tailscale or SSH](docs/rex-traffic.md#does-ssh-change-the-path).
-
 ## As a Rex screensaver
 
 Install Hubble on the server running screensaver.rex. Everyone viewing a pane sees the same flight. For [sessions hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), include `"hubble"` in the rotation to allow the portable character saver on idle.
@@ -102,6 +63,28 @@ end
 
 Set `rust` to the absolute executable path in the launcher example. On Windows, include `trust = 1` in `settings`. Reload with `rex config reload`.
 
+## Running it by hand
+
+To build from source, install Rust, Cargo and a C compiler. From the checkout on macOS, run the following in a Rex pane. Press a key or click to exit. Omit `seed=101` for a new course each time.
+
+```fish
+cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
+./rust/target/release/hubble-hd scene=field seed=101
+```
+
+On a [Windows host](docs/windows.md) with a compatible Rex terminal, use PowerShell. Windows requires `trust=1` to skip the graphics probe. Start at 30 Hz.
+
+```powershell
+cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
+.\rust\target\release\hubble-hd.exe scene=field seed=101 trust=1 fps=30
+```
+
+## Settings
+
+Pass settings as `name=value` after the command. Try `speed=0.8` for a slower flight, `only=pair,ring` to choose which large galaxies you approach, or `crowd=0.5` to thin out the background. See the [illustrated guide to all 17 kinds](docs/galaxies.md), [field settings](docs/rust-field.md#settings) and [rate and transfer controls](docs/rust-field.md#rate-and-transfer).
+
+For remote viewing, see [Hubble HD over a slower connection](docs/remote-viewing.md) for iPhone and iPad settings and ways to reduce traffic.
+
 ## If it doesn't work
 
 - **Hubble HD is missing or launches the wrong program.** Check **Plugins: Status** and **List Screensavers**. Look for the executable path followed by `scene=field`. [Check the module and executable paths](docs/rust-field.md#use-a-local-build-with-clutch) even if `rex config check` succeeds.
@@ -118,42 +101,7 @@ A background thread prepares detailed galaxy images. Rex's Lua module passes the
 
 The field is inspired by the Hubble Space Telescope’s deep field photographs. The project isn't affiliated with NASA, ESA, or STScI.
 
-## Development
-
-### Build a native ZIP
-
-Run `python3 tools/package.py` from a clean Git checkout on the target machine. On Windows use `python tools/package.py`. The [packager](tools/package.py) uses the Python standard library, Git and the native Rust build tools. It builds with `--locked`, checks that the executable starts, and writes a versioned ZIP and SHA-256 file under `rust/target/dist/`. It refuses to overwrite existing outputs.
-
-The ZIP includes the [installation guide](docs/install.md), the executable, Rex module, character saver, Clutch example, revision and dependency notices. The packager checks the ARM64 or x64 header for the selected platform and runs the extracted binary from a temporary folder. See the [native release checklist](docs/native-release.md) for Developer ID signing, notarization and distribution checks.
-
-### Tests
-
-```fish
-tests/run.sh
-stylua --check . && luacheck .
-cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
-```
-
-- `tests/module_spec.lua` checks the launcher with the available Lua runtimes, including Rex’s built-in Lua.
-- `tests/render_spec.lua` checks scaling, empty layers and buffer sizes without starting a terminal.
-- `tests/flight_profile.py` [checks a saved Rust trace](docs/rex-profile.md#collect-another-trace) for uneven camera steps, late writes and [upload pacing](docs/rex-profile.md#checking-a-capped-flight). The test suite checks its clock arithmetic with synthetic traces.
-- `tests/pose_profile.py` [matches marked camera positions to window samples](docs/pose-tracking.md). The optional Mac reader records numbers and timestamps only.
-- `tests/rex_traffic.py` [measures the Mac server's built-in Tailscale traffic](docs/rex-traffic.md#measure-a-remote-flight) around a Rust flight. Its offline tests need neither Rex nor a network.
-- `tests/run.sh --rust` checks the release build in a simulated terminal on macOS or Linux. For a single run with timing and resource measurements, use `python3 tests/terminal.py --rust --stats scene=field`. See the [terminal checks](docs/rust-flight.md#check-the-output).
-
-| Path | What's there |
-| --- | --- |
-| `rust/terminal/src/bin/hubble-hd/` | The Rust renderer and terminal launcher |
-| `savers/hubble.lua` | The saver in characters, for screensaver.rex |
-| `lua/hubble/init.lua` | Registers the HD and character savers with screensaver.rex |
-| `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |
-| `rust/` | [Reusable Kitty encoder and terminal code shared by Hubble and Dusk](rust/README.md) |
-| `docs/rust-flight.md` | [Rust flight, motion tests and slow-reader measurements](docs/rust-flight.md) |
-| `docs/rust-field.md` | [Endless Rust field, Rex configuration and full-flight measurements](docs/rust-field.md) |
-| `docs/rendering-plan.md` | [Rendering plan and current progress](docs/rendering-plan.md) |
-| `docs/rendering-decisions.md` | [What we tried and why](docs/rendering-decisions.md), with [full-flight measurements](docs/flight-measurements.csv) |
-| `docs/rendering.md` | [Performance comparisons](docs/rendering.md) and [ideas for adapting to load and battery power](docs/rendering.md#can-a-saver-adjust-while-it-runs) |
-| `docs/performance.md` | What `hubble-hd` costs in processor, memory and data sent, and how to measure it again |
+See the [development guide](docs/development.md) for tests, packaging and a map of the source code.
 
 ## License
 

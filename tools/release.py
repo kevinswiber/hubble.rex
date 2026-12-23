@@ -52,15 +52,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
     parser.add_argument("--directory", type=Path, default=package.ROOT / "rust/target/dist")
-    parser.add_argument("--draft", action="store_true", help="create an unpublished GitHub prerelease")
+    parser.add_argument("--draft", action="store_true", help="create an unpublished GitHub release draft")
     args = parser.parse_args()
-    if not re.fullmatch(r"v[0-9][0-9A-Za-z.-]*", args.tag):
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", args.tag):
         parser.error("Expected a version tag starting with v")
     files = [p for target in TARGETS for p in verify(args.directory, target, args.tag)]
     if args.draft:
         head = package.revision()
         subprocess.run(["gh", "release", "create", args.tag, "--repo", "kevinswiber/hubble.rex",
-                        "--draft", "--prerelease", "--target", head, "--title", "Hubble HD " + args.tag,
+                        "--draft", *(["--prerelease"] if "-" in args.tag else []),
+                        "--target", head, "--title", "Hubble HD " + args.tag,
                         "--notes", "Mac builds are signed and notarized with opt-in GPU rendering. "
                         "Windows builds are unsigned and CPU-only. See docs/install.md.", *files], check=True)
 

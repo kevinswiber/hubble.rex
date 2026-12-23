@@ -2,7 +2,7 @@
 local windows = package.config:sub(1, 1) == "\\"
 return {
   "kevinswiber/hubble.rex",
-  tag = "v0.1.0-preview.1",
+  tag = "v0.1.0",
   build = windows and { "pwsh", "-NoProfile", "-NonInteractive", "-File", "native/install.ps1" }
     or { "/bin/bash", "native/install.sh" },
   opts = {

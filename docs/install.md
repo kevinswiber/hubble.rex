@@ -17,7 +17,7 @@ The Windows build needs the Microsoft Visual C++ v14 runtime. If Windows reports
 
 Use a build from a source you trust. Compare the ZIP's SHA-256 with the supplied checksum. On a Mac use `shasum -a 256` on the ZIP. In PowerShell use `Get-FileHash -Algorithm SHA256`. Extract the ZIP into a new directory and keep the whole versioned folder together. Leave your current installation in place until you have tried the new one.
 
-Check the release notes for the exact ZIP's signing and notarization status. Local Mac builds can have an ad-hoc signature. A Developer ID signature alone does not establish notarization. Gatekeeper may block an unnotarized download even when its checksum matches. Windows previews may be unsigned. If the OS blocks a preview, build the reviewed source locally instead of disabling security checks.
+Check the release notes for the exact ZIP's signing and notarization status. Local Mac builds can have an ad-hoc signature. A Developer ID signature alone does not establish notarization. Gatekeeper may block an unnotarized download even when its checksum matches. Windows v0.1.0 builds are unsigned. If the OS blocks a download, build the reviewed source locally instead of disabling security checks.
 
 On macOS, from the directory containing the ZIP and its matching checksum, replace `NAME` with the complete archive filename including `.zip`. Stop if verification fails.
 
@@ -50,7 +50,7 @@ In Rex for Windows, use PowerShell. Windows needs `trust=1` to skip the graphics
 
 Press a key or click after half a second to dismiss. The seed repeats the course. Omit it for a new course each time. Use `--help` for the full settings list. With no arguments the executable runs the original single-galaxy study.
 
-On a Mac preview built with GPU support, add `gpu=1` to try accelerated painting. CPU painting remains the default. The GPU uses extra memory and does not reduce the volume of terminal graphics sent to remote viewers. Windows packages are CPU-only.
+On a Mac build packaged with GPU support, add `gpu=1` to try accelerated painting. CPU painting remains the default. The GPU uses extra memory and does not reduce the volume of terminal graphics sent to remote viewers. Windows packages are CPU-only.
 
 ## Select an installed version
 
