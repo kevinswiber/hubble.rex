@@ -176,6 +176,21 @@ python3 tests/rex_motion.py --cadence "$scratch/site/middle.bin"
 
 Allow about 50 seconds for two fully preloaded passes. Both request six loops in 18 seconds. The 30 Hz control uses 90 poses (00–89) with gaps of 33/33/34 ms. The 24 Hz pass uses 72 poses (00–71) with gaps of 42/41/42 ms. Sample each from the same 60 Hz source at the nearest available position, rounding ties forward. Both cover three seconds per loop by design. One start command runs each pass with no live updates or deletions during playback. Compare actual time between counter resets and the number of loops completed. A steady rate below 24 Hz is possible if the viewer rounds the requested intervals up.
 
+#### Recorded cadence on iPad, 1600 × 2160
+
+**Requesting 24 Hz did not restore camera speed.** Both preloaded passes advanced one pose at a time. The higher request delivered more poses per second. The lower request came a little closer to the intended flight speed. Neither result justifies changing the live saver.
+
+| Requested | Recorded rate | Mean step | Time for three camera seconds | Poses seen by loop |
+| --- | ---: | ---: | ---: | --- |
+| 30 Hz | 23.99 fps | 41.69 ms | 3.75 s | 90, 90, 90, 90, 84 |
+| 24 Hz | 20.00 fps | 50.00 ms | 3.60 s | 72, 72, 72, 72, 72, 13 |
+
+The galaxy image and counter matched independently on all 1,786 visible recording samples (940 and 846). We excluded the counter strip when matching the scene. From the first change to the last, 442 steps took 18.425 seconds (5.393–23.818 in the recording) and 371 took 18.548 seconds (27.062–45.610). Every observed transition advanced exactly one, including loop resets. Repeated samples are holds. The initial still is excluded. The harness waits another half second after the 18-second sender window before stopping playback. Measured spans therefore need not equal 18 seconds.
+
+Using frame 01 as a common start, the first 18 seconds advanced 432 steps at 30 requested and 360 at 24 requested. That covers 14.4 and 15.0 seconds of intended camera motion. The interval between successive appearances of 01 ranged from 3.743 to 3.760 seconds and from 3.593 to 3.602 seconds respectively. This is steady slowdown rather than the variable progress seen during rolling refill. The earlier preloaded 30 Hz recording also ran at 24 fps.
+
+**Hypothesis to test.** Both mean steps exceeded their requested average by about 8.3 ms. That is consistent with an extra scheduling interval, but two rates cannot identify a timer or display refresh policy. Both passes used one 29-byte playback command after acknowledged preload. This test measures the recording of Rex's animation clock, not the throughput of live PNG updates. To test for timing thresholds, keep the same preloaded images and vary only the requested frame gaps around 33 ms. Measure actual intervals before considering compensation.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
