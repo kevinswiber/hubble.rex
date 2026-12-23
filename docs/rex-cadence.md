@@ -123,7 +123,24 @@ Both passes use a fresh preload of the same 45 images with every delay set to 33
 
 Xcode recorded Rex 1.0.3 on the iPhone over the same built-in Tailscale connection type as the 32/34 pair. Both labels showed 33.00 ms. The checked strip and digits agreed in all 550 counter samples. All 384 measured steps advanced by one. The intervals switched groups 131 times in each pass, with runs of up to three in one group. The average near 24 fps hides that variation.
 
-This falsifies both simple reset predictions at 33 ms. Variable scheduling near a deadline and the sampling of a different viewer clock could each produce a mixture. The recording alone cannot distinguish them. The earlier mixed 33/33/34 ms run reached 19.99 fps with a different capture method. Compare the two schedules under one capture before attributing that difference to the 34 ms frames. Keep the 0.5 ms example as a sensitivity check only.
+This falsifies both simple reset predictions at 33 ms. Variable scheduling near a deadline and the sampling of a different viewer clock could each produce a mixture. The recording alone cannot distinguish them. The earlier mixed 33/33/34 ms run reached 19.99 fps with a different capture method. Keep the 0.5 ms example as a sensitivity check only.
+
+#### Constant and mixed delays in one iPhone recording
+
+```fish
+python3 tests/kitty_cadence.py --mixed
+```
+
+Xcode recorded both passes on the same iPhone running Rex 1.0.3 over built-in Tailscale. The labels read 33.00 and 33.33 ms. The two counter readers agreed on all 539 samples. Every transition within each pass advanced by one modulo 45. As above, count from the first 01 and exclude the reset between passes.
+
+| Requested ms | Recording seconds | Steps | Fitted fps | Mean loop | 33–35 ms | 50–52 ms | 66.7 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 33 | 2.152–10.192 | 191 | 23.68 | 1.893 s | 92 | 98 | 1 |
+| 33/33/34 | 11.275–19.132 | 177 | 22.53 | 1.996 s | 60 | 117 | 0 |
+
+For each recorded hold, group by the displayed counter modulo three. In the mixed pass, 50 of 59 first 33 ms frames, 10 of 59 second 33 ms frames and 57 of 59 third (34 ms) frames lasted about 50 ms. The constant control had 32/63, 34/64 and 33/64 holds over 41.67 ms in those positions. Even the two identical requests behaved differently in the mixed sequence. A model that rounds each requested delay independently misses that pattern.
+
+The requested rates differ by only 0.30 fps. The recorded difference was 1.15 fps in this pair. The earlier 19.99 fps mixed result did not repeat. Capture method, run conditions and order remain possible influences. Keep the mixed schedule in the repro and avoid treating a fixed offset as a portable fix. A reverse-order repeat with a rotated delay sequence could test whether the pattern follows the 34 ms frame.
 
 ## Native iPad control
 
@@ -155,3 +172,21 @@ Only investigate a proxy if gaps track traffic or route changes. First identify 
 ### Windows 11 VM comparison plan
 
 Use Rex for Windows to view the same Mac-hosted probe. Keep the Python process on macOS and run the preloaded counter before any live flight. Record in the guest if possible, with the Rex frame cap, virtual display rate, capture rate and remote desktop state noted. Measure complete 45-step loop durations as well as recorded changes. If only the Mac RDP window is captured, label the result end-to-end. A capture rate below playback can hide counter values while the loop still runs on time. Keep the VM result separate from native device measurements. Shared host load and virtual display timing limit attribution.
+
+### Windows 11 guest observations
+
+Rex for Windows 0.1.1-snapshot.970 viewed the same Mac-hosted `--mixed` probe in a Parallels VM. Windows reported a 120 Hz virtual display and an active console session. A temporary reader sampled the foreground Rex window inside the guest using CopyFromScreen and Stopwatch. No Mac screen recording or RDP playback was involved in the measurement. The Rex frame cap was unknown.
+
+The checked counter strip read 00 in all 434 matching samples of the constant pass and 442 of the mixed pass. The strip disappeared at 9.159 s, returned at 9.179 s and disappeared again at 18.189 s. This separates the passes and shows that the reader noticed the screen changing. There were no observed loops to fit. Do not report this as a Windows frame rate.
+
+#### Windows selection control
+
+```fish
+python3 tests/kitty_cadence.py --select
+```
+
+The control explicitly selects a preloaded frame every 100 ms with `a=a,c=N` for eight seconds. Expect 00–44 then 00–34. The second pass requests automatic playback with `a=a,s=3,v=16` and 33/33/34 ms delays. Both use the same 45 PNGs, separately preloaded. The committed option labels the manual pass explicitly.
+
+In the guest, independent reads of the decimal digits and checked strip agreed in all 330 valid samples. All 80 selected values appeared in order, ending at 34. The second pass stayed at 00 for 166 samples from 9.205 through 18.134 s. Sampling was too slow to certify every 30 Hz transition, but the eight-second absence of any movement is a different outcome from occasional missing frames.
+
+Explicit selection works in this configuration. Automatic playback is unconfirmed on this Windows build. Keep live image replacement as the saver path. Check another Windows build or physical machine before generalizing. The test cannot identify whether the client, server negotiation or VM environment explains the difference.

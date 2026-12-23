@@ -72,6 +72,10 @@ def wait(seconds, reply=b""):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--select", action="store_true",
+                      help="select frames at 10 Hz, then request automatic 33/33/34 ms playback")
+    mode.add_argument("--mixed", action="store_true",
+                      help="compare constant 33 ms with repeating 33/33/34 ms")
     mode.add_argument("--constant33", action="store_true",
                       help="repeat the same constant 33 ms delay twice")
     mode.add_argument("--threshold", action="store_true",
@@ -80,6 +84,8 @@ def main():
     passes = ((32,) * 3, (34,) * 3) if args.threshold else ((33, 33, 34), (25, 25, 25))
     if args.constant33:
         passes = ((33,) * 3,) * 2
+    if args.mixed or args.select:
+        passes = ((33,) * 3, (33, 33, 34))
     if not os.isatty(0) or not os.isatty(1) or not os.path.samestat(os.fstat(0), os.fstat(1)):
         raise SystemExit("Run inside a Rex terminal pane")
     frames = [picture(n) for n in range(45)]
@@ -97,8 +103,10 @@ def main():
     try:
         tty.setraw(0)
         send(b"\033[?1049h\033[?25l\033[?1000h\033[?1006h")
-        for gaps in passes:
-            send(f"\033[H\033[2KRequested {sum(gaps)/3:.2f} ms. Press any key to stop.".encode())
+        for index, gaps in enumerate(passes):
+            manual = args.select and index == 0
+            label = "Explicit selection at 10 Hz" if manual else f"Requested {sum(gaps)/3:.2f} ms"
+            send(f"\033[H\033[2K{label}. Press any key to stop.".encode())
             for n, data in enumerate(frames):
                 action = f"a=f,z={gaps[n % 3]}" if n else "a=t"
                 send(packet(f"{action},t=d,f=100,i={image},q=0,m=0;".encode() + data))
@@ -110,8 +118,14 @@ def main():
             send(b"\033[2;1H")
             cmd(f"a=p,p=1,c={cols},r={rows-1},C=1,z=1")
             wait(1)
-            cmd("a=a,s=3,v=16")
-            wait(8)
+            if manual:
+                start = time.monotonic()
+                for i in range(80):
+                    cmd(f"a=a,c={i % 45 + 1}")
+                    wait(max(0, start + (i + 1) / 10 - time.monotonic()))
+            else:
+                cmd("a=a,s=3,v=16")
+                wait(8)
             cmd("a=a,s=1")
             cmd("a=d,d=I")
     finally:
