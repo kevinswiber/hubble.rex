@@ -186,6 +186,10 @@ fn light(view: &mut Raster<3>, pose: Pose, maps: &Mipmaps, tint: [f32; 3], gain:
         return;
     }
     let rgb = tint.map(|c| c * gain);
+    #[cfg(all(test, feature = "gpu"))]
+    if crate::gpu::tap::light(pose, maps, rgb) {
+        return;
+    }
     let tex = maps.for_radius(pose.radius);
     pose.sample(&tex, view.size, |idx, src| {
         for (k, dst) in view.pixels[idx].iter_mut().enumerate() {

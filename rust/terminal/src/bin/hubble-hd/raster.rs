@@ -53,6 +53,11 @@ impl Mipmaps {
         Self(levels)
     }
 
+    #[cfg(all(test, feature = "gpu"))]
+    pub fn levels(&self) -> &[Raster<3>] {
+        &self.0
+    }
+
     pub fn for_radius(&self, radius: f32) -> impl Texture<3> + '_ {
         let side = self.0[0].side();
         let level = (side as f32 / (2. * radius))

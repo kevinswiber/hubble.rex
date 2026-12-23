@@ -13,6 +13,12 @@ pub fn thread_cpu(enabled: bool) -> Duration {
     }
 }
 
+/// The whole process, including threads a GPU driver starts.
+#[cfg(all(test, feature = "gpu"))]
+pub fn process_cpu() -> Duration {
+    cpu_time(false)
+}
+
 fn cpu_time(thread: bool) -> Duration {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {

@@ -272,6 +272,10 @@ impl Sky {
 /// The four diffraction spikes share the telescope's angle even as the
 /// galaxies rotate. Keep subpixel centers instead of rounding to a sprite.
 fn star(view: &mut Raster<3>, [cx, cy]: [f32; 2], reach: f32, color: Color, fade: f32) {
+    #[cfg(all(test, feature = "gpu"))]
+    if crate::gpu::tap::star([cx, cy], reach, color, fade) {
+        return;
+    }
     let [w, h] = view.size;
     let (s, c) = 0.21_f32.sin_cos();
     let core = 0.55 + reach * 0.034;
