@@ -42,6 +42,7 @@ if have rex; then
   done
 fi
 if have python3; then
+  python3 tests/test_package.py || failed=1
   python3 -m unittest discover -s tests -p 'test_tablet_*.py' || failed=1
   python3 tests/test_flight_profile.py || failed=1
   python3 tests/test_shm_png8.py || failed=1

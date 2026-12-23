@@ -21,7 +21,7 @@ None of this is a photograph. The program paints every galaxy itself. The projec
 
 ## Requirements
 
-For **Rust**, build `hubble-hd` with Rust, Cargo and a C compiler. The resulting binary needs a terminal with Kitty graphics. It runs without LuaJIT, FFI or a separate encoder library. The [field guide](docs/rust-field.md) covers setup and platform limits.
+For **Rust**, use a terminal with Kitty graphics. You can [use a native ZIP](docs/install.md) if you have one or build `hubble-hd` with Rust, Cargo and a C compiler. The executable runs without LuaJIT, FFI or a separate encoder library. The [field guide](docs/rust-field.md) covers setup and platform limits.
 
 For the **LuaJIT** version, install LuaJIT and check your terminal and zlib.
 
@@ -34,14 +34,14 @@ To use either saver as a screensaver:
 - [Rex](https://www.superlogical.com/rex/docs) and [screensaver.rex](https://github.com/kevinswiber/screensaver.rex), on macOS or Windows.
 - [clutch.rex](https://github.com/kevinswiber/clutch.rex) to install them, or a `require` in your own `init.lua`.
 
-Tested on 2026-12-20:
+LuaJIT tests on 20 December 2026
 
 | System | LuaJIT | Rex |
 | --- | --- | --- |
 | macOS on Apple silicon | 2.1, from Homebrew | Server 1.1.0-snapshot.3518 |
 | Windows 11 on ARM64 | 2.1, from Scoop | Server 1.1.0-snapshot.3539, Rex for Windows 0.1.1-snapshot.897 |
 
-The original LuaJIT version held about 60 frames a second on both at full detail. The [new measurements](docs/rendering.md) cover macOS only. Linux, and other terminals with the protocol such as Kitty and Ghostty, should work and haven't been tried.
+The original LuaJIT version held about 60 frames a second on both at full detail. The Rust field has run in Rex on [Apple silicon](docs/rust-field.md#check-the-launcher-separately) and [Windows on ARM64](docs/windows.md). Linux and other terminals with Kitty graphics remain untested.
 
 ## Installing LuaJIT
 
@@ -61,11 +61,18 @@ Check it with `luajit -v`. Any LuaJIT 2.1 will do, so one from another package m
 
 ## Running it by hand
 
-For Rust, run these commands from the checkout in a Rex pane or another compatible terminal. Press a key or click to exit. Add `seed=3` to replay the example course.
+For Rust, run these commands from the checkout in a Rex pane on a Mac. Press a key or click to exit. Add `seed=3` to replay the example course.
 
 ```fish
 cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
 ./rust/target/release/hubble-hd scene=field
+```
+
+On a [Windows host](docs/windows.md) with a compatible Rex terminal, use PowerShell. Windows requires `trust=1` to skip the graphics probe. Start at 30 Hz.
+
+```powershell
+cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
+.\rust\target\release\hubble-hd.exe scene=field trust=1 fps=30
 ```
 
 For LuaJIT, clone the repository and run the script in a Rex pane.
@@ -112,7 +119,7 @@ With LuaJIT, lowering `fps` alone mostly saves small commands that move images. 
 
 ## As a Rex screensaver
 
-Install it on the host running screensaver.rex. For Rust, [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
+Install it on the host running screensaver.rex. For Rust, follow the [ZIP instructions](docs/install.md) or [build the binary](docs/rust-field.md#run-it) and load the Lua module from that same checkout. You can [set the binary path directly](docs/rust-field.md#in-rex) or use the [Clutch example with a character fallback](docs/rust-field.md#use-a-local-build-with-clutch).
 
 A remote viewer of this machine sees the same saver as a local viewer. For a [session hosted elsewhere](https://github.com/kevinswiber/screensaver.rex#sessions-on-other-hosts), screensaver.rex picks a portable Lua saver on idle. Include `"hubble"` among the selected names to make the character version eligible. Starting `hubble-hd` explicitly on another host needs the Rust executable or the script and LuaJIT at the configured paths there.
 
@@ -261,6 +268,14 @@ Three more sheets in front are for going through a big galaxy. The galaxy moves 
 The LuaJIT version paints each new galaxy a little at a time between frames. The Rust version prepares its detailed image on a background thread. Rex's own Lua only needs to pass the command and its arguments to screensaver.rex.
 
 ## Development
+
+### Build a native ZIP
+
+Run `python3 tools/package.py` from a clean Git checkout on the target machine. On Windows use `python tools/package.py`. The [packager](tools/package.py) uses the Python standard library, Git and the native Rust build tools. It builds with `--locked`, checks that the executable starts, and writes a versioned ZIP and SHA-256 file under `rust/target/dist/`. It refuses to overwrite existing outputs.
+
+The ZIP includes the [installation guide](docs/install.md), the executable, Rex module, character saver, Clutch example, revision and dependency notices. The script leaves publishing and platform signing to the release process.
+
+### Tests
 
 ```fish
 tests/run.sh

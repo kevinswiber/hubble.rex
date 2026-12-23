@@ -96,6 +96,10 @@ function M.luajit()
   if set then
     return set
   end
+  -- A native ZIP contains the character saver and the Rust executable only.
+  if not readable(M.script) then
+    return nil
+  end
   for _, dir in ipairs(places()) do
     local path = dir:gsub("[\\/]+$", "") .. (WINDOWS and "\\luajit.exe" or "/luajit")
     if readable(path) then

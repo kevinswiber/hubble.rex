@@ -109,22 +109,50 @@ local function rust_module(path, windows)
 end
 
 test("the Clutch example keeps the character saver when Rust setup fails", function()
-  local rust = rust_module(binary)
-  local spec = load_with("examples/clutch/hubble.lua", {
-    require = function(name)
-      eq(name, "hubble")
-      return rust
-    end,
+  for _, windows in ipairs({ false, true }) do
+    local path = windows and [[C:\My Tools\hubble-hd.exe]] or binary
+    local rust = rust_module(path, windows)
+    local spec = load_with("examples/clutch/hubble.lua", {
+      package = { config = windows and "\\" or "/" },
+      require = function(name)
+        eq(name, "hubble")
+        return rust
+      end,
+    })
+    eq(spec.opts.rust, spec.dir .. "/rust/target/release/hubble-hd" .. (windows and ".exe" or ""))
+    spec.opts.rust = path
+    spec.config(spec, spec.opts)
+    local command = rust.savers()["hubble-hd"].command
+    eq(command[1], path)
+    eq(table.concat(command, " ", 2), windows and "scene=field fps=30 trust=1" or "scene=field")
+    raises(function()
+      spec.config(spec, { rust = path .. ".missing" })
+    end, "`rust` needs the absolute path")
+    eq(rust.name(), "hubble")
+    eq(rust.savers()["hubble-hd"], nil)
+    eq(rust.savers().hubble.path, rust.saver)
+  end
+end)
+
+test("a native package never advertises a missing LuaJIT script", function()
+  local packaged = load_with("lua/hubble/init.lua", {
+    io = {
+      open = function(file)
+        if file:match("hubble%-hd%.lua$") then
+          return nil
+        end
+        error("unexpected lookup: " .. file)
+      end,
+    },
+    os = {
+      getenv = function()
+        error("unexpected LuaJIT search")
+      end,
+    },
   })
-  eq(spec.opts.rust, spec.dir .. "/rust/target/release/hubble-hd")
-  spec.config(spec, { rust = binary })
-  eq(rust.savers()["hubble-hd"].command[1], binary)
-  raises(function()
-    spec.config(spec, { rust = binary .. ".missing" })
-  end, "`rust` needs the absolute path")
-  eq(rust.name(), "hubble")
-  eq(rust.savers()["hubble-hd"], nil)
-  eq(rust.savers().hubble.path, rust.saver)
+  eq(packaged.name(), "hubble")
+  eq(packaged.savers()["hubble-hd"], nil)
+  eq(packaged.savers().hubble.path, packaged.saver)
 end)
 
 test("Rust starts the field without a LuaJIT or its script", function()

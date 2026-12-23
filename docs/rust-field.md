@@ -8,7 +8,7 @@ Run `scene=field` for the endless screensaver. It draws all [17 kinds of galaxy]
 
 ## Run it
 
-Build in the checkout with Rust, Cargo and a C compiler. Run one command at a time in a terminal with Kitty graphics. Press a key or click after the first half second to dismiss.
+If you have a [native ZIP](install.md), it includes the program and matching Lua files. To build from a checkout, use Rust, Cargo and a C compiler. The commands here use a Mac. For [Windows](windows.md), use the `.exe` and add `trust=1` in a known compatible terminal. Press a key or click after the first half second to dismiss.
 
 ```fish
 cargo build --release --locked --manifest-path rust/Cargo.toml --bin hubble-hd
@@ -41,11 +41,11 @@ The Lua module registers `hubble-hd` as an argument list starting with the execu
 
 `rust` takes precedence over `luajit`, even when `luajit = false`. The module checks for an absolute, readable, nonempty file and validates settings before the pane opens. Run the binary by hand to confirm execute permission and platform compatibility. To keep LuaJIT and Rust in the menu together, use [a second command entry](rust-flight.md#in-rex).
 
-On macOS and Linux the command can probe for graphics and try local shared memory. Windows requires `settings = { trust = 1 }` in a known compatible terminal, or `trust=1` on the command line. That skips probing and `auto` uses zlib. The Rust field has run on macOS. Windows path handling was exercised with simulated inputs.
+On macOS and Linux the command can probe for graphics and try local shared memory. Windows requires `settings = { trust = 1 }` in a known compatible terminal, or `trust=1` on the command line. That skips probing and `auto` uses zlib. On [Windows ARM64](windows.md) start with `settings = { trust = 1, fps = 30 }`.
 
 ### Use a local build with Clutch
 
-For a Mac host, [build Hubble](#run-it) first. Keep the checkout somewhere permanent. Clutch loads the Lua module, and the Rust executable runs separately on that same host.
+[Build Hubble](#run-it) first. Keep the checkout somewhere permanent. Clutch loads the Lua module, and the Rust executable runs separately on that same host. The example selects `hubble-hd.exe` and adds `fps=30 trust=1` on Windows. Use it only in a compatible terminal.
 
 1. Use the [screensaver.rex spec](../README.md#with-clutchrex) that depends on `kevinswiber/hubble.rex` and calls `hubble.savers(opts.savers)`. Keep your other savers and idle settings. Use `hubble.name()` wherever you want Hubble in the rotation.
 2. Add [`examples/clutch/hubble.lua`](../examples/clutch/hubble.lua) as `plugins/hubble.lua` beside that spec. If you already have a Hubble spec, merge the fields into it. Set `checkout` to the absolute path of the repository you built. The example sets both `dir` and `opts.rust` from that path. This lets you test a branch even when the plugin manager would otherwise load an older module.
@@ -227,6 +227,8 @@ require("screensaver").setup({ saver = hubble.name(), savers = savers })
 ```
 
 In **Choose Screensaver…** select **Hubble HD (phone)** or **Hubble HD (iPad)**. All three HD entries use the same executable. This example keeps `hubble-hd` as the idle choice. If you use `saver = "random"`, the extra entries can also be picked at random.
+
+On a Windows host, use the full path to `hubble-hd.exe`, pass `settings = { trust = 1, fps = 30 }` to `hubble.setup` alongside `rust = hd` and add `"trust=1"` to each mobile command. The host determines whether to skip probing, regardless of the viewing device.
 
 Every viewer of one pane sees the same stream. Select a setting that works for everyone watching. Hubble has [no presentation feedback for individual viewers](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). To remove the extra choices, delete the two entries and reload your configuration.
 
