@@ -23,6 +23,9 @@ use std::thread::{self, JoinHandle};
 
 const PORTRAIT_LIMIT: usize = 5;
 const BLEND_BEFORE_ENTRY: f64 = 6.;
+/// How long a finished portrait waits for a GPU device still on its way.
+#[cfg(feature = "gpu")]
+const DEVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub struct Field {
     options: FieldOptions,
@@ -31,6 +34,9 @@ pub struct Field {
     journey: Journey,
     first: bool,
     painting: Option<JoinHandle<(u64, Mipmaps)>>,
+    /// Set by `gpu=1`. The CPU painter draws every frame this declines.
+    #[cfg(feature = "gpu")]
+    gpu: Option<crate::gpu::Live>,
 }
 
 impl Field {
@@ -42,7 +48,30 @@ impl Field {
             journey: Journey::new(seed, &options),
             first: true,
             painting: None,
+            #[cfg(feature = "gpu")]
+            gpu: None,
         }
+    }
+
+    /// Paint on a GPU once its device is ready. Until then, and if the
+    /// device fails, the CPU paints.
+    #[cfg(feature = "gpu")]
+    pub fn use_gpu(&mut self) {
+        self.gpu = Some(crate::gpu::Live::start());
+    }
+
+    #[cfg(feature = "gpu")]
+    pub fn gpu_stats(&self) -> crate::trace::GpuStats {
+        self.gpu.as_ref().map(|gpu| gpu.stats()).unwrap_or_default()
+    }
+
+    /// Walk the field without drawing and replay the list on the GPU.
+    #[cfg(feature = "gpu")]
+    fn replay(&mut self, size: Size, at: f64) -> Option<Raster<3>> {
+        let mut gpu = self.gpu.take()?;
+        let frame = gpu.frame(size, |unused| self.layers(unused, at, || {}));
+        self.gpu = Some(gpu);
+        frame
     }
 
     pub fn draw(&mut self, size: Size, at: f64, crowd_fade: f32) -> Raster<3> {
@@ -50,6 +79,10 @@ impl Field {
         self.course.advance(at, &self.options);
         self.journey.advance(at, &self.options);
         self.prepare(at);
+        #[cfg(feature = "gpu")]
+        if let Some(frame) = self.replay(size, at) {
+            return frame;
+        }
         self.render(size, at)
     }
 
@@ -149,6 +182,8 @@ impl Field {
             seed: hero.seed,
             side: [1024, 1280, 1536][self.options.detail],
             relief: self.options.relief,
+            #[cfg(feature = "gpu")]
+            gate: self.gpu.as_ref().map(|gpu| gpu.gate()),
         })
     }
 }
@@ -158,12 +193,20 @@ struct Painting {
     seed: u64,
     side: u32,
     relief: f32,
+    #[cfg(feature = "gpu")]
+    gate: Option<std::sync::Arc<crate::gpu::Gate>>,
 }
 
 impl Painting {
     fn paint(self) -> (u64, Mipmaps) {
-        let image = self.kind.paint(self.seed, self.side, self.relief);
-        (self.seed, Mipmaps::new(image))
+        let image = Mipmaps::new(self.kind.paint(self.seed, self.side, self.relief));
+        // Make the portrait's texture here, where no frame waits for it.
+        #[cfg(feature = "gpu")]
+        if let Some(loader) = self.gate.and_then(|gate| gate.loader(DEVICE_WAIT)) {
+            image.texture().get_or_init(|| loader.light(image.levels()));
+            loader.flush();
+        }
+        (self.seed, image)
     }
 }
 
@@ -186,7 +229,7 @@ fn light(view: &mut Raster<3>, pose: Pose, maps: &Mipmaps, tint: [f32; 3], gain:
         return;
     }
     let rgb = tint.map(|c| c * gain);
-    #[cfg(all(test, feature = "gpu"))]
+    #[cfg(feature = "gpu")]
     if crate::gpu::tap::light(pose, maps, rgb) {
         return;
     }

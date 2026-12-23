@@ -98,6 +98,9 @@ pub(super) struct Sky {
     pub ball: Mipmaps,
     pub nova: Mipmaps,
     pub veil: Vec<Raster<4>>,
+    /// The GPU's copy of each sheet, made on first use.
+    #[cfg(feature = "gpu")]
+    pub veil_textures: Vec<crate::gpu::Slot>,
     seed: u64,
 }
 
@@ -125,6 +128,8 @@ impl Sky {
             veil: (0..count)
                 .map(|i| galaxy::veil(stream(seed ^ 0x917e, i), 192))
                 .collect(),
+            #[cfg(feature = "gpu")]
+            veil_textures: (0..count).map(|_| Default::default()).collect(),
         }
     }
 
@@ -272,7 +277,7 @@ impl Sky {
 /// The four diffraction spikes share the telescope's angle even as the
 /// galaxies rotate. Keep subpixel centers instead of rounding to a sprite.
 fn star(view: &mut Raster<3>, [cx, cy]: [f32; 2], reach: f32, color: Color, fade: f32) {
-    #[cfg(all(test, feature = "gpu"))]
+    #[cfg(feature = "gpu")]
     if crate::gpu::tap::star([cx, cy], reach, color, fade) {
         return;
     }

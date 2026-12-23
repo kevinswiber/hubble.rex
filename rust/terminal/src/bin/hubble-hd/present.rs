@@ -603,6 +603,7 @@ pub fn run(
                 stats.encode += item.encode;
                 stats.paint_cpu += item.paint_cpu;
                 stats.encode_cpu += item.encode_cpu;
+                stats.gpu = item.gpu;
             }
             // A filtered frame has no retained state to update. Let the
             // painter start the opposite ID while we write this frame.

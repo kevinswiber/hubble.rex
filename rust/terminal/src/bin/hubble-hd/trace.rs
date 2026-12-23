@@ -37,6 +37,25 @@ fn cpu_time(thread: bool) -> Duration {
     }
 }
 
+/// What the trial GPU painter has done so far. All zero without `gpu=1`.
+#[derive(Clone, Copy, Default)]
+pub struct GpuStats {
+    /// Composites painted on the GPU. The CPU painted the rest.
+    pub frames: u64,
+    /// From the painter's start until its device could paint. The first
+    /// GPU frame is the next one the saver asks for.
+    pub ready: Duration,
+    /// How long the painter waited for the GPU to finish those frames. A
+    /// waiting thread uses no CPU, so no CPU figure shows this.
+    pub wait: Duration,
+    /// Textures made inside a frame, and the time that took.
+    pub loads: u32,
+    pub load_time: Duration,
+    /// Why the CPU painter took over: 1 for no usable device, 2 for a
+    /// device that failed. Zero while the GPU paints or is on its way.
+    pub failed: u8,
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Stats {
     pub ticks: u64,
@@ -84,6 +103,7 @@ pub struct Stats {
     pub paint_cpu: Duration,
     pub encode_cpu: Duration,
     pub write_cpu: Duration,
+    pub gpu: GpuStats,
 }
 
 // The first slot is zero. Use the unrounded period to count deadlines
@@ -257,6 +277,19 @@ impl Stats {
             String::new()
         };
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
+        let gpu_field = if config.gpu {
+            format!(
+                " gpu_frames={} gpu_ready_ms={:.1} gpu_wait_ms={:.1} gpu_loads={} gpu_load_ms={:.1} gpu_failed={}",
+                self.gpu.frames,
+                ms(self.gpu.ready),
+                ms(self.gpu.wait),
+                self.gpu.loads,
+                ms(self.gpu.load_time),
+                self.gpu.failed
+            )
+        } else {
+            String::new()
+        };
         let sender = &summary.sender;
         let [before, after] = sender.longest;
         let following = sender
@@ -287,7 +320,7 @@ impl Stats {
                 "rate_changes={} skipped_ticks={} crowd_changes={} crowd_fade={} ",
                 "worker_misses={} worker_over={} write_over={} budget_over={} ",
                 "paint_ms={:.1} encode_ms={:.1} ",
-                "write_ms={:.1} max_write_ms={:.1} place_wait_ms={:.1} elapsed_ms={:.1}{} ",
+                "write_ms={:.1} max_write_ms={:.1} place_wait_ms={:.1} elapsed_ms={:.1}{}{} ",
                 "first_batch_tick={} first_batch_ms={:.1} sender_hz={:.2} ",
                 "sender_max_ms={:.3} sender_gt25={} target_fps={} sender_late={} ",
                 "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
@@ -320,6 +353,7 @@ impl Stats {
             ms(self.place_wait),
             ms(elapsed),
             cpu_field,
+            gpu_field,
             sender.first.tick,
             ms(sender.first.at),
             sender.hz(self.batches),
@@ -386,7 +420,7 @@ impl Trace {
                 "paint_us,encode_us,write_us,paint_cpu_us,encode_cpu_us,write_cpu_us,process_cpu_us,",
                 "shared_bytes,paint_waits,paint_arrivals,rate_changes,skipped_ticks,pose_us,",
                 "scheduled_us,wake_us,expired_ticks,shm_waits,place_wait_us,crowd_changes,crowd_fade,resizes,limit_reached,png8_crc32,",
-                "worker_misses,worker_miss_us,encoded_us"
+                "worker_misses,worker_miss_us,encoded_us,gpu_frames,gpu_loads,gpu_load_us,gpu_wait_us"
             )
         )?;
         for (elapsed, screen, s, process_cpu) in &self.0 {
@@ -398,7 +432,7 @@ impl Trace {
                     "{},{},{},{},{},{},{},",
                     "{},{},{},{},{},{},",
                     "{},{},{},{},{},{},{},{},{},{},",
-                    "{},{},{}"
+                    "{},{},{},{},{},{},{}"
                 ),
                 elapsed.as_micros(),
                 w,
@@ -435,7 +469,11 @@ impl Trace {
                 s.png8_crc32.map_or(-1, i64::from),
                 s.worker_misses,
                 s.worker_miss_at.as_micros(),
-                s.encoded_at.as_micros()
+                s.encoded_at.as_micros(),
+                s.gpu.frames,
+                s.gpu.loads,
+                s.gpu.load_time.as_micros(),
+                s.gpu.wait.as_micros()
             )?;
         }
         out.flush()
@@ -622,6 +660,13 @@ mod tests {
                 worker_misses: 1,
                 worker_miss_at: Duration::from_micros(10_610),
                 encoded_at: Duration::from_micros(11_250),
+                gpu: GpuStats {
+                    frames: i,
+                    loads: 3,
+                    load_time: Duration::from_micros(450),
+                    wait: Duration::from_micros(700),
+                    ..GpuStats::default()
+                },
                 ..Stats::default()
             };
             let period = Duration::from_millis(10);
@@ -640,18 +685,22 @@ mod tests {
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines();
         let header = rows.next().unwrap();
-        assert_eq!(header.split(',').count(), 36);
-        assert!(header.ends_with("png8_crc32,worker_misses,worker_miss_us,encoded_us"));
+        assert_eq!(header.split(',').count(), 40);
+        assert!(header.ends_with(
+            "png8_crc32,worker_misses,worker_miss_us,encoded_us,gpu_frames,gpu_loads,gpu_load_us,gpu_wait_us"
+        ));
         assert!(
             csv.lines()
                 .last()
                 .unwrap()
-                .ends_with(",1800,0,4294967295,1,10610,11250")
+                .ends_with(",1800,0,4294967295,1,10610,11250,3600,3,450,700")
         );
         let row = rows
             .nth(1)
             .unwrap()
-            .strip_suffix(",0,0,0,0,0,200,20000,20500,1,0,8,1,125,1,0,4294967295,1,10610,11250")
+            .strip_suffix(
+                ",0,0,0,0,0,200,20000,20500,1,0,8,1,125,1,0,4294967295,1,10610,11250,2,3,450,700",
+            )
             .unwrap();
         let (data, cpu) = row.rsplit_once(',').unwrap();
         assert!(cpu.parse::<u64>().is_ok());
@@ -678,7 +727,7 @@ mod tests {
         trace.write(&mut buf).unwrap();
         let csv = String::from_utf8(buf).unwrap();
         let mut rows = csv.lines().skip(1);
-        assert!(rows.next().unwrap().ends_with(",0,0,-1,0,0,0"));
-        assert!(rows.next().unwrap().ends_with(",1,1,-1,0,0,0"));
+        assert!(rows.next().unwrap().ends_with(",0,0,-1,0,0,0,0,0,0,0"));
+        assert!(rows.next().unwrap().ends_with(",1,1,-1,0,0,0,0,0,0,0"));
     }
 }

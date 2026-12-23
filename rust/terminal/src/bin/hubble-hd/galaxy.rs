@@ -73,7 +73,7 @@ pub fn glow(image: &mut Raster<3>, x: f32, y: f32, radius: f32, color: [f32; 3])
     if peak < 1. {
         return;
     }
-    #[cfg(all(test, feature = "gpu"))]
+    #[cfg(feature = "gpu")]
     if crate::gpu::tap::glow([x, y], radius, color, peak) {
         return;
     }

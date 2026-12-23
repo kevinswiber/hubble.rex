@@ -8,7 +8,7 @@ mod config;
 mod cost;
 mod field;
 mod galaxy;
-#[cfg(all(test, feature = "gpu"))]
+#[cfg(feature = "gpu")]
 mod gpu;
 mod overlay;
 mod paint;

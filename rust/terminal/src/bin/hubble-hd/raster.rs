@@ -27,7 +27,12 @@ impl<const N: usize> Texture<N> for Raster<N> {
 
 /// Filter out unresolved stars before shrinking a disk. Blend adjacent
 /// levels to avoid a visible jump when the projected size crosses a power of two.
-pub struct Mipmaps(Vec<Raster<3>>);
+pub struct Mipmaps {
+    levels: Vec<Raster<3>>,
+    /// The GPU's copy, made on first use or by the portrait worker.
+    #[cfg(feature = "gpu")]
+    texture: crate::gpu::Slot,
+}
 
 impl Mipmaps {
     pub fn new(image: Raster<3>) -> Self {
@@ -50,21 +55,30 @@ impl Mipmaps {
             }
             levels.push(next);
         }
-        Self(levels)
+        Self {
+            levels,
+            #[cfg(feature = "gpu")]
+            texture: Default::default(),
+        }
     }
 
-    #[cfg(all(test, feature = "gpu"))]
+    #[cfg(feature = "gpu")]
     pub fn levels(&self) -> &[Raster<3>] {
-        &self.0
+        &self.levels
+    }
+
+    #[cfg(feature = "gpu")]
+    pub fn texture(&self) -> &crate::gpu::Slot {
+        &self.texture
     }
 
     pub fn for_radius(&self, radius: f32) -> impl Texture<3> + '_ {
-        let side = self.0[0].side();
+        let side = self.levels[0].side();
         let level = (side as f32 / (2. * radius))
             .log2()
-            .clamp(0., (self.0.len() - 1) as f32);
-        let fine = &self.0[level as usize];
-        let coarse = &self.0[level.ceil() as usize];
+            .clamp(0., (self.levels.len() - 1) as f32);
+        let fine = &self.levels[level as usize];
+        let coarse = &self.levels[level.ceil() as usize];
         Filtered {
             side,
             fine,

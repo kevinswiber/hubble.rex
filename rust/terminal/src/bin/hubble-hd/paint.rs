@@ -54,6 +54,8 @@ pub struct Upload {
     pub encoded_at: Instant,
     pub paint_cpu: Duration,
     pub encode_cpu: Duration,
+    /// The GPU painter's totals after this image.
+    pub gpu: crate::trace::GpuStats,
 }
 
 pub struct Painter {
@@ -67,8 +69,12 @@ pub struct Painter {
 
 impl Painter {
     pub fn new(config: Config, band_limit: Option<usize>) -> Self {
+        let mut scene = Scene::new(config.seed, config.scene);
+        if config.gpu {
+            scene.use_gpu();
+        }
         Self {
-            scene: Scene::new(config.seed, config.scene),
+            scene,
             config,
             encoder: if config.stored_blocks {
                 Encoder::with_stored_blocks()
@@ -268,6 +274,7 @@ impl Painter {
             encoded_at,
             paint_cpu: cpu.saturating_sub(cpu_start),
             encode_cpu: thread_cpu(self.config.trace).saturating_sub(cpu),
+            gpu: self.scene.gpu_stats(),
         })
     }
 }

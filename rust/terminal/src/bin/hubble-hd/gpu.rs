@@ -1,22 +1,35 @@
-//! Exploration only. Record what the field painter draws, replay that list
-//! on a GPU and read the frame back. The comparison lives in the field's
-//! tests. Nothing here reaches the saver itself.
-use crate::{camera::Size, raster::Raster};
+//! A trial, off unless the saver runs with `gpu=1`. The field's traversal
+//! records what it would draw, a GPU replays that list and the frame is read
+//! back. The CPU painter stays the reference: it paints until the device is
+//! ready and again if the device fails. See docs/gpu-trial.md.
+use crate::{camera::Size, raster::Raster, trace::GpuStats};
 use std::{
-    collections::HashMap,
+    panic,
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
-/// Address of a texture's first level and a fingerprint of its contents, in
-/// case a later portrait reuses the allocation.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Key(usize, u64);
+/// A texture on the GPU. It is kept in the image it mirrors, so it is
+/// released with that image.
+#[derive(Clone)]
+pub struct Texture {
+    id: u64,
+    group: wgpu::BindGroup,
+}
+
+/// Where an image keeps its texture, empty until one is made.
+pub type Slot = OnceLock<Texture>;
 
 #[derive(Clone, Copy)]
 pub enum Kind {
-    Light(Key),
+    /// The number is a place among the textures of the same tape.
+    Light(u32),
     Glow,
-    Veil(Key),
+    Veil(u32),
     Star,
 }
 
@@ -34,33 +47,35 @@ pub struct Prim {
     pub extra: [f32; 4],
 }
 
-/// RGBA levels of a texture the renderer has not seen, largest first.
-pub struct Source {
-    pub veil: bool,
-    pub levels: Vec<(u32, Vec<u8>)>,
+/// One frame's calls and the textures they name.
+#[derive(Default)]
+pub struct Tape {
+    pub prims: Vec<Prim>,
+    pub textures: Vec<Texture>,
+    /// Textures made during the walk, inside the frame, and the time that
+    /// took. Portraits arrive with theirs already made.
+    pub loads: u32,
+    pub load_time: Duration,
 }
 
 pub mod tap {
-    use super::{Key, Kind, Prim, Source};
+    use super::{Kind, Loader, Prim, Slot, Tape, Texture};
     use crate::{
         raster::{Mipmaps, Raster},
         scene::Pose,
     };
-    use std::cell::{Cell, RefCell};
-
-    #[derive(Default)]
-    pub struct Tape {
-        pub prims: Vec<Prim>,
-        pub sources: Vec<(Key, Source)>,
-    }
+    use std::{
+        cell::{Cell, RefCell},
+        time::{Duration, Instant},
+    };
 
     #[derive(Default)]
     struct State {
+        loader: Option<Loader>,
         tape: Tape,
-        // Textures met in this frame, by address. A handful at most.
-        frame: Vec<(usize, Key)>,
-        // Textures already handed to this thread's one renderer.
-        known: Vec<Key>,
+        // The texture of the previous call and its place. Neighbors in the
+        // list often share one.
+        last: Option<(u64, u32)>,
     }
 
     thread_local! {
@@ -69,24 +84,27 @@ pub mod tap {
         static STATE: RefCell<State> = RefCell::default();
     }
 
-    /// Pass the previous list back to reuse its allocation.
-    pub fn start(mut reuse: Vec<Prim>) {
-        reuse.clear();
+    /// Record on this thread until `finish`. Pass the previous tape back to
+    /// reuse its allocations.
+    pub fn start(loader: &Loader, mut reuse: Tape) {
+        reuse.prims.clear();
+        reuse.textures.clear();
+        reuse.loads = 0;
+        reuse.load_time = Duration::ZERO;
         STATE.with_borrow_mut(|s| {
-            s.tape.prims = reuse;
-            s.frame.clear();
+            s.loader = Some(loader.clone());
+            s.tape = reuse;
+            s.last = None;
         });
         ON.set(true);
     }
 
     pub fn finish() -> Tape {
         ON.set(false);
-        STATE.with_borrow_mut(|s| std::mem::take(&mut s.tape))
-    }
-
-    /// Hand every texture over again. A new renderer has none of them.
-    pub fn forget() {
-        STATE.with_borrow_mut(|s| s.known.clear());
+        STATE.with_borrow_mut(|s| {
+            s.loader = None;
+            std::mem::take(&mut s.tape)
+        })
     }
 
     fn record(prim: impl FnOnce(&mut State) -> Prim) -> bool {
@@ -101,22 +119,32 @@ pub mod tap {
     }
 
     impl State {
-        fn key(&mut self, pixels: &[u8], source: impl FnOnce() -> Source) -> Key {
-            let address = pixels.as_ptr() as usize;
-            if let Some(&(_, key)) = self.frame.iter().find(|(a, _)| *a == address) {
-                return key;
+        /// The image's texture and its place in this frame's list. An image
+        /// without a texture gets one here, inside the frame.
+        fn place(&mut self, slot: &Slot, make: impl FnOnce(&Loader) -> Texture) -> u32 {
+            let texture = slot.get_or_init(|| {
+                let start = Instant::now();
+                let loader = self.loader.as_ref().expect("a loader while recording");
+                let texture = make(loader);
+                self.tape.loads += 1;
+                self.tape.load_time += start.elapsed();
+                texture
+            });
+            if let Some((id, place)) = self.last
+                && id == texture.id
+            {
+                return place;
             }
-            let mut hash = 0xcbf2_9ce4_8422_2325 ^ pixels.len() as u64;
-            for &byte in pixels.iter().step_by((pixels.len() / 251).max(1)) {
-                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-            }
-            let key = Key(address, hash);
-            self.frame.push((address, key));
-            if !self.known.contains(&key) {
-                self.known.push(key);
-                self.tape.sources.push((key, source()));
-            }
-            key
+            let list = &mut self.tape.textures;
+            let place = match list.iter().position(|t| t.id == texture.id) {
+                Some(place) => place,
+                None => {
+                    list.push(texture.clone());
+                    list.len() - 1
+                }
+            } as u32;
+            self.last = Some((texture.id, place));
+            place
         }
     }
 
@@ -147,26 +175,16 @@ pub mod tap {
         [ux, vx, uy, vy]
     }
 
-    fn rgba(rgb: &[[u8; 3]]) -> Vec<u8> {
-        rgb.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect()
-    }
-
     pub fn light(pose: Pose, maps: &Mipmaps, rgb: [f32; 3]) -> bool {
         record(|state| {
             let levels = maps.levels();
             let side = levels[0].size[0];
-            let key = state.key(levels[0].pixels.as_flattened(), || Source {
-                veil: false,
-                levels: levels
-                    .iter()
-                    .map(|l| (l.size[0], rgba(&l.pixels)))
-                    .collect(),
-            });
+            let place = state.place(maps.texture(), |loader| loader.light(levels));
             let level = (side as f32 / (2. * pose.radius))
                 .log2()
                 .clamp(0., (levels.len() - 1) as f32);
             Prim {
-                kind: Kind::Light(key),
+                kind: Kind::Light(place),
                 bounds: disk(pose),
                 origin: [pose.center[0], pose.center[1], 0., 0.],
                 texel: texels(pose, side),
@@ -207,15 +225,12 @@ pub mod tap {
         })
     }
 
-    pub fn veil(pose: Pose, sheet: &Raster<4>, fade: f32, light: [f32; 3]) -> bool {
+    pub fn veil(pose: Pose, sheet: &Raster<4>, slot: &Slot, fade: f32, light: [f32; 3]) -> bool {
         record(|state| {
             let side = sheet.size[0];
-            let key = state.key(sheet.pixels.as_flattened(), || Source {
-                veil: true,
-                levels: vec![(side, sheet.pixels.as_flattened().to_vec())],
-            });
+            let place = state.place(slot, |loader| loader.veil(sheet));
             Prim {
-                kind: Kind::Veil(key),
+                kind: Kind::Veil(place),
                 bounds: disk(pose),
                 origin: [pose.center[0], pose.center[1], 0., 0.],
                 texel: texels(pose, side),
@@ -249,9 +264,118 @@ const VEIL: usize = 2;
 const STAR: usize = 3;
 type Instance = [f32; 20];
 
+/// A frame that keeps the painter waiting this long has failed.
+const FRAME_LIMIT: Duration = Duration::from_millis(500);
+
+/// Why the CPU painter took over, as `GpuStats::failed` reports it.
+const NO_DEVICE: u8 = 1;
+const LOST: u8 = 2;
+
+fn extent(width: u32, height: u32) -> wgpu::Extent3d {
+    wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    }
+}
+
+/// What it takes to make a texture. Any thread may hold one, so the portrait
+/// worker makes a portrait's texture before a frame needs it.
+#[derive(Clone)]
+pub struct Loader {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    // The bind group layouts of the light and veil pipelines.
+    light: wgpu::BindGroupLayout,
+    veil: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
+
+impl Loader {
+    fn create(&self, side: u32, levels: u32) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: extent(side, side),
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    }
+
+    fn write(&self, texture: &wgpu::Texture, level: u32, side: u32, rgba: &[u8]) {
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * side),
+                rows_per_image: Some(side),
+            },
+            extent(side, side),
+        );
+    }
+
+    fn bind(&self, layout: &wgpu::BindGroupLayout, texture: &wgpu::Texture) -> Texture {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let view = texture.create_view(&Default::default());
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Texture {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            group,
+        }
+    }
+
+    /// An emissive image and its smaller levels, largest first.
+    pub fn light(&self, levels: &[Raster<3>]) -> Texture {
+        let texture = self.create(levels[0].size[0], levels.len() as u32);
+        let mut rgba = Vec::with_capacity(4 * levels[0].pixels.len());
+        for (level, image) in levels.iter().enumerate() {
+            rgba.clear();
+            rgba.extend(image.pixels.iter().flat_map(|&[r, g, b]| [r, g, b, 255]));
+            self.write(&texture, level as u32, image.size[0], &rgba);
+        }
+        self.bind(&self.light, &texture)
+    }
+
+    /// A gas sheet. It has light and absorption and a single level.
+    pub fn veil(&self, sheet: &Raster<4>) -> Texture {
+        let side = sheet.size[0];
+        let texture = self.create(side, 1);
+        self.write(&texture, 0, side, sheet.pixels.as_flattened());
+        self.bind(&self.veil, &texture)
+    }
+
+    /// Send what was written to the GPU now, not with the next frame.
+    pub fn flush(&self) {
+        self.queue.submit(None);
+    }
+}
+
 struct Draw {
     pipeline: usize,
-    texture: Option<Key>,
+    texture: Option<u32>,
     start: u32,
     end: u32,
 }
@@ -264,8 +388,10 @@ struct Target {
     stride: u32,
 }
 
-/// Elapsed time on the calling thread for each part of one frame.
+/// Elapsed time on the calling thread for each part of one frame. The
+/// comparison tests read it.
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct Cost {
     pub draws: usize,
     /// Sort the list into draws and hand the instances to the queue.
@@ -279,32 +405,50 @@ pub struct Cost {
 }
 
 pub struct Renderer {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub adapter: String,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    loader: Loader,
     pipelines: [wgpu::RenderPipeline; 4],
-    sampler: wgpu::Sampler,
-    textures: HashMap<Key, wgpu::BindGroup>,
+    // The first error the device reports, including its own loss.
+    trouble: Arc<OnceLock<String>>,
     instances: Option<wgpu::Buffer>,
     target: Option<Target>,
     staged: Vec<Instance>,
     glows: Vec<Instance>,
-    lights: Vec<(Key, Vec<Instance>)>,
+    // Additive light by the place of its texture in the tape.
+    lights: Vec<Vec<Instance>>,
     draws: Vec<Draw>,
 }
 
 impl Renderer {
-    /// One per thread. The tap remembers which textures it has handed over.
+    /// Slow: tens of milliseconds, and far longer the first time after a
+    /// build. The saver calls this on a thread of its own.
     pub fn new() -> Result<Self, String> {
-        tap::forget();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .map_err(|e| e.to_string())?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            ..Default::default()
+        }))
+        .map_err(|e| e.to_string())?;
         let info = adapter.get_info();
+        if info.device_type == wgpu::DeviceType::Cpu {
+            // A software renderer would repeat the painter's work, slower.
+            return Err(format!("{} renders on the CPU", info.name));
+        }
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .map_err(|e| e.to_string())?;
+        // Left alone, wgpu panics on an error. Note the first one instead,
+        // so the frame that meets it can hand back to the CPU painter.
+        let trouble = Arc::new(OnceLock::new());
+        let note = trouble.clone();
+        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            let _ = note.set(error.to_string());
+        }));
+        let note = trouble.clone();
+        device.set_device_lost_callback(move |reason, why| {
+            let _ = note.set(format!("device lost ({reason:?}): {why}"));
+        });
         let module = device.create_shader_module(wgpu::include_wgsl!("gpu.wgsl"));
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4
@@ -369,13 +513,18 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        Ok(Self {
-            adapter: format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type),
+        let loader = Loader {
+            light: pipelines[LIGHT].get_bind_group_layout(0),
+            veil: pipelines[VEIL].get_bind_group_layout(0),
             device,
             queue,
-            pipelines,
             sampler,
-            textures: HashMap::new(),
+        };
+        Ok(Self {
+            adapter: format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type),
+            loader,
+            pipelines,
+            trouble,
             instances: None,
             target: None,
             staged: Vec::new(),
@@ -385,69 +534,49 @@ impl Renderer {
         })
     }
 
-    /// Textures stay for the life of the renderer. A real port would
-    /// release a portrait with its galaxy.
-    pub fn upload(&mut self, key: Key, source: &Source) {
-        let extent = |side| wgpu::Extent3d {
-            width: side,
-            height: side,
-            depth_or_array_layers: 1,
+    #[cfg(test)]
+    pub fn loader(&self) -> &Loader {
+        &self.loader
+    }
+
+    /// Draw a small frame with every pipeline. The driver finishes setting
+    /// them up on first use, and the first frame of a flight should not be
+    /// the one that waits for that.
+    pub fn warm(&mut self) -> Result<(), String> {
+        let prim = |kind| Prim {
+            kind,
+            bounds: [0., 0., 8., 8.],
+            origin: [4., 4., 4., 1.],
+            texel: [0.25, 0., 0., 0.25],
+            color: [1.; 4],
+            extra: [1., 2., 0., 0.],
         };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: extent(source.levels[0].0),
-            mip_level_count: source.levels.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        for (level, (side, pixels)) in source.levels.iter().enumerate() {
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * side),
-                    rows_per_image: Some(*side),
-                },
-                extent(*side),
-            );
-        }
-        let view = texture.create_view(&Default::default());
-        let pipeline = &self.pipelines[if source.veil { VEIL } else { LIGHT }];
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
+        let tape = Tape {
+            prims: [Kind::Light(0), Kind::Glow, Kind::Veil(1), Kind::Star]
+                .map(prim)
+                .to_vec(),
+            textures: vec![
+                self.loader.light(&[Raster::new([2, 2])]),
+                self.loader.veil(&Raster::new([2, 2])),
             ],
-        });
-        self.textures.insert(key, group);
+            ..Tape::default()
+        };
+        self.render([64, 64], &tape)?;
+        self.target = None;
+        Ok(())
     }
 
     /// Additive light gives the same sum in any order, so group it by
     /// texture. Sheets and bright stars change what is behind them and keep
     /// their order. Instances in one draw blend in sequence.
-    fn batch(&mut self, [w, h]: Size, prims: &[Prim]) {
+    fn batch(&mut self, [w, h]: Size, tape: &Tape) {
         self.staged.clear();
         self.draws.clear();
+        if self.lights.len() < tape.textures.len() {
+            self.lights.resize_with(tape.textures.len(), Vec::new);
+        }
         let (w, h) = (w as f32, h as f32);
-        for prim in prims {
+        for prim in &tape.prims {
             let [left, top, right, bottom] = prim.bounds;
             let mut instance = [0.; 20];
             instance[..4].copy_from_slice(&[
@@ -465,18 +594,11 @@ impl Renderer {
                     self.glows.push(instance);
                     continue;
                 }
-                Kind::Light(key) => {
-                    let index = match self.lights.iter().position(|(k, _)| *k == key) {
-                        Some(index) => index,
-                        None => {
-                            self.lights.push((key, Vec::new()));
-                            self.lights.len() - 1
-                        }
-                    };
-                    self.lights[index].1.push(instance);
+                Kind::Light(place) => {
+                    self.lights[place as usize].push(instance);
                     continue;
                 }
-                Kind::Veil(key) => (VEIL, Some(key)),
+                Kind::Veil(place) => (VEIL, Some(place)),
                 Kind::Star => (STAR, None),
             };
             self.flush();
@@ -511,8 +633,8 @@ impl Renderer {
             });
         };
         emit(GLOW, None, &mut self.glows);
-        for (key, instances) in &mut self.lights {
-            emit(LIGHT, Some(*key), instances);
+        for (place, instances) in self.lights.iter_mut().enumerate() {
+            emit(LIGHT, Some(place as u32), instances);
         }
     }
 
@@ -520,13 +642,10 @@ impl Renderer {
         if self.target.as_ref().is_some_and(|t| t.size == size) {
             return;
         }
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+        let device = &self.loader.device;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
+            size: extent(size[0], size[1]),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -536,7 +655,7 @@ impl Renderer {
             texture_binding_view_dimension: None,
         });
         let stride = (4 * size[0]).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(stride) * u64::from(size[1]),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
@@ -551,18 +670,20 @@ impl Renderer {
         });
     }
 
-    /// Draw one frame and wait for its pixels.
-    pub fn render(&mut self, size: Size, prims: &[Prim]) -> (Raster<3>, Cost) {
+    /// Draw one frame and wait for its pixels. After an error this
+    /// renderer is of no further use.
+    pub fn render(&mut self, size: Size, tape: &Tape) -> Result<(Raster<3>, Cost), String> {
         let start = Instant::now();
-        self.batch(size, prims);
+        self.batch(size, tape);
         self.target(size);
+        let Loader { device, queue, .. } = &self.loader;
         let bytes: &[u8] = bytemuck::cast_slice(&self.staged);
         if self
             .instances
             .as_ref()
             .is_none_or(|b| b.size() < bytes.len() as u64)
         {
-            self.instances = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+            self.instances = Some(device.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
                 size: (bytes.len() as u64).next_power_of_two().max(1 << 16),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
@@ -570,11 +691,11 @@ impl Renderer {
             }));
         }
         let instances = self.instances.as_ref().unwrap();
-        self.queue.write_buffer(instances, 0, bytes);
+        queue.write_buffer(instances, 0, bytes);
         let built = Instant::now();
 
         let target = self.target.as_ref().unwrap();
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -591,17 +712,12 @@ impl Renderer {
             pass.set_vertex_buffer(0, instances.slice(..));
             for draw in &self.draws {
                 pass.set_pipeline(&self.pipelines[draw.pipeline]);
-                if let Some(key) = draw.texture {
-                    pass.set_bind_group(0, &self.textures[&key], &[]);
+                if let Some(place) = draw.texture {
+                    pass.set_bind_group(0, &tape.textures[place as usize].group, &[]);
                 }
                 pass.draw(0..4, draw.start..draw.end);
             }
         }
-        let extent = wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        };
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target.texture,
@@ -617,23 +733,34 @@ impl Renderer {
                     rows_per_image: Some(size[1]),
                 },
             },
-            extent,
+            extent(size[0], size[1]),
         );
-        self.queue.submit([encoder.finish()]);
+        // Wait for this frame alone. The portrait worker may be sending a
+        // texture of its own.
+        let submission_index = queue.submit([encoder.finish()]);
         let submitted = Instant::now();
 
         let slice = target.readback.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |result| {
-            result.expect("map the frame");
+        let note = self.trouble.clone();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            if let Err(why) = result {
+                let _ = note.set(why.to_string());
+            }
         });
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("wait for the frame");
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index,
+                timeout: Some(FRAME_LIMIT),
+            })
+            .map_err(|why| why.to_string())?;
+        if let Some(why) = self.trouble.get() {
+            return Err(why.clone());
+        }
         let mapped = Instant::now();
 
         let mut image = Raster::new(size);
         {
-            let data = slice.get_mapped_range().expect("read the frame");
+            let data = slice.get_mapped_range().map_err(|why| why.to_string())?;
             let width = size[0] as usize;
             for (row, out) in data
                 .chunks_exact(target.stride as usize)
@@ -652,6 +779,206 @@ impl Renderer {
             wait: mapped - submitted,
             copy: mapped.elapsed(),
         };
-        (image, cost)
+        Ok((image, cost))
+    }
+}
+
+enum Stage {
+    Pending,
+    /// The frame thread takes the renderer. The loader stays for the
+    /// worker. The time is when the device could first paint.
+    Ready(Loader, Option<Box<Renderer>>, Instant),
+    Off(String),
+}
+
+/// Where the device thread leaves its result. The frame thread looks and
+/// never waits. The portrait worker may wait a little, since a portrait is
+/// not due for seconds and should arrive with its texture made.
+pub struct Gate {
+    stage: Mutex<Stage>,
+    settled: Condvar,
+}
+
+impl Gate {
+    fn settle(&self, stage: Stage) {
+        *self.stage.lock().expect("the gate") = stage;
+        self.settled.notify_all();
+    }
+
+    /// The loader, after at most `limit` for a device still on its way.
+    pub fn loader(&self, limit: Duration) -> Option<Loader> {
+        let stage = self.stage.lock().expect("the gate");
+        let (stage, _) = self
+            .settled
+            .wait_timeout_while(stage, limit, |stage| matches!(stage, Stage::Pending))
+            .expect("the gate");
+        match &*stage {
+            Stage::Ready(loader, ..) => Some(loader.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// The field's GPU painter: a device on its way, a renderer, or neither.
+pub struct Live {
+    gate: Arc<Gate>,
+    since: Instant,
+    renderer: Option<Box<Renderer>>,
+    tape: Tape,
+    // The traversal measures against a frame and, while recording, never
+    // draws on it.
+    unused: Raster<3>,
+    stats: GpuStats,
+    /// Why there is no renderer, once that is known.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub trouble: Option<String>,
+}
+
+impl Live {
+    /// Start making a device on a thread of its own. Painting never waits
+    /// for it.
+    pub fn start() -> Self {
+        let gate = Arc::new(Gate {
+            stage: Mutex::new(Stage::Pending),
+            settled: Condvar::new(),
+        });
+        let theirs = gate.clone();
+        let spawned = thread::Builder::new()
+            .name("hubble-gpu".to_owned())
+            .spawn(move || {
+                // Settle either way, so nobody waits for a device that
+                // never comes.
+                let made = panic::catch_unwind(|| {
+                    let mut renderer = Renderer::new()?;
+                    renderer.warm()?;
+                    Ok::<_, String>(renderer)
+                });
+                theirs.settle(match made {
+                    Ok(Ok(renderer)) => {
+                        let loader = renderer.loader.clone();
+                        Stage::Ready(loader, Some(Box::new(renderer)), Instant::now())
+                    }
+                    Ok(Err(why)) => Stage::Off(why),
+                    Err(_) => Stage::Off("the device thread panicked".to_owned()),
+                });
+            });
+        if let Err(why) = spawned {
+            gate.settle(Stage::Off(why.to_string()));
+        }
+        Self::waiting(gate)
+    }
+
+    /// A painter whose device, if any, will arrive through `gate`.
+    fn waiting(gate: Arc<Gate>) -> Self {
+        Self {
+            gate,
+            since: Instant::now(),
+            renderer: None,
+            tape: Tape::default(),
+            unused: Raster::new([0, 0]),
+            stats: GpuStats::default(),
+            trouble: None,
+        }
+    }
+
+    pub fn gate(&self) -> Arc<Gate> {
+        self.gate.clone()
+    }
+
+    pub fn stats(&self) -> GpuStats {
+        self.stats
+    }
+
+    /// Take the renderer if it has arrived.
+    fn arrive(&mut self) {
+        if self.renderer.is_some() || self.stats.failed != 0 {
+            return;
+        }
+        match &mut *self.gate.stage.lock().expect("the gate") {
+            Stage::Pending => {}
+            Stage::Ready(_, renderer, at) => {
+                self.renderer = renderer.take();
+                self.stats.ready = at.duration_since(self.since);
+            }
+            Stage::Off(why) => {
+                self.stats.failed = NO_DEVICE;
+                self.trouble = Some(why.clone());
+            }
+        }
+    }
+
+    /// Paint one frame if there is a renderer. `walk` runs the field's
+    /// traversal over a frame of this size. A `None` leaves the frame to
+    /// the CPU painter, which then walks the field again.
+    pub fn frame(&mut self, size: Size, walk: impl FnOnce(&mut Raster<3>)) -> Option<Raster<3>> {
+        self.arrive();
+        let renderer = self.renderer.as_deref_mut()?;
+        if self.unused.size != size {
+            self.unused = Raster::new(size);
+        }
+        tap::start(&renderer.loader, std::mem::take(&mut self.tape));
+        walk(&mut self.unused);
+        self.tape = tap::finish();
+        self.stats.loads += self.tape.loads;
+        self.stats.load_time += self.tape.load_time;
+        match renderer.render(size, &self.tape) {
+            Ok((image, cost)) => {
+                self.stats.frames += 1;
+                self.stats.wait += cost.wait;
+                Some(image)
+            }
+            Err(why) => {
+                // Stop the worker from loading textures nobody will draw.
+                self.renderer = None;
+                self.stats.failed = LOST;
+                self.gate.settle(Stage::Off(why.clone()));
+                self.trouble = Some(why);
+                None
+            }
+        }
+    }
+
+    /// Make the device report an error, as a lost device would.
+    #[cfg(test)]
+    pub fn break_device(&self) {
+        if let Some(renderer) = &self.renderer {
+            let _ = renderer.trouble.set("broken by a test".to_owned());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No device, as on a host without a GPU. The CPU keeps every frame,
+    /// the field is not walked for nothing and the worker is not kept
+    /// waiting. This needs no GPU.
+    #[test]
+    fn without_a_device_the_cpu_keeps_every_frame() {
+        let gate = Arc::new(Gate {
+            stage: Mutex::new(Stage::Pending),
+            settled: Condvar::new(),
+        });
+        let mut live = Live::waiting(gate.clone());
+        let mut walks = 0;
+
+        // Still on its way: the frame goes to the CPU without a failure,
+        // and the worker's wait ends at its limit.
+        assert!(live.frame([8, 8], |_| walks += 1).is_none());
+        assert_eq!(live.stats().failed, 0);
+        assert!(gate.loader(Duration::from_millis(1)).is_none());
+
+        gate.settle(Stage::Off("no adapter".to_owned()));
+        let asked = Instant::now();
+        assert!(gate.loader(Duration::from_secs(60)).is_none());
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        for _ in 0..2 {
+            assert!(live.frame([8, 8], |_| walks += 1).is_none());
+        }
+        assert_eq!(walks, 0);
+        let stats = live.stats();
+        assert_eq!((stats.frames, stats.failed), (0, NO_DEVICE));
+        assert_eq!(live.trouble.as_deref(), Some("no adapter"));
     }
 }
