@@ -122,6 +122,25 @@ Record from before launch until the report appears. Allow about 45–50 seconds 
 
 **Preloaded** loads 90 images (about 51.4 MiB decoded RGBA) and sends one playback command. **Paced refill** starts with 45 images, then appends and deletes with the same 33/33/34 ms gaps as the control. The four 200 ms sender pauses repeat every six seconds during refill. The control sends nothing during those pauses. Both rely on viewer timing, but the fixed loop uses Kitty running mode and the rolling queue uses loading mode. A difference could reflect the mode, queue changes or transfer load. The sender's 18-second interval alone cannot establish six completed loops.
 
+#### Longer iPad recording, 1600 × 2160
+
+We compared decoded presentation timestamps with the 90 marked Middle images. Normalized grayscale matching of the scene and independent matching of the top-left digits agreed on all 1,542 samples with a visible image. Count repeated poses once per loop. Exclude the deliberate opening still and final hold when measuring moving intervals.
+
+| Observation | Preloaded | Paced refill |
+| --- | ---: | ---: |
+| First change to last change in recording | 7.812–26.227 s | 29.953–46.402 s |
+| Distinct poses recorded per loop | 90, 90, 90, 90, 84 | 82, 76, 66, 80, 86, 81 |
+| Advances larger than one pose | 0 | 55 |
+| Longest hold during motion | 50 ms | 233 ms |
+
+**Preloaded ran steadily at 24 poses/s.** Complete restart intervals were 3.743, 3.752 and 3.752 seconds. It ended at pose 83 of loop five. This is slower than the requested 30 Hz. It does not establish an iPad-wide limit.
+
+**Paced refill varied in speed.** Successive restart intervals were 2.968, 2.475, 2.152 and 3.110 seconds. At 38.407–38.890 s the scene advanced 34 steps in 483 ms across a restart. It reached the last pose about 1.9 seconds before the image disappeared.
+
+At 44.902–45.135 s, seven samples in a row showed 44 in loop six. That is zero-based pose 494, the last one scheduled before the artificial pause at sender tick 450 (15 seconds plus a 45-frame lead). The next scheduled append is pose 495. This fits a viewer that caught up to the end of the buffer. The sender report gives no timestamp for its 389 ms maximum gap, so we cannot tie that particular gap to the hold. The recording can also miss images.
+
+Keep rolling playback out of the saver for now. The two passes differ in playback mode, traffic and queue changes. To isolate the effect of deleting frames, compare short loading-mode runs with identical appends and either retain or retire old frames, staying within the preloaded memory budget. For steady preloaded playback, test sampling the camera at 24 Hz before assuming a particular device clock.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
