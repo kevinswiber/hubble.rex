@@ -36,6 +36,9 @@ CLOCK_LOOPS = 6
 GAPS = (33, 34, 33)  # milliseconds, 100 ms for each three poses
 BUFFER_GAPS = (33, 33, 34)
 GAPS_24 = (42, 41, 42)
+# Same images at every delay. Bracket 33⅓ ms to distinguish a timing
+# threshold from a fixed extra interval. Each triple repeats 15 times.
+SWEEP = ((17, 16, 17), (25,)*3, (32,)*3, BUFFER_GAPS, (34,)*3, GAPS_24, (50,)*3)
 AHEAD = 45  # 1.5 seconds of poses
 TRAIL = 15  # leave half a second for possible viewer lag
 STALL_TICKS = (30, 60, 90, 120)
@@ -248,7 +251,7 @@ def buffered_pass(image, frames, loops=2, retire_old=True):
 
 
 def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
-            deletion=False, frames24=None):
+            deletion=False, frames24=None, sweep=False):
     buffered = buffered or refill or clock
     loops = CLOCK_LOOPS if clock else 2
     stalls = tuple(i + cycle for cycle in range(0, loops * N, 2 * N) for i in STALL_TICKS)
@@ -264,7 +267,13 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
     prefix = frames
     gaps = GAPS
     duration = loops * 3
-    if deletion:
+    if sweep:
+        prefix = frames[:45]
+        modes = tuple(range(1, len(SWEEP) + 1))
+        names = ("",) + tuple(f"{sum(g)/3:.2f} ms" for g in SWEEP)
+        # Ask for more loops than fit even at the shortest delay.
+        scripts = (None,) + tuple([control(image, "s=3,v=16")] for _ in modes)
+    elif deletion:
         # Repeat in opposite order. Stop after one clip so even Keep fits
         # in the same memory as the already tested 90-frame preload.
         modes = (1, 2, 2, 1)
@@ -313,6 +322,8 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
         if deletion and reverse:
             order = (2, 1, 1, 2)
         for n, mode in enumerate(order, 1):
+            if sweep:
+                gaps = SWEEP[mode - 1]
             if frames24 is not None:
                 prefix, gaps = (frames, BUFFER_GAPS) if mode == 1 else (frames24, GAPS_24)
             if clock:
@@ -334,7 +345,7 @@ def compare(frames, reverse=False, buffered=False, refill=False, clock=False,
             wait(time.monotonic() + 0.5, size)
             if mode:
                 send(control(image, "s=1"))
-                if buffered or deletion or frames24 is not None or (n == 2 and reverse):
+                if sweep or buffered or deletion or frames24 is not None or (n == 2 and reverse):
                     send(delete(image))
                     loaded = False
             else:
@@ -370,6 +381,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path, help="middle.bin or opening.bin from tablet_motion.py")
     pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--sweep", action="store_true",
+                      help="play the same 45 preloaded frames at seven different frame delays")
     pair.add_argument("--deletion", action="store_true",
                       help="isolate frame deletion in four single-clip loading-mode trials")
     pair.add_argument("--cadence", action="store_true",
@@ -389,7 +402,9 @@ def main():
         parser.error("--observe requires the Mac hosting Rex")
     intro = ("Two six-second passes with 200 ms sender stalls at 1, 2, 3 and 4s."
              if args.buffered or args.refill else "Three six-second passes.")
-    if args.deletion:
+    if args.sweep:
+        intro = "Seven six-second passes. Same 00–44 loop, varying only the requested delay."
+    elif args.deletion:
         intro = "Four trials. Each plays 00–89 once, then holds. No injected stalls."
     elif args.cadence:
         intro = "Two 18-second preloaded passes. 30 Hz uses 00–89, 24 Hz uses 00–71."
@@ -398,7 +413,7 @@ def main():
     else:
         intro += " Expect one restart halfway through each."
     print(intro, "Press a key or click to stop.", flush=True)
-    frames = list(pictures(args.clip, marked=args.clock or args.deletion or args.cadence))
+    frames = list(pictures(args.clip, marked=args.sweep or args.clock or args.deletion or args.cadence))
     frames24 = list(pictures(args.clip, marked=True, fps=24)) if args.cadence else None
     target = meter.helper() if args.observe else None
     if target and not target.apps:
@@ -406,7 +421,7 @@ def main():
     with (meter.samples(target.pid) if target else nullcontext()) as take:
         samples = [take()] if take else []
         size, windows = compare(frames, args.reverse, args.buffered, args.refill, args.clock,
-                                deletion=args.deletion, frames24=frames24)
+                                deletion=args.deletion, frames24=frames24, sweep=args.sweep)
         try:
             if take:
                 while samples[-1][0] < windows[-1].end + 1:
@@ -414,7 +429,9 @@ def main():
         finally:
             loops = CLOCK_LOOPS if args.clock else 2
             description = f"Each pass requests {loops} x 3s loops at 30 Hz."
-            if args.deletion:
+            if args.sweep:
+                description = "Requested mean delays. Each pass uses one start command."
+            elif args.deletion:
                 description = "45 preloaded + 45 appended. Delete adds 74 retirement commands."
             elif args.cadence:
                 description = "Six requested loops per pass. No writes during playback after start."

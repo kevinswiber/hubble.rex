@@ -191,6 +191,27 @@ Using frame 01 as a common start, the first 18 seconds advanced 432 steps at 30 
 
 **Hypothesis to test.** Both mean steps exceeded their requested average by about 8.3 ms. That is consistent with an extra scheduling interval, but two rates cannot identify a timer or display refresh policy. Both passes used one 29-byte playback command after acknowledged preload. This test measures the recording of Rex's animation clock, not the throughput of live PNG updates. To test for timing thresholds, keep the same preloaded images and vary only the requested frame gaps around 33 ms. Measure actual intervals before considering compensation.
 
+#### Repeat with longer preload times
+
+The same 1600 × 2160 iPad comparison reproduced the slowdown. After subtracting the deliberate two-second wait, the two loads took 1.65 and 1.34 seconds, up from 0.18 and 0.14. The upload byte counts were identical across runs. Each playback still used just one 29-byte start command.
+
+| Requested | Recorded changes from 01 to last pose | Recorded rate | Mean step | Excess over request |
+| --- | --- | ---: | ---: | ---: |
+| 30 Hz | 441 steps in 18.373 s (6.562–24.935 s) | 24.00 fps | 41.663 ms | 8.330 ms |
+| 24 Hz | 357 steps in 17.848 s (29.262–47.110 s) | 20.00 fps | 49.995 ms | 8.329 ms |
+
+The two independent matches agreed on all 1,539 image samples. Neither sequence skipped a counter value. Intervals from 01 to the next 01 were 3.743–3.752 s and 3.593–3.610 s. The last visible poses were 82 and 70 in the fifth loop. Preload time alone does not explain the steady slowdown. These measurements reproduce two timing points on one setup. They do not establish a fixed overhead at other requested rates.
+
+### Sweep frame delays with fixed images
+
+```fish
+python3 tests/rex_motion.py --sweep "$scratch/site/middle.bin"
+```
+
+Record the labels and sender report on an unmetered connection. Allow about 80 seconds. Each six-second pass preloads the same numbered 00–44 sequence, requests more loops than can fit and sends no further commands during the timed window. The labels are mean requested delays in milliseconds. The triples 17/16/17, 33/33/34 and 42/41/42 implement fractional averages. The other requests are constant 25, 32, 34 and 50 ms. This varies the speed of the same images intentionally.
+
+Compare measured intervals with request plus 8.33 ms. The 25 ms request would play at 30 fps under that hypothesis. If 32 and 34 ms both produce the same interval, or there is a large jump between them, investigate scheduling thresholds. Check the fixed integer cases separately from mixed delays. Keep compensation out of the live saver until the mechanism and applicability to that path are known.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.

@@ -221,6 +221,18 @@ class Motion(unittest.TestCase):
             _, windows = motion.compare([bytes([n]) for n in range(90)], **options)
         return windows[1::2], preload.call_args_list, [c.args[0] for c in send.call_args_list]
 
+    def test_sweep_changes_only_preloaded_delays(self):
+        for reverse in (False, True):
+            runs, loads, wire = self.paired_trials(sweep=True, reverse=reverse)
+            self.assertEqual(len(runs), 7)
+            self.assertEqual([c.args[1] for c in loads], [[bytes([i]) for i in range(45)]] * 7)
+            sums = [50, 75, 96, 100, 102, 125, 150]
+            self.assertEqual([sum(c.args[3]) for c in loads], sums[::-1] if reverse else sums)
+            self.assertEqual(b"".join(wire).count(b"s=3,v=16,"), 7)
+            for w in runs:
+                self.assertEqual(w.count, 1)
+                self.assertAlmostEqual(w.end - w.start, 6)
+
     def test_deletion_only_changes_retirement_commands(self):
         frames = [bytes([n]) for n in range(90)]
         keep = list(motion.buffered_pass(40, frames, 1, retire_old=False))
