@@ -32,8 +32,12 @@ def picture(n):
     def chunk(key, data):
         return struct.pack(">I", len(data)) + key + data + struct.pack(">I", zlib.crc32(key + data))
 
-    raw = b"".join(b"\0" + row for row in rows)
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBB3x", 52, len(rows), 8, 3))
+    # Single-pixel cells blur together under bilinear enlargement in a pane.
+    # Replicate before encoding so the reader can sample solid cell centers.
+    scale = 4
+    raw = b"".join((b"\0" + b"".join(bytes([v]) * scale for v in row)) * scale
+                   for row in rows)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBB3x", 52 * scale, len(rows) * scale, 8, 3))
            + chunk(b"PLTE", bytes(3) + b"\xff"*3) + chunk(b"IDAT", zlib.compress(raw))
            + chunk(b"IEND", b""))
     return base64.b64encode(png)
