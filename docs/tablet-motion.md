@@ -345,6 +345,27 @@ Both passes preload 45 frames, then issue 360 selections and 315 separate replac
 
 One pair per device leaves substantial run-to-run uncertainty. The immediate iPhone control was much worse than the prior combined ring run. The iPad had fewer large holds with delay but less regular motion overall. If pursuing this design, compare an earlier upload offset with immediate writes in both orders on the same viewer. Retain the deadline counts alongside the recording. There is no evidence yet for a universal 16.7 ms setting.
 
+### Eight milliseconds versus immediate refill
+
+On 23 December 2026 all four passes completed every upload before the next scheduled selection. Both controls were also more consistent than the preceding immediate runs. Use the paired comparisons below. Comparing the two delayed runs across recordings would confound offset with changing conditions.
+
+```fish
+python3 tests/rex_motion.py --phase8 ~/.local/share/caddy-sites/hubble.zoinks.dev/field/motion/middle.bin
+```
+
+As in the half-tick experiment, the Mac sent 360 selections and 315 uploads as separate writes, 33,071,870 playback bytes plus 4,837,363 preload bytes each time. This time the iPhone ran delayed first (`--reverse`) and the iPad ran immediate first. The delay targets 8 ms after each scheduled selection. Median measured separation from selection completion to upload start was 8.014 ms on iPhone and 8.002 ms on iPad, versus 0.002 ms for both controls.
+
+| Viewer | Offset | Recorded poses | Holds >50 ms | Longest | Mean absolute error during refill | Least time left before next deadline |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| iPhone | Immediate | 359 | 16 | 68.3 ms | 10.30 ms | 3.00 ms |
+| iPhone | 8 ms | 358 | 10 | 83.3 ms | 12.40 ms | 7.48 ms |
+| iPad | Immediate | 360 | 1 | 58.3 ms | 3.63 ms | 4.80 ms |
+| iPad | 8 ms | 358 | 1 | 66.7 ms | 1.88 ms | 8.90 ms |
+
+[Counter trace](rex-phase8.csv) uses the same recording and interval rules as the half-tick trial. During refill, the iPad recorded 250 of 312 intervals within one 600 Hz recording unit of target with delay, versus 199 of 314 immediately. The iPhone moved the other way, 90 of 312 versus 135 of 313. No pass had a long hold in the selection-only tail.
+
+The delayed iPhone pass had fewer long holds but worse average error and a longer maximum. Both devices showed fewer distinct poses with delay. With only one pair per device, retain immediate writes as the control and avoid changing the saver. Test repeated orders on the same viewer before tuning to a single threshold.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.

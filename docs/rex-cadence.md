@@ -198,3 +198,18 @@ The guest still reported a 120 Hz Parallels display, console session and Paralle
 #### Windows settings for the next control
 
 The user reported Max FPS 0, VSync newly enabled, Reduce Effects Without a GPU initially enabled, and all three tiled rendering switches off. The effect of 0 and the active renderer have not been verified. For the next control keep Max FPS 0, VSync on, driver Auto, the software-rendering limit enabled and tiled options off. Confirm those settings first. The reported 60 fps limit exceeds the probe’s 30 Hz target. Check the profiler for renderer identity and presentation timings if available. Test VSync alone first. Reserve Use Tiled Rendering for a separate comparison if rendering time warrants it. Leave Show Tiled Redraw Regions and Verify Tiled Rendering off for timing measurements. These are recommendations, not a measured Windows result.
+
+#### Windows profiler during explicit selection and automatic playback
+
+Rex for Windows 0.1.1-snapshot.970 (7012887), connected to the Mac. After the user reported enabling VSync, we ran `kitty_cadence.py --select` once in a temporary tab. No rendering settings were changed by the harness. The profiler started off, was enabled for this measurement, and was verified off afterwards. The CLI actions were `client.setting.dev.enable_profiler` with explicit boolean values and `client.debug.profile` with `reset=false`.
+
+| Snapshot relative to gate | app_draw frames | d3d11_draw frames | Present frames | Present (skipped) frames |
+| --- | ---: | ---: | ---: | ---: |
+| Before start | 32 | 15 | 15 | 16 |
+| 8.7 s, near end of explicit selection | 126 | 105 | 105 | 20 |
+| 17.7 s, near end of automatic playback | 134 | 110 | 110 | 23 |
+| 19.5 s, after exit | 139 | 113 | 113 | 25 |
+
+The marker counts rose by 90 presentations during the first interval and five in the second. Only eight additional app draws occurred in the second interval, including the transition. These approximate windows include setup and UI work. The explicit pass requested 10 Hz, the automatic pass about 30 Hz. The profiler counts cannot establish which image was visible. No desktop pixels were captured during this check.
+
+The earlier stationary counter and scarcity of draw calls point toward animation scheduling or redraw requests. The D3D11 markers do not establish which adapter rendered the window. Leave the driver and tiling settings alone. Next check whether a harmless periodic redraw while the automatic clock is running advances the counter without selecting frames. This would help distinguish a missing redraw trigger from a clock that never advances.

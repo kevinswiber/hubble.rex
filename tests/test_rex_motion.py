@@ -238,6 +238,15 @@ class Motion(unittest.TestCase):
                     self.assertAlmostEqual(run.times[i], run.start + i / 30)
                     self.assertAlmostEqual(begin - run.times[i], delay)
 
+    def test_eight_ms_refill(self):
+        runs, _, _ = self.paired_trials(phase=True, phase_offset=0.008, reverse=True)
+        self.assertEqual([r.name for r in runs], ["8.00 ms refill", "Immediate refill"])
+        self.assertEqual(runs[0].nbytes, runs[1].nbytes)
+        for run, delay in zip(runs, (0.008, 0)):
+            self.assertEqual(len(run.refills), 315)
+            for i, begin, _ in run.refills:
+                self.assertAlmostEqual(begin - run.times[i], delay)
+
     def test_slow_refill_does_not_move_future_deadlines(self):
         now = 0
 
