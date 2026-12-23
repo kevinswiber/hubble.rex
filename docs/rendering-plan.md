@@ -4,7 +4,7 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Decision, 22 December 2026.** Keep the full Rust field opt-in with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex) and immediate placement. [Native ZIPs](install.md) work on Apple silicon and Windows ARM64. They are local previews. Existing installations still work without the binary and the no-argument Dense study is unchanged. Keep the current mobile settings while [viewer timing](#next-milestone) remains open.
+**Decision, 23 December 2026.** Keep the full Rust field opt-in with [explicit choices in Rex](rust-field.md#keep-both-choices-in-rex) and immediate placement. [Native ZIPs](install.md) work on Apple silicon and Windows ARM64. They are local previews. Existing installations still work without the binary and the no-argument Dense study is unchanged. Keep the current mobile settings and [pause viewer timing experiments](#67-playback-decision-and-revisit-triggers).
 
 For a repeatable Mac run use `scene=field seed=3 --stats`. This selects Filtered, automatic transfer, 0.375 scale, 60 Hz, detail 2 and no adaptation. Keep `scene=pass mode=filtered format=auto scale=0.375 fps=60 seed=3` as the control for the [Mac measurements](rex-traffic.md) and [iPad observation](rex-profile.md#a-remote-ipad-and-a-local-viewer).
 
@@ -357,6 +357,17 @@ The [native checks](windows.md#what-the-native-tests-cover) exposed two bugs. Hu
 ## 66. Try native packages outside the checkout · passed
 
 Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 hosts. Verified SHA-256, extracted into paths with spaces and ran each binary. The [manual setup](install.md#add-it-to-rex) registered the expected commands on both hosts. Windows also passed the example's Lua callback. On the Mac, Clutch loaded the packaged plugin and selected `hubble-hd`. With its binary removed, Clutch reported the setup error and kept the character saver. Neither archive needs the LuaJIT script. These checks used isolated configurations with the idle watcher off.
+
+## 67. Playback decision and revisit triggers
+
+**Keep sending complete images with immediate placement.** Leave the Rust saver, mobile presets, Windows settings and opt-in adaptation unchanged. Stop sweeping fixed delays. Preserve the diagnostic probes. The next project decision is distribution of the native preview.
+
+| Observation | Decision now | Reopen when |
+| --- | --- | --- |
+| [Preloaded selection](tablet-motion.md#live-png-versus-explicit-selection-on-two-mobile-viewers) made both short loops steadier. [Continuous replacement](tablet-motion.md#explicit-selection-while-replacing-frames) needed essentially the same PTY bytes as live and split the results across viewers. | Reserve selection for repeated clips. Keep the 45-slot ring out of the saver. | A real looping mode needs it, or Rex gains a way to transfer future images independently of presentation. Compare equal unique uploads, startup cost, memory, resize and dismissal. |
+| [Half a tick](tablet-motion.md#does-waiting-half-a-tick-before-uploading-help) missed upload deadlines. [8 ms](tablet-motion.md#eight-milliseconds-versus-immediate-refill) met them but did not consistently improve motion. | No fixed upload delay. Count ordinary cadence error, long holds and missing poses together. | A repeatable visible regression survives matched runs in both orders on the same viewer. Require improvement across those measures with no new deadline misses before adopting a delay. |
+| [Windows redraws](rex-cadence.md#windows-redraw-control) produced presentations while the automatic image stayed still. Mobile playback also varied with requested delay. | No redraw heartbeat, GPU workaround or automatic Kitty playback dependency. Share the small repro with Rex if desired. | Rex reports a playback fix, a new backend becomes available, or a physical Windows comparison is practical. Rerun the standalone controls before testing a full flight. |
+| Sender timing and viewer timing can disagree. One pane can serve several devices. | Keep explicit remote settings. Avoid reducing quality for every viewer based on connection type. | Rex exposes per-viewer queue depth, frame age or presentation timestamps, or a local signal consistently predicts the symptom. Verify on simultaneous viewers before changing adaptation. |
 
 ## Next milestone
 

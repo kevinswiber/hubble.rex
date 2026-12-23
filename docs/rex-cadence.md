@@ -213,3 +213,27 @@ Rex for Windows 0.1.1-snapshot.970 (7012887), connected to the Mac. After the us
 The marker counts rose by 90 presentations during the first interval and five in the second. Only eight additional app draws occurred in the second interval, including the transition. These approximate windows include setup and UI work. The explicit pass requested 10 Hz, the automatic pass about 30 Hz. The profiler counts cannot establish which image was visible. No desktop pixels were captured during this check.
 
 The earlier stationary counter and scarcity of draw calls point toward animation scheduling or redraw requests. The D3D11 markers do not establish which adapter rendered the window. Leave the driver and tiling settings alone. Next check whether a harmless periodic redraw while the automatic clock is running advances the counter without selecting frames. This would help distinguish a missing redraw trigger from a clock that never advances.
+
+#### Windows redraw control
+
+On 23 December 2026, changing text above the image caused Windows Rex to present frames, but the automatic image counter stayed at 00. The next two explicit selections displayed 44 and 22 as requested. Do not add a redraw timer to Hubble.
+
+```fish
+python3 tests/kitty_cadence.py --redraw
+python3 tests/kitty_cadence.py --redraw --reverse
+```
+
+The Mac preloads 45 images separately for each pass, sends the same 33/33/34 ms delays and starts automatic looping with `a=a,s=3,v=16`. One eight-second pass sends no further output until stop. The other changes the reserved text row 80 times at 10 Hz. The small header counts updates. Watch the **large** image digits. Only after the second pass stops does the probe select two frames directly, for half a second each.
+
+Windows 11 in Parallels, console session, 120 Hz virtual display, Rex 0.1.1-snapshot.970 (7012887). The profiler stayed enabled during each pair. We subtracted cumulative snapshots without resetting, approximately 1.5–8.5 s and 10.5–17.5 s after releasing the start gate. Those seven-second intervals exclude the explicit checks.
+
+| Order | Pass | app_draw | d3d11_draw | Present | Present (skipped) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Quiet first | Quiet | 2 | 0 | 0 | 2 |
+| Quiet first | Text | 181 | 146 | 146 | 35 |
+| Text first | Text | 72 | 70 | 70 | 2 |
+| Text first | Quiet | 2 | 0 | 0 | 2 |
+
+**Use the second run for visual evidence.** A guest reader sampled the foreground Rex window using CopyFromScreen. The checked strip and decimal digits agreed on all 348 valid samples. From 0.204 to 18.216 seconds on the reader clock, all 331 samples showed 00, spanning setup and both passes. Then eight showed 44 and nine showed 22. The first run only acquired the strip at 13.972 s. Its 77 automatic readings showed 00, five without readable decimal digits, followed by nine readings of each explicit selection. The excess presentations in that run are unexplained. The guest and Mac clocks were not synchronized.
+
+This rejects the narrow hypothesis that ordinary text redraws alone will advance the image in this setup. A presentation can reuse an unchanged image. The measurements cannot distinguish a missing animation clock, image invalidation, protocol handling or a platform-specific implementation gap. They do not establish behavior on physical Windows hardware. Both temporary tasks and tabs were removed and the profiler returned to off.
