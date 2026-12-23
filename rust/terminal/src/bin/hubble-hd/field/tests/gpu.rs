@@ -207,10 +207,13 @@ struct Flown {
     prims: usize,
 }
 
-/// Fly 45 seconds with one painter and nothing else. Each frame starts on
-/// a tick and the thread sleeps to the next one, as the saver does. The
-/// process clock runs from the start of the painting to the next tick, so
-/// it counts a driver's threads and work that finishes after the call.
+/// Fly 45 seconds of camera time with one painter and nothing else. Each
+/// frame waits for a tick, finishes its portraits with no clock running,
+/// then paints. A tick that passes meanwhile is skipped, so the flight
+/// takes a little longer than 45 seconds. The process clock runs from the
+/// start of the painting to the next tick, so it counts a driver's threads
+/// and work that finishes after the call. `elapsed_ns` times the painting
+/// alone and doesn't say whether the frame met its tick.
 fn fly(painter: &str, size: [u32; 2], hz: f64, mut gpu: Option<&mut Renderer>) {
     let period = Duration::from_secs_f64(1. / hz);
     let mut field = Field::new(3, FieldOptions::default());
