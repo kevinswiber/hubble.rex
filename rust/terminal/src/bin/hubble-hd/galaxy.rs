@@ -73,6 +73,10 @@ pub fn glow(image: &mut Raster<3>, x: f32, y: f32, radius: f32, color: [f32; 3])
     if peak < 1. {
         return;
     }
+    #[cfg(feature = "gpu")]
+    if crate::gpu::tap::glow([x, y], radius, color, peak) {
+        return;
+    }
     // Each channel truncates to a byte before addition. Beyond this
     // distance even peak * exp(-d) is below exp(-0.01), leaving a margin
     // for rounding. Keep the original footprint for very bright sources.

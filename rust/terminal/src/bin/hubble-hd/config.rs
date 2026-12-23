@@ -48,6 +48,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
     gas=1.8 relief=1 detail=2   Gas, light on dust lanes and texture detail (0..2)
     companions=1 novae=10       Satellites and target supernovae per minute
     crowd=1 stars=5             Distant galaxies and foreground stars
+    gpu=0                       1 paints on the GPU. A trial, in --features gpu builds
   --stats                       Print transfer, sender cadence and timing totals on exit
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)
   --stored-blocks               Test uncompressed zlib blocks (--trace, format=shm-zlib)
@@ -215,6 +216,8 @@ pub struct Config {
     pub seed: u64,
     pub mbps: f64,
     pub trust: bool,
+    /// Paint the field on the GPU once a device is ready.
+    pub gpu: bool,
     pub stats: bool,
     pub trace: bool,
     pub overlay: bool,
@@ -251,6 +254,7 @@ impl Config {
             seed: if full { 0 } else { 3 },
             mbps: 0.,
             trust: false,
+            gpu: false,
             stats: false,
             trace: false,
             overlay: false,
@@ -310,6 +314,7 @@ impl Config {
                 ("scene", "pass") => c.scene = SceneKind::Pass,
                 ("scene", "field") => c.scene = SceneKind::Field(field),
                 ("trust", "0" | "1") => c.trust = value == "1",
+                ("gpu", "0" | "1") => c.gpu = value == "1",
                 ("adaptive", "0") => c.adaptive = Adaptive::Off,
                 ("adaptive", "1") => c.adaptive = Adaptive::Rate,
                 ("adaptive", "crowd") => c.adaptive = Adaptive::Crowd,
@@ -353,6 +358,12 @@ impl Config {
                     .as_nanos();
                 c.seed = ((nanos as u64) ^ (u64::from(std::process::id()) << 32)).max(1);
             }
+        }
+        if c.gpu && !full {
+            return Err("gpu=1 requires scene=field".into());
+        }
+        if c.gpu && !cfg!(feature = "gpu") {
+            return Err("gpu=1 requires a build with --features gpu".into());
         }
         if c.adaptive == Adaptive::Crowd && !full {
             return Err("adaptive=crowd requires scene=field".into());
@@ -438,6 +449,24 @@ mod tests {
                 .place_delay
                 .is_zero()
         );
+    }
+
+    #[test]
+    fn gpu_painting_is_opt_in_and_field_only() {
+        let parse = |args: &[&str]| Config::parse(args.iter().copied());
+        assert!(!parse(&["scene=field"]).unwrap().gpu);
+        assert!(!parse(&["scene=field", "gpu=1", "gpu=0"]).unwrap().gpu);
+        assert_eq!(parse(&["gpu=1"]).unwrap_err(), "gpu=1 requires scene=field");
+        assert!(parse(&["scene=field", "gpu=2"]).is_err());
+        let on = parse(&["gpu=1", "scene=field"]);
+        if cfg!(feature = "gpu") {
+            assert!(on.unwrap().gpu);
+        } else {
+            assert_eq!(
+                on.unwrap_err(),
+                "gpu=1 requires a build with --features gpu"
+            );
+        }
     }
 
     #[test]

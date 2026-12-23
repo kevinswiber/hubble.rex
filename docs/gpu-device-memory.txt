@@ -1,0 +1,165 @@
+What a wgpu device costs in memory on Metal, and what stays after it opens. Readings of 2026-12-23 11:31:03 behind docs/gpu-pipeline.md.
+Apple M4 Max, 36 GiB, macOS 27.2.1 (26B131), wgpu 31.0.1, release build, rustc 1.100.0 (0ef1bc386 2026-11-09)
+Memory pressure level 1 (1 is normal), swap in use 0.00M, up 1:10
+
+Peak memory footprint in MiB from /usr/bin/time -l, three runs each.
+wgpu example (rust/terminal/examples/gpu_device.rs), stops after the named step:
+  adapter                                   3.9 3.8 3.9 
+  device                                    364.5 364.5 364.4 
+  device strict (flag on the descriptor)    5.8 5.7 5.7 
+  device, WGPU_STRICT_WEBGPU_COMPLIANCE=1   364.4 364.4 364.3 
+  frame (one render pass)                   364.4 364.4 364.4 
+  frame strict                              341.8 341.7 341.7 
+plain Metal (tests/metal_device.swift), queue of 4096, one command buffer per word:
+  queue only                                4.3 4.3 4.3 
+  fill (blit pass)                          141.4 141.3 141.4 
+  clear (render pass)                       203.4 203.5 203.4 
+  clear fill                                339.9 339.8 339.8 
+  clear clear                               203.4 203.5 203.5 
+  clear fill clear fill                     339.9 339.8 340.1 
+  queue of 64: clear fill                   339.9 340.0 339.8 
+
+Footprint over time (tests/footprint_timeline.py, 20 ms samples, a line when it moves by more than 8 MiB):
+-- gpu_device device hold
+      0 ms     0.2 MiB  level 1  swap 0 MiB
+     25 ms   279.6 MiB  level 1  swap 0 MiB
+     49 ms     9.8 MiB  level 1  swap 0 MiB
+-- gpu_device device strict hold
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   262.8 MiB  level 1  swap 0 MiB
+     50 ms   333.7 MiB  level 1  swap 0 MiB
+     72 ms   411.2 MiB  level 1  swap 0 MiB
+     95 ms   334.7 MiB  level 1  swap 0 MiB
+   1253 ms    11.9 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   272.1 MiB  level 1  swap 0 MiB
+     50 ms   341.7 MiB  level 1  swap 0 MiB
+   1102 ms   249.5 MiB  level 1  swap 0 MiB
+   1126 ms    11.0 MiB  level 1  swap 0 MiB
+   5043 ms     0.0 MiB  level 1  swap 0 MiB
+-- metal-device 4096 clear fill hold
+      0 ms     0.2 MiB  level 1  swap 0 MiB
+     50 ms   307.4 MiB  level 1  swap 0 MiB
+     75 ms   339.6 MiB  level 1  swap 0 MiB
+   1275 ms     9.3 MiB  level 1  swap 0 MiB
+
+Repeats of the timelines, three runs each (11:32:20):
+-- gpu_device device hold, run 1
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     23 ms   214.6 MiB  level 1  swap 0 MiB
+     48 ms     9.7 MiB  level 1  swap 0 MiB
+-- gpu_device device hold, run 2
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   318.6 MiB  level 1  swap 0 MiB
+     50 ms     9.5 MiB  level 1  swap 0 MiB
+-- gpu_device device hold, run 3
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     21 ms   222.8 MiB  level 1  swap 0 MiB
+     46 ms     9.7 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold, run 1
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     20 ms   222.7 MiB  level 1  swap 0 MiB
+     43 ms   334.7 MiB  level 1  swap 0 MiB
+   1202 ms   140.5 MiB  level 1  swap 0 MiB
+   1224 ms    11.9 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold, run 2
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     24 ms   364.2 MiB  level 1  swap 0 MiB
+     49 ms   334.6 MiB  level 1  swap 0 MiB
+   1149 ms    11.8 MiB  level 1  swap 0 MiB
+-- gpu_device frame hold, run 3
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     23 ms   166.6 MiB  level 1  swap 0 MiB
+     48 ms   334.5 MiB  level 1  swap 0 MiB
+   1099 ms    14.4 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold, run 1
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   341.8 MiB  level 1  swap 0 MiB
+   1278 ms    11.1 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold, run 2
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     20 ms   160.3 MiB  level 1  swap 0 MiB
+     45 ms   341.9 MiB  level 1  swap 0 MiB
+   1105 ms   285.8 MiB  level 1  swap 0 MiB
+   1227 ms    96.9 MiB  level 1  swap 0 MiB
+   1249 ms    11.2 MiB  level 1  swap 0 MiB
+-- gpu_device frame strict hold, run 3
+      0 ms     0.1 MiB  level 1  swap 0 MiB
+     25 ms   341.9 MiB  level 1  swap 0 MiB
+   1060 ms   285.8 MiB  level 1  swap 0 MiB
+   1197 ms    11.3 MiB  level 1  swap 0 MiB
+
+Readings of 2026-12-23 12:12:22, taken after review. Memory pressure level 1 (1 is normal), swap in use 0.00M, up 1:51
+Each run is one line: the kernel's peak footprint for the run in MiB, then the timeline as ms:MiB,
+a point each time the footprint moves by more than 8 MiB or the pressure level changes (tests/footprint_timeline.py, 20 ms samples).
+Runs are a second apart.
+
+wgpu example, the device kept for five seconds after the step:
+-- gpu_device frame hold
+  run  1  peak  364.5   0:0.1  23:158.7  48:213.1  70:334.5  1131:256.5  1156:11.7
+  run  2  peak  430.7   0:0.1  21:198.6  45:334.6  1089:324.4  1111:14.4
+  run  3  peak  417.8   0:0.1  25:340.2  50:358.6  1286:11.8
+  run  4  peak  414.9   0:0.1  25:355.9  1229:223.8  1252:11.8
+  run  5  peak  443.1   0:0.1  25:294.8  49:332.4  74:377.5  99:334.8  1191:12.0
+  run  6  peak  494.6   0:0.1  25:348.3  45:472.5  71:334.6  1138:76.1  1159:11.8
+  run  7  peak  364.4   0:0.1  24:45.2  47:69.2  67:85.2  111:109.2  132:141.7  173:174.6  195:214.6  218:318.6  241:338.5  265:364.2  290:334.8  1341:106.9  1366:14.6
+  run  8  peak  387.2   0:0.1  23:262.6  48:334.5  1286:11.8
+  run  9  peak  436.3   0:0.1  23:302.8  48:358.6  1119:294.5  1239:11.8
+  run 10  peak  403.1   0:0.1  22:206.8  42:353.8  67:334.8  1158:65.7  1182:12.0
+  run 11  peak  413.3   0:0.1  25:326.7  47:358.5  1092:14.4
+  run 12  peak  364.4   0:0.1  25:364.3  50:334.5  1294:31.9  1317:11.7
+-- gpu_device frame strict hold
+  run  1  peak  341.9   0:0.1  20:168.3  44:341.9  1255:11.2
+  run  2  peak  341.8   0:0.1  25:341.8  1185:194.4  1207:11.1
+  run  3  peak  341.9   0:0.1  25:144.3  50:224.3  74:341.9  1117:231.8  1142:11.2
+  run  4  peak  341.8   0:0.1  25:341.8  1062:13.7
+  run  5  peak  341.7   0:0.1  21:152.1  46:341.7  1259:11.1
+  run  6  peak  341.9   0:0.1  23:216.3  44:280.3  68:341.9  1193:321.3  1218:11.3
+the same, with a point every second as well:
+-- gpu_device device hold
+  run  1  peak  364.4   0:0.1  22:166.7  47:9.5  1013:9.5  2005:7.5  3005:7.5
+  run  2  peak  365.1   0:0.1  25:365.0  50:169.6  147:136.1  173:9.6  1017:9.6  2017:7.6  3005:7.6
+  run  3  peak  364.9   0:0.2  25:278.6  50:169.5  146:9.5  1008:9.5  2016:7.5  3013:7.5
+  run  4  peak  365.0   0:0.1  25:356.4  50:169.5  101:153.5  126:9.5  1008:9.5  2017:7.5  3014:7.5
+  run  5  peak  364.4   0:0.1  23:222.6  43:326.6  63:169.9  85:9.6  1010:9.6  2005:7.6  3015:7.6
+  run  6  peak  364.4   0:0.1  24:340.4  48:9.6  1004:9.6  2016:7.6  3019:7.6
+-- gpu_device device strict hold
+  run  1  peak    5.6   0:0.1  1021:5.6  2014:5.6  3013:5.6
+  run  2  peak    5.6   0:0.1  1016:5.6  2015:5.6  3015:5.6
+  run  3  peak    5.6   0:0.1  1018:5.6  2010:5.6  3022:5.6
+  run  4  peak    5.6   0:0.1  1002:5.6  2006:5.6  3005:5.6
+
+plain Metal, queue of 4096. `drop` releases the queue and keeps the device:
+-- metal-device 4096 clear fill hold
+  run  1  peak  339.7   0:0.2  70:339.7  1296:253.2  1320:9.4   []
+  run  2  peak  339.7   0:0.2  41:37.6  66:339.7  1229:295.2  1253:9.4   []
+  run  3  peak  339.9   0:0.2  50:307.7  70:339.8  572:339.9  1163:318.4  1186:9.5   []
+  run  4  peak  340.0   0:0.2  69:340.0  1129:12.0   []
+-- metal-device 4096 clear fill drop hold
+  run  1  peak  339.7   0:0.2  67:80.5  92:8.2   [the first queue is released]
+  run  2  peak  339.7   0:0.2  50:203.5  75:8.2   [the first queue is released]
+  run  3  peak  339.8   0:0.2  48:77.6  73:8.3   [the first queue is released]
+  run  4  peak  339.7   0:0.2  50:315.6  75:8.2   [the first queue is released]
+plain Metal drawing 60 times a second for four seconds, a point every second as well:
+-- metal-device 4096 clear fill pace=4
+  run  1  peak  340.4   0:0.2  50:275.5  75:339.8  1016:340.3  2023:340.3  3006:340.3  4011:340.3   [second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  2  peak  340.6   0:0.2  67:339.9  1023:340.5  2003:340.5  3011:340.5  4015:340.5   [second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  3  peak  340.5   0:0.2  69:339.8  1000:340.2  2013:340.4  3023:340.4  4000:340.4   [second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  4  peak  340.7   0:0.2  49:181.8  74:340.0  1000:340.6  2007:340.7  3016:340.6  4017:340.6  4073:0.0   [second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  5  peak  340.5   0:0.2  50:109.7  72:339.8  1005:340.1  2011:340.4  3003:340.4  4011:340.4   [second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  6  peak  340.5   0:0.2  46:53.7  71:339.8  1003:340.5  2015:340.5  3006:340.5  4004:340.2   [second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+-- metal-device 4096 clear fill drop clear fill pace=4
+  run  1  peak  447.6   0:0.2  49:235.6  74:331.9  1021:332.3  2010:332.5  3020:332.5  4019:332.5   [the first queue is released; second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  2  peak  452.0   0:0.2  50:315.5  73:331.7  1003:332.0  2012:332.4  3013:332.4  4003:332.1   [the first queue is released; second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 59 rounds]
+  run  3  peak  404.3   0:0.2  50:109.8  71:340.3  96:332.0  1011:332.2  2004:332.3  3005:332.5  4007:332.5  4076:0.0   [the first queue is released; second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  4  peak  420.6   0:0.2  50:219.6  75:331.8  1021:332.1  2016:332.5  3017:332.5  4022:332.5   [the first queue is released; second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  5  peak  427.9   0:0.2  50:251.7  75:331.9  1007:332.1  2001:332.1  3013:332.4  4013:332.4   [the first queue is released; second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+  run  6  peak  388.1   0:0.2  50:235.6  75:331.9  1003:332.4  2011:332.4  3008:332.4  4002:332.4  4069:0.0   [the first queue is released; second 0: 60 rounds; second 1: 60 rounds; second 2: 60 rounds; second 3: 60 rounds]
+
+Peak memory footprint in MiB from /usr/bin/time -l, ten runs, no hold:
+  gpu_device frame             364.5 407.6 409.5 379.6 364.4 364.5 395.5 419.7 364.3 370.6
+  gpu_device frame strict      341.9 341.9 342.0 341.8 341.9 341.8 342.0 341.9 342.0 342.0
+Memory pressure level 2 (1 is normal), swap in use 0.00M, up 1:55 at the end

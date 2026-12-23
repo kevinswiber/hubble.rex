@@ -8,6 +8,8 @@ mod config;
 mod cost;
 mod field;
 mod galaxy;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod overlay;
 mod paint;
 mod palette;

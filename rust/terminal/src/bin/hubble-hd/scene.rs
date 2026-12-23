@@ -119,6 +119,24 @@ static STRAIGHT: [[u8; 256]; 256] = {
 };
 
 impl Scene {
+    /// Paint the field on a GPU once a device is ready. Only a build with
+    /// the `gpu` feature can.
+    pub fn use_gpu(&mut self) {
+        #[cfg(feature = "gpu")]
+        if let Foreground::Field(field) = &mut self.foreground {
+            field.use_gpu();
+        }
+    }
+
+    /// What the GPU painter has done so far. All zero without one.
+    pub fn gpu_stats(&self) -> crate::trace::GpuStats {
+        match &self.foreground {
+            #[cfg(feature = "gpu")]
+            Foreground::Field(field) => field.gpu_stats(),
+            _ => Default::default(),
+        }
+    }
+
     pub fn new(seed: u64, kind: SceneKind) -> Self {
         Self {
             seed,

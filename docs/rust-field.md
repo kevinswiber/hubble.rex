@@ -88,6 +88,7 @@ The [LuaJIT settings](../README.md#settings) describe the same visual controls. 
 | `palette` | `standard` | For explicit `format=png8` only. Use `standard` for 256 colors, `compact` for 120 colors with [protected highlights](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image), or `gradient` for 252 colors with [extra shades in smooth areas](tablet-focus.md#can-we-reduce-banding). Each palette stays fixed during playback. |
 | `adaptive` | `0` | Off. Use `1` to halve the update rate under sustained load. Use `crowd` to [fade half the distant galaxies first](field-pressure.md). In Lua, use `adaptive = "crowd"`. |
 | `place_ms` | `0` | Experimental [PNG8 placement timing](#timing-png8-placements). Whole milliseconds after the scheduled tick, at most half a period. Requires `format=png8`, `adaptive=0` and `mbps=0` when enabled. |
+| `gpu` | `0` | A trial. `1` [paints on the GPU](gpu-trial.md) once its device is ready and on the CPU until then. [With Rex](gpu-pipeline.md) it used less CPU and power and about 450 MiB more memory at the peak, most of it wired. It needs a build with `--features gpu`. Any other build rejects it. |
 
 Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the [`--mark-poses` diagnostic](pose-tracking.md) are for direct commands. The Lua launcher selects the field and its required Filtered mode.
 

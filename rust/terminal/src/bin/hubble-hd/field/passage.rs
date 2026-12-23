@@ -79,7 +79,18 @@ impl Group {
                     [1., 1., 1.]
                 };
                 let lit = fade * (0.65 + 0.85 * (-out * 3.).exp());
-                let sheet = &sky.veil[(rng.unit() * sky.veil.len() as f32) as usize];
+                let index = (rng.unit() * sky.veil.len() as f32) as usize;
+                let sheet = &sky.veil[index];
+                #[cfg(feature = "gpu")]
+                if crate::gpu::tap::veil(
+                    pose,
+                    sheet,
+                    &sky.veil_textures[index],
+                    fade,
+                    tint.map(|c| c * lit),
+                ) {
+                    continue;
+                }
                 pose.sample(sheet, view.size, |idx, rgba| {
                     let transmission = 1. - fade * rgba[3] as f32 / 255.;
                     for (k, dst) in view.pixels[idx].iter_mut().enumerate() {

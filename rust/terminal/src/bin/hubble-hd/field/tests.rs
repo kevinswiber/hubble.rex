@@ -3,6 +3,8 @@ use crate::pass::EXIT;
 use std::{env, path::PathBuf};
 
 mod focus;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod tones;
 
 /// Keep these projections independent of the time a worker needs for a
