@@ -67,3 +67,11 @@ The original marker used one source pixel per cell. It passed the initial neares
 To repeat the offline check, decode each of the 45 PNGs to grayscale before scaling with bilinear interpolation. Place each resized picture at the bottom right of a black 384 × 240 canvas and pipe the concatenated grayscale bytes to `pose_watch --decode`. At 384 × 240, 380 × 210, 320 × 210, 300 × 190 and 285 × 215, the original decoded 0/225 and the larger version decoded 225/225. We did not observe the actual scaling filter used by Rex.
 
 Confirm the mobile app and server versions and display settings before filing.
+
+## Follow-up controls
+
+Run [Hubble Cadence](../tests/ios/README.md) before changing network routing. The same PNGs and requested delays run under two native clocks. Compare screen recordings with the display-link trace. This controls for the need for a terminal and transport together. It cannot separate a client timer from a transport effect inside Rex.
+
+For a transport control, keep the Rex client, server, test and recording method fixed. Compare a local route with the remote route where available. Record helper bytes in both directions and connection changes for load and playback separately. In an [earlier preloaded test](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) the whole Mac Tailscale helper sent just 468 bytes during five interior seconds. That was a different clip. It does not establish silence on a particular WebSocket. The rollover test continuously appends and retires frames and is more sensitive to delivery timing.
+
+Only investigate a proxy if gaps track traffic or route changes. First identify which connection actually carries terminal updates. Prefer timestamped byte counts and direction on the relevant connection, with an unproxied baseline. A proxy can itself add buffering. No proxy, certificate changes, message body capture or credential collection are needed for the native control.
