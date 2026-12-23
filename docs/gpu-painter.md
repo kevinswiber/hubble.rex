@@ -95,7 +95,7 @@ Each row is one painter flying alone. The share of a core is its total CPU over 
 
 **The GPU path's cost barely changed between the two sizes.** It used 1.9 to 2.0 ms per frame in all four flights.
 
-**New textures cost little over a flight.** We count a flight frame as meeting new textures when the handover step took more than 1 µs in both flights of its size. That gives fifteen frames, and six of them cost more than 5 ms. At the desktop size those fifteen used 89.0 and 85.9 ms of CPU in total, first frame included. That is 0.2% of a core. They still matter for a deadline. After the first frame, the worst used 11.4 and 13.6 ms of CPU at the desktop size and 9.6 and 12.7 ms at the phone size. One frame fails the rule. Frame 2165 spent 22.5 µs in the handover step in the last flight and 42 ns in the first.
+**New textures cost little over a flight.** We count a flight frame as meeting new textures when the handover step took more than 1 µs in both flights of its size. That gives fifteen frames, and six of them cost more than 5 ms. At the desktop size those fifteen used 89.0 and 85.9 ms of CPU in total, first frame included. That is 0.2% of a core. They still matter for a deadline. After the first frame, the worst used 11.4 and 13.6 ms of CPU at the desktop size and 9.6 and 12.7 ms at the phone size. One frame passed in only one of the two flights. Frame 2165 spent 22.5 µs in the handover step in the last flight and 42 ns in the first.
 
 **Few paintings took longer than a period.** These are painting times, not deadlines. The test doesn't record when a frame was due or shown, and portraits run before the painting clock starts. In the first desktop flight one CPU painting took 18.4 ms, just over the 16.7 ms period. The painter's p99 was 10.7 ms. The GPU path's only painting over a period was its first, at 90.5 ms, and its p99 was 7.4 ms. At the phone size no CPU painting took longer than the 33.3 ms period. The GPU path's first did in one of the two flights, at 45.6 ms. In the disturbed flight 89 CPU paintings took longer than a period.
 
@@ -124,7 +124,7 @@ These are estimates from a test. No flight ran with a terminal or Rex.
 
 **Desktop at 60 Hz: we estimate 10 to 14% of one core, below the test flight's 17%.** In [complete flights with the default raw transfer](rex-complete.md) the saver used 26.5% of a core, the Rex server 49.9% and the Mac app 38.6%. That comes to 115%. The saver spent 4.41 and 4.44 ms of CPU per image on everything it does. Portraits take about 0.7 ms of that. Our controls spent 1.82 to 1.85 CPU seconds on the eight portraits their 180 poses need, and a 45-second flight at 60 Hz spreads the same eight over 2,700 images. That leaves about 3.75 ms per image for painting, the shared copy and the writes.
 
-**The test flight ran hotter than that.** Its painter alone used 4.83 ms per frame, and we don't know why. So its saving of 2.88 ms per frame, or 17%, is unlikely to carry over. To match it, a live GPU path would have to cost under 0.9 ms per frame with nothing spent on the copy or the writes. Back to back at this size it averaged 1.00 and 1.08 ms. Suppose live painting took the whole 3.75 ms.
+**The test flight ran hotter than that.** Its painter alone used 4.83 ms per frame, and we don't know why. So its saving of 2.88 ms per frame, or 17%, is unlikely to carry over. To match it, a live GPU path would have to cost under 0.9 ms per frame with nothing spent on the copy or the writes. Back to back at this size it averaged 1.00 and 1.08 ms, or 0.83 and 0.82 ms without the new-texture poses. In the flights it averaged 1.94 and 2.00 ms. Suppose live painting took the whole 3.75 ms.
 
 | If the live GPU path cost | It would save |
 | --- | ---: |
@@ -134,7 +134,7 @@ These are estimates from a test. No flight ran with a terminal or Rex.
 
 The copy and the writes aren't free, so each row is a little high. Back to back the GPU path saved 2.3 ms per pose, which would be 14% at 60 Hz. The poses are 15 frames apart at 60 Hz, so they meet the first frame and new textures 15 times as often as a flight does. That counts against the GPU path.
 
-**The 10 to 14% is our judgment, not a measurement.** It takes the first two rows, lowered a little for the copy and the writes, and the back-to-back 14%. The third row is a ceiling. What the GPU path would cost live is the unknown.
+**The 10 to 14% is our judgment, not a measurement.** It takes the first two rows, lowered a little for the copy and the writes, and the back-to-back 14%. The third row is optimistic, because the GPU path cost about twice as much in the flights. It isn't a ceiling. With new textures as rare as they are in a flight, the back-to-back cost would be about 0.84 ms. What the GPU path would cost live is the unknown.
 
 **Phone at 30 Hz: about 17% of one core.** The flights saved 5.89 and 5.80 ms per frame. The saver used [about 40%](rust-field.md#cpu-at-the-phone-settings) at those settings with PNG8 output. That is about 13.5 ms per image for painting, encoding, writing and portraits together, so the test's 7.7 to 7.9 ms for painting fits inside it. Back to back the saving was 1.7 ms per pose. That would be 5% at 30 Hz, but back to back doesn't match how a 30 Hz flight runs.
 
