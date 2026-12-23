@@ -219,7 +219,20 @@ class Motion(unittest.TestCase):
                 patch.object(motion.time, "monotonic", side_effect=lambda: now), \
                 patch.object(motion, "wait", side_effect=wait):
             _, windows = motion.compare([bytes([n]) for n in range(90)], **options)
-        return windows[1::2], preload.call_args_list, [c.args[0] for c in send.call_args_list]
+        return [w for w in windows if w.name != "Load"], preload.call_args_list, [c.args[0] for c in send.call_args_list]
+
+    def test_selection_reuses_frames_at_live_cadence(self):
+        for reverse in (False, True):
+            runs, loads, wire = self.paired_trials(selection=True, reverse=reverse)
+            self.assertEqual(len(loads), 1)
+            self.assertEqual(len(loads[0].args[1]), 90)
+            self.assertEqual([w.name for w in runs], list(motion.MODES[:2])[::-1 if reverse else 1])
+            self.assertEqual(sum(b"a=T," in b or b"a=t," in b for b in wire), 360)
+            selected = [int(n) for b in wire for n in re.findall(rb",c=(\d+),q=2", b)]
+            self.assertEqual(selected, [1] + list(range(1, 91)) * 4)
+            self.assertEqual([w.count for w in runs], [360, 360])
+            self.assertAlmostEqual(runs[0].end - runs[0].start, 12)
+            self.assertFalse(any(b"s=3," in b for b in wire))
 
     def test_rolling_changes_only_viewer_delay(self):
         for reverse in (False, True):

@@ -276,6 +276,29 @@ The recording continued to sample the same pose through each hold, with no sampl
 
 The [standalone probe](../tests/kitty_cadence.py) replaces the galaxy clip with 45 tiny indexed PNG counters and removes all refill traffic. The [Mac counter results](rex-cadence.md#mac-counter-results) were 28.84 fps at 33⅓ ms and 39.25 fps at 25 ms. The [matching iPad counter](rex-cadence.md#ipad-counter-results) measured 23.95 and 29.99 fps. The [iPhone counter](rex-cadence.md#iphone-counter-results) measured 19.99 and 29.98 fps with every intermediate number present. The smaller iPad frames reproduced the earlier galaxy rates without refill traffic. Keep the 25 ms compensation out of the saver.
 
+### Live PNG versus explicit selection on two mobile viewers
+
+On 23 December 2026, both recordings showed fewer long gaps when the Mac selected preloaded frames. This is a useful control for separating the cost of delivering images from the cost of advancing the display.
+
+```fish
+python3 tests/rex_motion.py --selection ~/.local/share/caddy-sites/hubble.zoinks.dev/field/motion/middle.bin
+```
+
+Each viewer used built-in Tailscale to the Mac. Each pass requested four loops of the same 90 marked 333 × 450 PNGs at 30 Hz, with no injected stalls. Live went first. The second pass preloaded the images, stopped automatic animation and sent one `a=a,c=N` command per tick. The Mac controlled both timelines. Use `--reverse` to check for order effects.
+
+| Viewer and pane | Mode | Recorded poses of 360 | Recorded gaps over 50 ms | Longest recorded gap | Sender p95 interval error |
+| --- | --- | ---: | ---: | ---: | ---: |
+| iPhone 1.0.3, 1219 × 2070 | Live | 353 | 25 | 100 ms | 14.31 ms |
+| iPhone | Select | 359 | 1 | 76.7 ms | 1.08 ms |
+| iPad 1.0.4, 1600 × 2160 | Live | 356 | 8 | 75 ms | 10.35 ms |
+| iPad | Select | 360 | 0 | 50 ms | 1.26 ms |
+
+The [counter trace](rex-selection.csv) records the first video timestamp of each distinct pose. Read the two decimal digits at the top left of the image using the 3 × 5 templates in `mark_pose`. Sampling one pixel either side on the diagonal gave the same results. Collapse consecutive repeats and unwrap 89 → 00. No undecodable samples intervened. Subtract consecutive timestamps within a pass and divide by 600 for seconds. Exclude the first 00 → 01 interval for selection because 00 was already visible during setup. Count strictly over 30 timestamp units. Restricting both modes to poses 30–329 still gives 22 versus zero long gaps on iPhone and seven versus zero on iPad.
+
+Xcode recorded one pair per viewer. A notification appeared above the iPhone counter. Missing poses could reflect capture sampling. These observations cannot separate network, decoding, display scheduling or recording effects. Both devices had different app versions. No network throughput was measured here.
+
+**The loop saves bytes by reusing pictures.** Live wrote 37.89 MB to the PTY per pass. Selection wrote 9,474,552 bytes to preload, then 9,324 bytes during playback. The Mac received all acknowledgements in about half a second, followed by a two-second settling pause. A continuous flight needs a new image every tick. Next, compare live delivery with explicit selection while replacing already displayed frames in a bounded set. Keep the camera and total unique images identical. Check for visible changes during replacement and account for every refill byte before changing the saver.
+
 ### What the iPad viewer saw in Rex
 
 **Live PNG and Frame numbers both looked smooth. The viewer noticed a possible stall in Rex clock and otherwise described smooth motion.** This was one run in that order on 22 December 2026, using Middle in a 1600 × 2160 pane. The report doesn't locate the hesitation or confirm the restart count or exact speed. The test requests a jump back to the beginning at three seconds.
