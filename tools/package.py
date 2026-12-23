@@ -83,7 +83,7 @@ def build(host, gpu=False):
     target = ROOT / "rust/target"
     if Path(info["target_directory"]).resolve() != target.resolve():
         raise SystemExit("Build in the checkout's own rust/target directory.")
-    result = output("cargo", "build", *args, "--release", "--bin", "hubble-hd",
+    result = output("cargo", "build", *args, "--target", host, "--release", "--bin", "hubble-hd",
                     "--message-format=json-render-diagnostics")
     executables = [
         Path(msg["executable"])
@@ -93,7 +93,7 @@ def build(host, gpu=False):
         and msg["target"]["name"] == "hubble-hd"
     ]
     filename = "hubble-hd.exe" if os.name == "nt" else "hubble-hd"
-    exe = target / "release" / filename
+    exe = target / host / "release" / filename
     if executables != [exe] or not exe.is_file() or exe.is_symlink():
         raise SystemExit(f"Expected a native Cargo build at {exe}. Check the build target.")
     if "scene=field" not in output(str(exe), "--help"):
@@ -131,13 +131,20 @@ local checkout = windows and (assert(os.getenv("LOCALAPPDATA")):gsub("\\\\", "/"
 
 def check_machine(data, host):
     """Reject a mismatched architecture even if the host can emulate it."""
-    if host == "aarch64-apple-darwin":
-        if data[:8] != struct.pack("<II", 0xfeedfacf, 0x0100000c):
-            raise SystemExit("Expected a native ARM64 Mach-O executable.")
-    elif host == "aarch64-pc-windows-msvc":
+    arch, _, platform = host.partition("-")
+    if arch not in ("aarch64", "x86_64"):
+        raise SystemExit(f"Unsupported architecture: {host}")
+    if platform == "apple-darwin":
+        cpu = 0x0100000c if arch == "aarch64" else 0x01000007
+        if data[:8] != struct.pack("<II", 0xfeedfacf, cpu):
+            raise SystemExit(f"Expected a {arch} Mach-O executable.")
+    elif platform == "pc-windows-msvc":
+        cpu = 0xaa64 if arch == "aarch64" else 0x8664
         offset = int.from_bytes(data[60:64], "little")
-        if data[:2] != b"MZ" or offset < 64 or data[offset:offset+6] != b"PE\0\0\x64\xaa":
-            raise SystemExit("Expected a native ARM64 PE executable.")
+        if data[:2] != b"MZ" or offset < 64 or data[offset:offset+6] != b"PE\0\0" + struct.pack("<H", cpu):
+            raise SystemExit(f"Expected a {arch} PE executable.")
+    else:
+        raise SystemExit(f"Unsupported platform: {host}")
 
 
 def sign_mac(exe, identity):
@@ -180,12 +187,19 @@ def verify_bundle(data, name, commit, host, exe, signed):
             raise SystemExit("Extracted executable failed the field smoke test.")
 
 
-def package(identity=None, gpu=False):
+def package(identity=None, gpu=False, target=None):
     if identity and (sys.platform != "darwin" or identity == "-"):
         raise SystemExit("--developer-id requires a Mac and a Developer ID Application identity.")
     commit = revision()
     version = output("rustc", "-vV")
     host = next(line.split()[1] for line in version.splitlines() if line.startswith("host:"))
+    platform = host.partition("-")[2]
+    if platform not in ("apple-darwin", "pc-windows-msvc"):
+        raise SystemExit(f"Unsupported packaging host: {host}")
+    if target:
+        if target not in ("aarch64-" + platform, "x86_64-" + platform):
+            raise SystemExit("Build on the matching OS with support for executing the target.")
+        host = target
     name = f"hubble-hd-{commit[:12]}-{host}"
     archive = ROOT / "rust/target/dist" / (name + ".zip")
     check = archive.with_suffix(".zip.sha256")
@@ -219,8 +233,9 @@ if __name__ == "__main__":
     parser.add_argument("--developer-id", metavar="IDENTITY",
                         help="sign the staged Mac executable with a Developer ID Application identity")
     parser.add_argument("--gpu", action="store_true", help="include opt-in Mac field acceleration")
+    parser.add_argument("--target", help="Rust target on this OS, defaults to the compiler host")
     args = parser.parse_args()
     try:
-        package(args.developer_id, args.gpu)
+        package(args.developer_id, args.gpu, args.target)
     except (OSError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

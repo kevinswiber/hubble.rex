@@ -53,6 +53,14 @@ class NativePackageTest(unittest.TestCase):
         pe = b"MZ" + bytes(58) + bytes.fromhex("40000000 50450000 64aa")
         package.check_machine(mach, mac)
         package.check_machine(pe, windows)
+        intel = mach[:4] + bytes.fromhex("07000001")
+        amd = pe[:-2] + bytes.fromhex("6486")
+        package.check_machine(intel, "x86_64-apple-darwin")
+        package.check_machine(amd, "x86_64-pc-windows-msvc")
+        with self.assertRaises(SystemExit):
+            package.check_machine(mach, "x86_64-apple-darwin")
+        with self.assertRaises(SystemExit):
+            package.check_machine(pe, "x86_64-pc-windows-msvc")
         for binary, host in [(pe, mac), (mach, windows), (pe[:-2]+b"\x64\x86", windows),
                              (mach[:4]+bytes.fromhex("07000001"), mac), (b"MZ", windows)]:
             with self.assertRaises(SystemExit):
