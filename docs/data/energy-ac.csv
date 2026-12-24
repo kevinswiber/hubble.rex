@@ -1,3 +1,0 @@
-target_fps,pane_px,fresh_hz,fresh_max_ms,fresh_late,gpu_frames,viewer_gpu_ms,sample_s,saver_pct,saver_w,server_pct,server_w,app_pct,app_w,cpu_w,gpu_w,idle_gpu_w,peak_saver_mib
-60,2916x1705,60.01,18.731,0,1017,412.2223,15.5942,8.0294,0.263,49.5788,1.8803,40.1677,0.2567,2.3999,2.2875,1.6848,501.8757
-30,2916x1705,30.00,35.888,0,507,233.8593,15.6035,6.7926,0.1297,39.7282,0.5689,29.269,0.069,0.7677,2.0542,1.5999,511.9069

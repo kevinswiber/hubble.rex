@@ -2,7 +2,7 @@
 
 Start with [the endless field](rust-field.md) for the screensaver. `scene=field` chooses **Filtered at 60 ticks/s**, scale 0.375 and automatic transfer. It paints all 17 galaxy kinds, steers between groups and follows stars and gas through each encounter. See the [field measurements](rust-field.md#what-the-port-costs) for this workload.
 
-Keep `scene=flight`, `scene=stars` and `scene=pass` for controlled comparisons. The first repeats one rotating spiral every 24 seconds, the second isolates the sky and the third repeats a fly-through. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved [17% across Hubble and Rex](rex-profile.md#same-pane-both-orders) on the fixed pass at similar window timing to PNG. Try [0.333 for fewer pixels](rex-profile.md#fewer-pixels-at-60-hz) at the same rate, 0.5 for more detail or 30 ticks/s to send fewer images. See the [experiment log](rendering-decisions.md) for the trade-offs.
+Keep `scene=flight`, `scene=stars` and `scene=pass` for controlled comparisons. The first repeats one rotating spiral every 24 seconds, the second isolates the sky and the third repeats a fly-through. On the test Mac, [shared RGB](#local-shared-memory-experiment) saved 17% across Hubble and Rex on the fixed pass at similar window timing to PNG. Try 0.333 for fewer pixels at the same rate, 0.5 for more detail or 30 ticks/s to send fewer images.
 
 ## Try it
 
@@ -19,7 +19,7 @@ $flight mode=hybrid format=png
 $flight mode=dense fps=24 mbps=8
 ```
 
-To see the difference in the sky, follow one bright star near an edge. Try the same settings for each mode. Retained and Dense replace the sky about every 3.58 seconds at normal speed, or 14.3 seconds at quarter speed. Filtered now [draws the stars directly](rendering-decisions.md#why-the-sky-jumped-every-358-seconds) at every pose. Watch the star through that boundary, then bring back the spiral with `scene=flight` and watch how evenly its arms turn.
+To see the difference in the sky, follow one bright star near an edge. Try the same settings for each mode. Retained and Dense replace the sky about every 3.58 seconds at normal speed, or 14.3 seconds at quarter speed. Filtered now draws the stars directly at every pose. Watch the star through that boundary, then bring back the spiral with `scene=flight` and watch how evenly its arms turn.
 
 ```fish
 $flight scene=stars mode=retained speed=0.25
@@ -42,7 +42,7 @@ Use **`format=auto`** to let Filtered choose once at startup. With `--stats`, th
 
 Hubble still requires a successful base graphics query unless `trust=1`. A shared memory probe needs a positive reply and a reader that removes the test object's name. A missing facility, refusal or unconfirmed removal lets Hubble try PNG. Terminal I/O errors end the run. If the first full image times out, Hubble exits. Later timeouts drop the abandoned image and let the flight continue. It never switches formats in the middle of a flight.
 
-The probe checks the handoff to the terminal server. In a [remote iPad trial](rex-profile.md#a-remote-ipad-and-a-local-viewer) the server could open shared RGB on the Mac. Hubble cannot observe how Rex forwards the images. Use the [optional network diagnostic](rex-traffic.md#measure-a-remote-flight) when viewing a Mac through Rex's built-in Tailscale. An explicit byte budget paces inline uploads to the server. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
+The probe checks the handoff to the terminal server. In a remote iPad trial the server could open shared RGB on the Mac. Hubble cannot observe how Rex forwards the images. Use [`tests/rex_traffic.py`](../tests/rex_traffic.py) when viewing a Mac through Rex's built-in Tailscale. An explicit byte budget paces inline uploads to the server. [Adaptive timing](#adapt-to-a-slow-machine-or-reader) is a separate option.
 
 ### Fly through a group of galaxies
 
@@ -60,7 +60,7 @@ For a timed comparison, add `seconds=24.3` to run for about one pass at normal s
 
 Watch the small companions as they move off screen. At second 11 the camera enters the disk off center. The spiral stops turning and expands faster. Gas and dust cross the arms, then nearby stars pass even faster as the next group comes into view. The disk fades by second 18.79. The next group approaches from the other side. The camera keeps moving across the 24-second boundary.
 
-The [motion comparison](rendering-decisions.md#what-changes-on-a-fly-through) explains how this uses the Lua flight's speeds and reduces shimmer in distant galaxies. The [server profile](rex-profile.md#through-the-disk) covers the overlapping layers.
+This uses the Lua flight's speeds and reduces shimmer in distant galaxies.
 
 ### In Rex
 
@@ -76,17 +76,17 @@ opts.savers["hubble-flight"] = {
 }
 ```
 
-Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. [Battery adjustments](rendering.md#can-a-saver-adjust-while-it-runs) remain a proposal.
+Lua passes arguments once. The executable owns the terminal, input, animation and graphics. It needs no LuaJIT, FFI or separate encoder library. The [terminal loop and graphics encoder](../rust/README.md) are shared with Dusk. A future block could change a running saver's limits. Battery adjustments remain a proposal.
 
 For the fixed fly-through, use `"scene=pass", "mode=filtered", "format=auto", "fps=60", "scale=0.375"` after the path. On an isolated server, `screensaver.rex` at `333dc45` opened that version with `Pane.show`. We verified the foreground process path and that sending `q` removed just the saver and left its parent pane running. This exercised a direct command launch without the idle watcher or a graphical app.
 
 On Unix the command checks Kitty graphics support. With `format=png` it asks specifically about PNG. If the terminal declines, use `format=zlib`. Use `trust=1` only in a known compatible terminal. It skips all probes and disables row edits. Other platforms currently require this setting. The Rust command has run in Rex on Apple silicon and Windows ARM64.
 
-`format=png8` explicitly selects indexed PNG for Filtered mode. It checks an indexed image before the first upload unless you supply `trust=1`. A refusal restores the terminal and exits. Try `format=png` for full color. The [phone comparison](rex-traffic.md#one-minute-on-an-iphone) shows the cost of each choice. Automatic negotiation never reduces the number of colors.
+`format=png8` explicitly selects indexed PNG for Filtered mode. It checks an indexed image before the first upload unless you supply `trust=1`. A refusal restores the terminal and exits. Try `format=png` for full color. Automatic negotiation never reduces the number of colors.
 
 ### Local shared memory experiment
 
-When Hubble and the terminal server share a POSIX memory namespace, use this path for the same Filtered samples with less CPU on the test Mac. The [attached comparison](rex-profile.md#same-pane-both-orders) ran the fly-through below with PNG and shared RGB in both orders.
+When Hubble and the terminal server share a POSIX memory namespace, use this path for the same Filtered samples with less CPU on the test Mac. The comparison ran the fly-through below with PNG and shared RGB in both orders.
 
 ```fish
 rust/target/release/hubble-hd scene=pass mode=filtered format=shm fps=60 scale=0.375 --stats
@@ -97,17 +97,17 @@ All shared formats require macOS or Linux, `mode=filtered`, `trust=0` and `mbps=
 
 - **`format=shm`** stores raw RGB. Rex can compress it for viewers.
 - **`format=shm-zlib`** compresses the same RGB in Hubble. The shared object holds a zlib stream. Kitty's `o=z` describes the compression and `S` gives the stored length in bytes. The reader still gets the full color and resolution. With `format=zlib` those compressed bytes travel inline through the terminal as Base64.
-- **`format=shm-png8`** is a [command-line experiment](rex-shared-png8.md). It passes the same fixed-palette PNG as `format=png8` via shared memory. Use immediate placement. The Lua settings table accepts inline PNG8 only for indexed color.
+- **`format=shm-png8`** is a command-line experiment. It passes the same fixed-palette PNG as `format=png8` via shared memory. Use immediate placement. The Lua settings table accepts inline PNG8 only for indexed color.
 
-For a [local diagnostic](stored-blocks.md#try-the-rust-comparison) only, add `--trace --stored-blocks` to explicit `format=shm-zlib` and redirect stderr to a CSV. This keeps the zlib wrapper but sends all the RGB bytes. With [one local Mac viewer](rex-stored.md) it used 2.74 times the shared bytes and 7.3% more CPU overall. Leave this flag off when comparing normal transfers.
+For a local diagnostic only, add `--trace --stored-blocks` to explicit `format=shm-zlib` and redirect stderr to a CSV. This keeps the zlib wrapper but sends all the RGB bytes. With one local Mac viewer it used 2.74 times the shared bytes and 7.3% more CPU overall. Leave this flag off when comparing normal transfers.
 
 Only one shared object can be outstanding. The terminal must unlink it before the next upload. The saver checks at each tick and discards a stale pose after a long wait. If the terminal never takes the first image, the saver exits with an error after 750 ms. Once it has taken one, a late release means a busy terminal. The saver then waits up to 10 seconds, removes the name and sends a current image. It cleans up on refusal, timeout, keyboard or mouse dismissal and on hangup, interrupt and termination signals. A forced kill or crash can still leave one object. Unlinking an image does not confirm it was displayed.
 
-After the first frame, a shared transfer can [wait briefly](rex-profile.md#a-late-paint-can-still-make-the-tick) if the next image is almost ready. Both shared and inline Filtered transfers can [repaint a queued pose on resize](rex-profile.md#can-we-avoid-a-held-pose-on-resize) when `adaptive=0` and `mbps=0`. `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts the payload stored in shared objects before page rounding, raw RGB for `shm`, compressed RGB for `shm-zlib` and a complete PNG for `shm-png8`. `upload_bytes` counts the image commands separately.
+After the first frame, a shared transfer can wait briefly if the next image is almost ready. Both shared and inline Filtered transfers can repaint a queued pose on resize when `adaptive=0` and `mbps=0`. `paint_waits` counts waits for both purposes and `paint_arrivals` counts images received during them. `shared_bytes` counts the payload stored in shared objects before page rounding, raw RGB for `shm`, compressed RGB for `shm-zlib` and a complete PNG for `shm-png8`. `upload_bytes` counts the image commands separately.
 
 ### Adapt to a slow machine or reader
 
-For `scene=field`, [`adaptive=crowd`](field-pressure.md) can reduce the number of distant galaxies first. The [`--stats` counters](field-pressure.md#what-can-the-saver-actually-detect) separate painting delays, long writes and over-budget uploads even with adaptation off. An explicit `mbps` limit can trigger the fade by itself. Only sustained trouble doing the work or waiting on the reader can trigger half rate.
+For `scene=field`, `adaptive=crowd` can reduce the number of distant galaxies first. The `--stats` counters separate painting delays, long writes and over-budget uploads even with adaptation off. An explicit `mbps` limit can trigger the fade by itself. Only sustained trouble doing the work or waiting on the reader can trigger half rate.
 
 Add `adaptive=1` to any Filtered flight. The saver can halve the update rate under sustained pressure and return to the requested rate after recovery. At 60 Hz that means 30 Hz while struggling. The camera keeps its speed, sampling resolution and fractional motion. Keyboard, mouse, resize and shared object checks keep the original clock.
 
@@ -115,11 +115,11 @@ Add `adaptive=1` to any Filtered flight. The saver can halve the update rate und
 rust/target/release/hubble-hd mode=filtered scene=pass format=png scale=0.375 fps=60 adaptive=1 --stats
 ```
 
-Watch `rate_changes` for the number of transitions and `skipped_ticks` for the updates deliberately omitted by this policy. An odd number of transitions means Hubble finished at half rate. Keep `adaptive=0` for fixed-rate comparisons. A slow connection may still need an explicit `mbps` upload budget. The saver has no feedback about the client's display, battery or link speed. See the [thresholds and recovery test](rendering-decisions.md#when-should-the-rate-change).
+Watch `rate_changes` for the number of transitions and `skipped_ticks` for the updates deliberately omitted by this policy. An odd number of transitions means Hubble finished at half rate. Keep `adaptive=0` for fixed-rate comparisons. A slow connection may still need an explicit `mbps` upload budget. The saver has no feedback about the client's display, battery or link speed.
 
-With a positive `mbps` setting, Filtered can [wake between ticks](rendering-decisions.md#pacing-between-ticks). It spaces upload starts using the size of the previous Kitty transfer, including inline encoding. Large images can still take longer than one frame. The limit applies to Hubble's local writes. Measure the remote connection separately.
+With a positive `mbps` setting, Filtered can wake between ticks. It spaces upload starts using the size of the previous Kitty transfer, including inline encoding. Large images can still take longer than one frame. The limit applies to Hubble's local writes. Measure the remote connection separately.
 
-With both `adaptive=1` and a positive `mbps`, the [later deadline wins](rendering-decisions.md#when-the-rate-and-byte-limits-overlap). The saver can start painting during a skipped tick. A tick counted in `skipped_ticks` may also fall inside a wait for the upload budget. Count actual images with `skies`.
+With both `adaptive=1` and a positive `mbps`, the later deadline wins. The saver can start painting during a skipped tick. A tick counted in `skipped_ticks` may also fall inside a wait for the upload budget. Count actual images with `skies`.
 
 ## Which motion changes?
 
@@ -143,7 +143,7 @@ Filtered avoids this rounding, but a repaint can still change a star's brightnes
 
 ## What the terminal received
 
-The following tables are the **original three-mode study** with zlib. The [follow-up measurements](rendering-decisions.md#results-after-the-changes) cover the full approach, Hybrid, PNG and the revised painters.
+The following tables are the **original three-mode study** with zlib.
 
 Local diagnostics on 20 December 2026 with an Apple M4 Max, macOS 27.2.1 and a release build. One short run per row at 2560 × 1440, scale 0.5, speed 1 and seed 3. A pseudo-terminal counted completed synchronized updates between the first and last batch, including replacements. Gaps exclude startup. MB/s includes all bytes from the process. CPU is a percentage of one core, RSS is the process peak and wake is time from sending a key to process exit. These measurements exclude the cost of drawing in a client.
 
@@ -175,7 +175,7 @@ With pacing on, the retained modes check for a separate acknowledgement of a [Ki
 
 ## Check the output
 
-To measure only painting, use the [fixed camera profile](rendering-decisions.md#two-shortcuts-we-left-out). For per-tick CPU and elapsed times, see the [Rex profile and trace instructions](rex-profile.md#collect-another-trace).
+For per-tick CPU and elapsed times, add `--trace` and redirect stderr to a CSV.
 
 For the focused terminal checks, run `sh tests/run.sh --rust` after building the release binary on macOS or Linux. Run the workspace tests separately with `cargo test --locked --release --workspace --manifest-path rust/Cargo.toml`. The default shell suite does not build Rust.
 
@@ -239,15 +239,15 @@ end
 $reader --seconds 7 --frame-edits --read-mbps 16 mode=dense fps=24 mbps=8
 ```
 
-On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, the three original modes and later the PNG Filtered and Hybrid paths opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. The [Mac viewer comparison](rex-profile.md#same-pane-both-orders) used a directly launched command in a temporary pane. Remote viewer cost remains unmeasured.
+On an isolated Rex 1.1.0-snapshot.3518 server with screensaver.rex `333dc45`, the three original modes and later the PNG Filtered and Hybrid paths opened a focused floating pane, entered the alternate screen, accepted a resize and returned focus on a key. The idle watcher was off, LuaJIT was absent from the path and Rex Lua reported no FFI. Dusk passed the same lifecycle check. A separate Kitty 0.45.0 run checked graphics negotiation and key dismissal. The Mac viewer comparison used a directly launched command in a temporary pane. Remote viewer cost remains unmeasured.
 
 ### Read the exit summary
 
 Use `--stats` for a whole run of any length. It prints one line after restoring the terminal. A batch is a synchronized update that Hubble finished flushing. Rex can still buffer it or skip displaying it.
 
-For the timing of **each** long update, collect a [short trace](rex-profile.md#split-a-sender-gap) and split each interval at the wake of the tick that ended it. Use `--stats` when you only need the worst gap or expect a longer flight.
+For the timing of **each** long update, collect a short trace with `--trace` and split each interval at the wake of the tick that ended it. Use `--stats` when you only need the worst gap or expect a longer flight.
 
-If `worker_misses` is nonzero, the [trace can show when encoding finished](rex-profile.md#when-did-encoding-finish-relative-to-the-missed-tick) relative to an empty check. A frame that finishes a fraction of a millisecond late can still wait a full tick. This diagnoses the sender. A viewer can also stall downstream.
+If `worker_misses` is nonzero, the trace can show when encoding finished relative to an empty check. A frame that finishes a fraction of a millisecond late can still wait a full tick. This diagnoses the sender. A viewer can also stall downstream.
 
 | Question | Fields to read |
 | --- | --- |
@@ -265,12 +265,12 @@ If `worker_misses` is nonzero, the [trace can show when encoding finished](rex-p
 | How much CPU did Hubble use? | On macOS and Linux, `saver_cpu_pct` measures process CPU over `elapsed_ms`, with 100% equal to one core. It includes background texture preparation in the field. Measure Rex and the viewer separately. |
 | Can I follow the same course again? | `seed` reports the actual unsigned seed, including the one chosen at startup for `scene=field seed=0`. Pass the reported value back with the same settings and build. |
 | Which layers got fresh pixels? | `skies` and `spirals` count freshly placed views of each layer. A moving crop increments neither counter. A composite counts for both unless the scene is stars only. |
-| What did Hubble send? | `uploads` counts completed base uploads and `edits` counts row edits. `upload_bytes` counts the image commands including inline data. `shared_bytes` counts the local payload after any compression. `format` gives the selected transfer. A key can [dismiss the saver after an upload but before placement](rex-app-profile.md#how-to-repeat-the-profile). |
-| How long did the work take? | `paint_ms`, `encode_ms` and `write_ms` are elapsed totals that can overlap. `max_write_ms` measures the longest single transfer. Transfers include input checks and flushing. They exclude deliberate pacing and [waiting for a shared image to be released](rendering-decisions.md#should-a-remote-viewer-trigger-a-lower-rate). |
+| What did Hubble send? | `uploads` counts completed base uploads and `edits` counts row edits. `upload_bytes` counts the image commands including inline data. `shared_bytes` counts the local payload after any compression. `format` gives the selected transfer. A key can dismiss the saver after an upload but before placement. |
+| How long did the work take? | `paint_ms`, `encode_ms` and `write_ms` are elapsed totals that can overlap. `max_write_ms` measures the longest single transfer. Transfers include input checks and flushing. They exclude deliberate pacing and waiting for a shared image to be released. |
 | How long did an uploaded image wait for placement? | `place_wait_ms` sums actual elapsed time in the optional [PNG8 wait](rust-field.md#timing-png8-placements), including late wake-ups and interrupted waits. A wait is part of `gap_work_ms` on that tick and excluded from `write_ms`. A timer can skip the last upload if its earliest placement would reach the limit. It cannot interrupt a blocking write. |
-| Did the GPU paint? | Only with `gpu=1`, a [trial](gpu-trial.md#what-the-trial-is). `gpu_frames` counts composites painted on the GPU. `gpu_ready_ms` runs from the painter's start until its device could paint. `gpu_wait_ms` is the total time the painter waited for the GPU. `gpu_loads` and `gpu_load_ms` cover textures made inside a frame. `gpu_failed` is 1 with no usable device and 2 after a device failed. |
+| Did the GPU paint? | Only with `gpu=1`, a trial. `gpu_frames` counts composites painted on the GPU. `gpu_ready_ms` runs from the painter's start until its device could paint. `gpu_wait_ms` is the total time the painter waited for the GPU. `gpu_loads` and `gpu_load_ms` cover textures made inside a frame. `gpu_failed` is 1 with no usable device and 2 after a device failed. |
 
-See [the iPhone field run](rex-profile.md#an-iphone-viewing-the-full-field) for a case where the batch and image counts differ. These counters describe work on the sender. The clock discovers expired slots on the next tick, so a write that blocks across several deadlines can affect the next interval's count. Observing a resize or a wait within an interval cannot establish why the viewer paused. For a closer look at individual ticks, [collect a trace](rex-profile.md#collect-another-trace). Its clock starts after the probes and it keeps only the first 3,600 ticks.
+These counters describe work on the sender. The clock discovers expired slots on the next tick, so a write that blocks across several deadlines can affect the next interval's count. Observing a resize or a wait within an interval cannot establish why the viewer paused. For a closer look at individual ticks, collect a trace. Its clock starts after the probes and it keeps only the first 3,600 ticks.
 
 
 ## Shutdown and recovery checks at 64f0f16

@@ -13,7 +13,7 @@
 //! once and copies the pixel out when the device opens, and those two passes
 //! are most of what a device costs. `hold` keeps the process and its device
 //! alive for five seconds after the last step, so a sampler can watch what the
-//! memory does next. docs/gpu-pipeline.md has the figures.
+//! memory does next.
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();

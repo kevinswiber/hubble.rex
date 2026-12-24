@@ -1,6 +1,6 @@
 # Hubble Cadence
 
-Can a native iOS view keep the requested counter rate on the same devices as the [Rex test](../../docs/rex-cadence.md)? This diagnostic bundles the exact 45 PNGs from that test. It uses UIKit, a display link and in-memory images. There is no terminal, Kitty parser, network client or Rex dependency.
+Can a native iOS view keep the requested counter rate on the same devices as the [Rex test](../kitty_cadence.py)? This diagnostic bundles the exact 45 PNGs from that test. It uses UIKit, a display link and in-memory images. There is no terminal, Kitty parser, network client or Rex dependency.
 
 ## Record a comparison
 
@@ -63,4 +63,4 @@ swiftc App/Schedule.swift check.swift -o (pwd)/check-clock
 
 Select your local development team and a unique bundle identifier in Xcode before running on devices. The generated project and PNGs are ignored. Do not commit signing configuration. The deterministic check covers ideal 60 and 120 Hz callbacks, mixed delays, exact deadlines and catch-up after a stall. For example, at an exact 60 Hz the reset policy needs 2, 2 and 3 ticks for 33/33/34 ms, about 25.71 fps. That alone does not explain the iPhone's observed 19.99 fps.
 
-The initial development build used Xcode 27.3 and XcodeGen 2.49.1. One unsigned build caught a selector conflict, corrected before Swift 6 type-checking and one signed Release build. Signature and bundle contents passed verification. Xcode warned about iPad multitasking orientations. Use portrait full screen for this experiment. Installation was verified on both devices. The [iPhone recording and CSV](../../docs/rex-cadence.md#native-iphone-control) confirm all four passes. The [iPad recording and CSV](../../docs/rex-cadence.md#native-ipad-control) cover an automated build 2 run in landscape.
+The initial development build used Xcode 27.3 and XcodeGen 2.49.1. One unsigned build caught a selector conflict, corrected before Swift 6 type-checking and one signed Release build. Signature and bundle contents passed verification. Xcode warned about iPad multitasking orientations. Use portrait full screen for this experiment. Installation was verified on both devices. The iPhone recording and CSV confirm all four passes. The iPad recording and CSV cover an automated build 2 run in landscape.

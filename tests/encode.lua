@@ -1,4 +1,4 @@
--- Compare both packers on exactly the same pixels. See docs/rendering.md.
+-- Compare both packers on exactly the same pixels.
 -- Run from the repository root, with the absolute path of the Rust library.
 local ffi = require("ffi")
 local load_saver = assert(loadfile("hubble-hd.lua"))

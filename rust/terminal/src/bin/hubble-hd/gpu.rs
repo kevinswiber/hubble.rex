@@ -1,7 +1,7 @@
 //! A trial, off unless the saver runs with `gpu=1`. The field's traversal
 //! records what it would draw, a GPU replays that list and the frame is read
 //! back. The CPU painter stays the reference: it paints until the device is
-//! ready and again if the device fails. See docs/gpu-trial.md.
+//! ready and again if the device fails.
 use crate::{camera::Size, raster::Raster, trace::GpuStats};
 use std::{
     panic,

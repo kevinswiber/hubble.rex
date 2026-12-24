@@ -1,10 +1,9 @@
 //! Reproduce the frame comparison without a PTY or a running clock.
-//! See docs/rendering-decisions.md for the controls and interpretation.
 use crate::scene::Scene;
 use kitty_graphics::Encoder;
 use std::{hint::black_box, time::Instant};
 
-/// The same camera samples as docs/data/filtered-glow.csv. Keep output and
+/// The camera samples of the filtered glow comparison. Keep output and
 /// checksums outside the painting interval. No terminal or encoder involved.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]

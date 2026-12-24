@@ -11,7 +11,7 @@ Each line gives the time since the launch, the footprint, the pressure level
 is the highest footprint the kernel recorded for the program up to the last
 sample. It can be higher than any line above it, because a peak can come and go
 between two samples.
-docs/gpu-pipeline.md uses it to time how long Metal keeps its memory, and to
+The GPU pipeline report uses it to time how long Metal keeps its memory, and to
 watch that memory while the Mac is short of it. macOS only.
 """
 

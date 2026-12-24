@@ -84,13 +84,13 @@ The [LuaJIT settings](luajit.md#settings) describe the same visual controls. The
 | `through`, `enter`, `gas` | `1`, `0.42`, `1.8` | Passing star density from 0 to 12, entry radius from 0.2 to 0.8 pane heights and gas density from 0 to 20. `through=0` lets galaxies fade without a passage. |
 | `relief`, `detail` | `1`, `2` | Light and shade on dust lanes from 0 to 100. Detail 0, 1 and 2 use 1024, 1280 and 1536 pixels per texture side. |
 | `companions`, `novae` | `1`, `10` | Companion multiplier from 0 to 10 and target flares per minute from 0 to 600. An eligible disk must be available. |
-| `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. Try `crowd=0.5` for a [sparser sky](field-density.md). |
-| `palette` | `standard` | For explicit `format=png8` only. Use `standard` for 256 colors, `compact` for 120 colors with [protected highlights](tablet-focus.md#can-we-spend-fewer-colors-on-the-larger-image), or `gradient` for 252 colors with [extra shades in smooth areas](tablet-focus.md#can-we-reduce-banding). Each palette stays fixed during playback. |
-| `adaptive` | `0` | Off. Use `1` to halve the update rate under sustained load. Use `crowd` to [fade half the distant galaxies first](field-pressure.md). In Lua, use `adaptive = "crowd"`. |
+| `crowd`, `stars` | `1`, `5` | Density of distant galaxies from 0 to 8 and count of bright foreground stars from 0 to 256. Try `crowd=0.5` for a sparser sky. |
+| `palette` | `standard` | For explicit `format=png8` only. Use `standard` for 256 colors, `compact` for 120 colors with protected highlights, or `gradient` for 252 colors with extra shades in smooth areas. Each palette stays fixed during playback. |
+| `adaptive` | `0` | Off. Use `1` to halve the update rate under sustained load. Use `crowd` to fade half the distant galaxies first. In Lua, use `adaptive = "crowd"`. |
 | `place_ms` | `0` | Experimental [PNG8 placement timing](#timing-png8-placements). Whole milliseconds after the scheduled tick, at most half a period. Requires `format=png8`, `adaptive=0` and `mbps=0` when enabled. |
-| `gpu` | `0` | A trial. `1` [paints on the GPU](gpu-trial.md) once its device is ready and on the CPU until then. [With Rex](gpu-pipeline.md) it used less CPU and power and about 450 MiB more memory at the peak, most of it wired. It needs a build with `--features gpu`. Any other build rejects it. |
+| `gpu` | `0` | A trial. `1` paints on the GPU once its device is ready and on the CPU until then. With Rex it used less CPU and power and about 450 MiB more memory at the peak, most of it wired. It needs a build with `--features gpu`. Any other build rejects it. |
 
-Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the [`--mark-poses` diagnostic](pose-tracking.md) are for direct commands. The Lua launcher selects the field and its required Filtered mode.
+Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the `--mark-poses` diagnostic are for direct commands. The Lua launcher selects the field and its required Filtered mode.
 
 ## Automatic battery cap
 
@@ -104,32 +104,32 @@ In Rex, add `battery = 1` to the Rust launcher's `settings` table. With Clutch, 
 
 On macOS and Windows, Hubble checks power on the **rendering host** at startup and about every two seconds during playback. Unplugging caps the requested rate at 30 Hz. Reconnecting restores the configured rate. Rates at or below 30 Hz need no checks. An unknown reading keeps the last rate, starting with the configured rate. Other platforms keep the configured rate.
 
-The cap preserves resolution, density, camera speed and the current flight. Adaptive feedback and bandwidth limits can slow delivery further. With `--stats`, `target_fps` is the configured rate, `effective_fps` is the final clock rate and `battery_changes` counts changes after startup. For a mixed-rate trace, inspect the differences in `scheduled_us` and `pose_us` directly. Fixed-rate analysis assumes a single frame grid. See the [power and motion measurements](energy.md).
+The cap preserves resolution, density, camera speed and the current flight. Adaptive feedback and bandwidth limits can slow delivery further. With `--stats`, `target_fps` is the configured rate, `effective_fps` is the final clock rate and `battery_changes` counts changes after startup. For a mixed-rate trace, inspect the differences in `scheduled_us` and `pose_us` directly. Fixed-rate analysis assumes a single frame grid.
 
 ## Rate and transfer
 
 - **For less memory**, start with `detail=0`. This changes the large textures and the fine structure of their stars. It keeps the frame dimensions and the same camera path.
 - **For less work per second**, try `fps=30`. The field sends a whole image per update. `fps` accepts integers from 1 to 60. `adaptive=1` [halves the rate under sustained pressure](rust-flight.md#adapt-to-a-slow-machine-or-reader) and recovers more slowly. It keeps Filtered, scale and detail fixed. The default is off.
-- **To preserve motion**, try `adaptive=crowd`. It keeps the foreground stars and close encounters, fades out a stable subset of the background and can still halve the rate. Recovery restores motion before density. With PNG8, fewer galaxies [reduced bytes per frame](field-pressure.md#fewer-stars-or-fewer-galaxies). Keeping the higher rate can still cost more CPU and bytes per second. Raw shared images stay the same size.
-- **To save Rex server CPU at the same resolution**, try `format=shm-zlib` or add `format = "shm-zlib"` to the Lua `settings` table. Hubble compresses the full-color pixels. In the [Mac transfer comparison](rex-transfers.md), server CPU fell from 49.0% to 17.2% of a core, Hubble went from 27.3% to 51.2% and combined CPU fell 7.0%. Leave the default if the painter is already struggling.
-- **For a smaller image at 60 Hz**, try `scale=0.333`. In [four Mac flights](rex-profile.md#does-a-smaller-frame-help-in-the-full-field), this saved 4.3% across Hubble and Rex overall and 13.9% during a close approach. Keep 0.375 for sharper stars. Scale acts on both dimensions after the grid is limited to about 2.4 million pixels. The field accepts 0.125 to 1 and the study scenes start at 0.25.
-- **For a slow connection**, start by measuring [what the client receives](rex-traffic.md#measure-a-remote-flight). `format=auto` probes shared memory, PNG and finally uses zlib. A local Rex server can accept `shm` even with a remote viewer. The server controls the next hop. A positive `mbps` paces inline uploads to the server and disables shared memory. Zero turns pacing off. A positive value below 1 is raised to 1. The largest accepted value is 10⁶.
+- **To preserve motion**, try `adaptive=crowd`. It keeps the foreground stars and close encounters, fades out a stable subset of the background and can still halve the rate. Recovery restores motion before density. With PNG8, fewer galaxies reduced bytes per frame. Keeping the higher rate can still cost more CPU and bytes per second. Raw shared images stay the same size.
+- **To save Rex server CPU at the same resolution**, try `format=shm-zlib` or add `format = "shm-zlib"` to the Lua `settings` table. Hubble compresses the full-color pixels. In the Mac transfer comparison, server CPU fell from 49.0% to 17.2% of a core, Hubble went from 27.3% to 51.2% and combined CPU fell 7.0%. Leave the default if the painter is already struggling.
+- **For a smaller image at 60 Hz**, try `scale=0.333`. In four Mac flights, this saved 4.3% across Hubble and Rex overall and 13.9% during a close approach. Keep 0.375 for sharper stars. Scale acts on both dimensions after the grid is limited to about 2.4 million pixels. The field accepts 0.125 to 1 and the study scenes start at 0.25.
+- **For a slow connection**, start by measuring what the client receives. `format=auto` probes shared memory, PNG and finally uses zlib. A local Rex server can accept `shm` even with a remote viewer. The server controls the next hop. A positive `mbps` paces inline uploads to the server and disables shared memory. Zero turns pacing off. A positive value below 1 is raised to 1. The largest accepted value is 10⁶.
 
-In either the command or the Lua launcher, use `format=png`, `format=png8`, `format=zlib`, `format=shm` or `format=shm-zlib` to force a transfer. The standalone command also accepts [`format=shm-png8` for experiments](rex-shared-png8.md). All [shared memory options](rust-flight.md#local-shared-memory-experiment) require local access to the same memory objects, `trust=0` and `mbps=0`. The command has no client presentation or battery signal. See the [power and plugin design notes](rendering.md#can-a-saver-adjust-while-it-runs).
+In either the command or the Lua launcher, use `format=png`, `format=png8`, `format=zlib`, `format=shm` or `format=shm-zlib` to force a transfer. The standalone command also accepts `format=shm-png8` for experiments. All [shared memory options](rust-flight.md#local-shared-memory-experiment) require local access to the same memory objects, `trust=0` and `mbps=0`. The command has no client presentation or battery signal.
 
 ### Viewing from a phone
 
-**Start with `fps=30 scale=0.25 format=png8 palette=gradient` and leave placement immediate.** The recommendations for size and color come from separate observations. Both 0.25 and 0.21875 looked smooth in the [paired iPhone flights](rendering-decisions.md#which-scale-should-we-use-on-the-phone). The viewer had found 0.25 a little sharper. Saver CPU was close at 38.6% and 38.4% of one core.
+**Start with `fps=30 scale=0.25 format=png8 palette=gradient` and leave placement immediate.** The recommendations for size and color come from separate observations. Both 0.25 and 0.21875 looked smooth in the paired iPhone flights. The viewer had found 0.25 a little sharper. Saver CPU was close at 38.6% and 38.4% of one core.
 
-**If you see pauses, try `scale=0.21875` at the same 30 Hz.** It saved 19.5% in Kitty upload bytes at matching camera positions. The sender had one gap over 50 ms at the smaller size and seven at 0.25. The smaller size also stayed smooth through [a separate 30-second traffic check](rex-traffic.md#thirty-seconds-on-the-iphone). A [longer 0.25 flight](rex-profile.md#iphone-follow-up-with-png8) on a different pane had a few small stutters.
+**If you see pauses, try `scale=0.21875` at the same 30 Hz.** It saved 19.5% in Kitty upload bytes at matching camera positions. The sender had one gap over 50 ms at the smaller size and seven at 0.25. The smaller size also stayed smooth through a separate 30-second traffic check. A longer 0.25 flight on a different pane had a few small stutters.
 
-Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](rex-traffic.md#one-minute-on-an-iphone) at the cost of more CPU on the Mac and coarser shading. The [updated palette](rex-traffic.md#keeping-color-in-bright-galaxies) keeps more color in bright areas, though some bands remain.
+Compared with automatic transfer, PNG8 gave smoother motion and lower traffic at the cost of more CPU on the Mac and coarser shading. The updated palette keeps more color in bright areas, though some bands remain.
 
-**The viewer preferred gradient** for a smoother glow around the bright galaxy in a live iPhone run. A [separate replay at the earlier phone size](tablet-resolution.md#how-much-would-the-extra-detail-cost) used 20.3% fewer terminal bytes than standard at `scale=0.25 crowd=0.5`. We have no timing comparison for the live palette choice.
+**The viewer preferred gradient** for a smoother glow around the bright galaxy in a live iPhone run. A separate replay at the earlier phone size used 20.3% fewer terminal bytes than standard at `scale=0.25 crowd=0.5`. We have no timing comparison for the live palette choice.
 
 ### Viewing from an iPad
 
-**For detail, start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this picture after checking all three palettes. They saw [brief jitter at both 0.375 and 0.2925](tablet-resolution.md#did-a-larger-picture-cause-the-jitter) and [smooth playback at 0.2925 in a different location](tablet-resolution.md#did-steadier-placement-help-on-the-ipad). Delaying placement made no visible difference in either comparison.
+**For detail, start with standard at 0.2925, 30 Hz and half the distant galaxies.** The viewer preferred this picture after checking all three palettes. They saw brief jitter at both 0.375 and 0.2925 and smooth playback at 0.2925 in a different location. Delaying placement made no visible difference in either comparison.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field fps=30 scale=0.2925 format=png8 palette=standard crowd=0.5
@@ -137,33 +137,33 @@ Compared with automatic transfer, PNG8 gave [smoother motion and lower traffic](
 
 For idle playback use `settings = { fps = 30, scale = 0.2925, format = "png8", palette = "standard", crowd = 0.5 }` in [the launcher](#in-rex). To keep desktop playback unchanged, [add a menu choice](#keep-both-choices-in-rex) instead. Leave the upload cap and adaptation off and placement immediate. Add `seed=3 --stats` to the direct command to revisit the same course.
 
-**To investigate a pause**, add `--overlay` to show a readable camera number and elapsed sender time. For a recording, [mark one iPad flight](pose-tracking.md#record-one-ipad-flight) to include a machine-readable number and save the sender trace. Omit both marks for normal viewing and image comparisons.
+**To investigate a pause**, add `--overlay` to show a readable camera number and elapsed sender time. For a recording, run `python3 tests/placement.py --mark-ipad` to include a machine-readable number and save the sender trace. Omit both marks for normal viewing and image comparisons.
 
-**For a lighter stream**, lower just the scale. These costs come from a [replay of the same 898 camera positions](tablet-resolution.md#how-much-would-the-extra-detail-cost) on a 1600 × 2160 pane. A smaller image can still jitter.
+**For a lighter stream**, lower just the scale. These costs come from a replay of the same 898 camera positions on a 1600 × 2160 pane. A smaller image can still jitter.
 
 | Scale | Image | Terminal upload | When to use it |
 | --- | --- | ---: | --- |
 | 0.2925 | 390 × 527 | 93.26 MB | Preferred detail. About the same pane pixels per sample as the phone at 0.25. |
 | 0.25 | 333 × 450 | 72.61 MB | First step down. Saves 22% while keeping the palette and 30 Hz target. |
-| 0.21875 | 291 × 394 | 58.84 MB | Saves 37%. [Smooth for 4 minutes and 19 seconds](tablet-focus.md#the-ipad-run) with softer stars and edges. |
+| 0.21875 | 291 × 394 | 58.84 MB | Saves 37%. Smooth for 4 minutes and 19 seconds with softer stars and edges. |
 
-The [lighter background](field-density.md#how-does-density-change-the-tablet-image) keeps foreground stars and large galaxies. On built-in Tailscale the earlier [full-density pair](tablet-motion.md#what-changed-on-the-ipad) showed more jitter at 0.25. Adding `adaptive=crowd` to the half-density setting can thin the background again to a quarter under pressure.
+The lighter background keeps foreground stars and large galaxies. On built-in Tailscale the earlier full-density pair showed more jitter at 0.25. Adding `adaptive=crowd` to the half-density setting can thin the background again to a quarter under pressure.
 
-The experimental `format=shm-png8` shortened writes in [both orders](rex-shared-png8.md#what-the-ipad-viewer-saw). Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to the [comparison](rex-shared-png8.md#next-viewer-check) to skip traffic measurement if several Rex apps are connected.
+The experimental `format=shm-png8` shortened writes in both orders. Shared looked much smoother when it ran second. Both flights looked jittery when it ran first. Leave the transfer choice explicit. Add `--visual` to `python3 tests/phone_handoff.py` to skip traffic measurement if several Rex apps are connected.
 
-The iPad viewer saw no jitter in the [preloaded opening and middle](tablet-motion.md#what-the-viewer-saw) at 30 or 60 Hz. In [a short Rex comparison](tablet-motion.md#what-the-ipad-viewer-saw-in-rex) at 30 Hz, both live images and preloaded frame selections looked smooth. There may have been a stall when Rex ran the animation clock.
+The iPad viewer saw no jitter in the preloaded opening and middle at 30 or 60 Hz. In a short Rex comparison at 30 Hz, both live images and preloaded frame selections looked smooth. There may have been a stall when Rex ran the animation clock.
 
 ### Comparing remote settings
 
-If you prefer to start with the full sky and already use a 15 Mb/s terminal upload budget, try `adaptive=crowd`. In [both orders](field-pressure.md#did-the-controller-overcorrect) the sender produced about 19% more images with slightly less terminal traffic and a little more CPU. The fade looked natural and both flights looked smooth in reverse. Leave the ordinary phone and iPad profiles uncapped unless you need a limit.
+If you prefer to start with the full sky and already use a 15 Mb/s terminal upload budget, try `adaptive=crowd`. In both orders the sender produced about 19% more images with slightly less terminal traffic and a little more CPU. The fade looked natural and both flights looked smooth in reverse. Leave the ordinary phone and iPad profiles uncapped unless you need a limit.
 
-To [compare fixed densities](field-density.md#compare-fixed-populations-in-rex), run `python3 tests/phone_handoff.py --density --visual`. This holds the scale and target rate constant and leaves the byte cap off.
+To compare fixed densities, run `python3 tests/phone_handoff.py --density --visual`. This holds the scale and target rate constant and leaves the byte cap off.
 
-To [compare adaptive settings](field-pressure.md#compare-the-policies-in-one-rex-pane), run `python3 tests/phone_handoff.py --adaptive --visual`. Both policies use the same 15 Mb/s terminal upload limit. It takes about a minute and skips the single-app requirement for measuring traffic. Watch for a change in the background as well as the motion.
+To compare adaptive settings, run `python3 tests/phone_handoff.py --adaptive --visual`. Both policies use the same 15 Mb/s terminal upload limit. It takes about a minute and skips the single-app requirement for measuring traffic. Watch for a change in the background as well as the motion.
 
-If the animation keeps playing well past the timer, [measure traffic after exit](rex-traffic.md#does-traffic-continue-after-exit) with screen recording off. In one [marked phone recording](pose-tracking.md#what-reached-the-iphone-recording) the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
+If the animation keeps playing well past the timer, measure traffic after exit with screen recording off. In one marked phone recording the sender sustained almost 30 Hz while the recording fell 84.67 seconds further behind. The optional rate controller sees only the producer's work.
 
-Omit both `format` and `palette` for full color. A [smaller 0.1875 raster](rex-profile.md#did-01875-help-the-phone) softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.
+Omit both `format` and `palette` for full color. A smaller 0.1875 raster softened small features without a clear improvement in playback. These choices keep Filtered sampling and normal camera speed.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.25 --stats
@@ -171,9 +171,9 @@ Omit both `format` and `palette` for full color. A [smaller 0.1875 raster](rex-p
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 --stats
 ```
 
-For the phone choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8", palette = "gradient" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. You can [inspect which apps have requested a size](rendering-decisions.md#inspect-one-shared-pane) without changing the saver. Rex doesn't report which screen is struggling.
+For the phone choice in the Lua launcher, set `settings = { fps = 30, scale = 0.25, format = "png8", palette = "gradient" }` alongside `rust`. This applies to every viewer of that saver. Omit the seed for a new flight each time. [`tests/rex_viewers.lua`](../tests/rex_viewers.lua) shows which apps have requested a size without changing the saver. Rex doesn't report which screen is struggling.
 
-If the connection still struggles, try an [explicit upload budget](rendering-decisions.md#pacing-between-ticks). This spaces Hubble's uploads to Rex. A 20 Mb/s budget gave 27.4 new images/s in a simulated terminal. We haven't tested that cap on the phone. Leave `mbps=0` for the original phone settings.
+If the connection still struggles, try an explicit upload budget. This spaces Hubble's uploads to Rex. A 20 Mb/s budget gave 27.4 new images/s in a simulated terminal. We haven't tested that cap on the phone. Leave `mbps=0` for the original phone settings.
 
 ```fish
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 mbps=20 seconds=30 --stats
@@ -189,7 +189,7 @@ Try `place_ms=8` to give the upload the first 8 ms of each tick. An image that t
 ./rust/target/release/hubble-hd scene=field seed=3 fps=30 scale=0.21875 format=png8 place_ms=8 seconds=30 --stats
 ```
 
-To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, format = "png8", place_ms = 8 }`. Remove `place_ms` to go back. This applies to everyone viewing the pane. A slow client can still fall behind. The [local comparison](rendering-decisions.md#does-a-placement-delay-smooth-the-sender) found fewer long and short intervals, an extra 5.3 ms on average from scheduled tick to placement and one worse pause. In [three iPhone pairs](rendering-decisions.md#did-the-iphone-viewer-see-a-difference), the viewer found both settings smooth. The second flight looked softer in two pairs, even after reversing the order. Keep immediate placement.
+To try it in the Rust launcher, use `settings = { fps = 30, scale = 0.21875, format = "png8", place_ms = 8 }`. Remove `place_ms` to go back. This applies to everyone viewing the pane. A slow client can still fall behind. The local comparison found fewer long and short intervals, an extra 5.3 ms on average from scheduled tick to placement and one worse pause. In three iPhone pairs, the viewer found both settings smooth. The second flight looked softer in two pairs, even after reversing the order. Keep immediate placement.
 
 ### Compare placement times in one pane
 
@@ -208,19 +208,19 @@ Watch for holds and catch-ups through the bright approach at 23–27 seconds. Th
 | `python3 tests/placement.py --scales` | 0.21875, immediate | 0.25, immediate |
 | `python3 tests/placement.py --ipad` | 0.2925, immediate | 0.2925, 16 ms offset |
 
-The iPad pair holds `crowd=0.5` and `palette=standard` fixed. Use an unmetered link. Watch for brief stutters throughout each flight. The helper prints the order and timing after both flights. In [two pairs](tablet-resolution.md#did-steadier-placement-help-on-the-ipad) the delay cut sender timing error by about 69% at the 95th percentile. The viewer saw no benefit.
+The iPad pair holds `crowd=0.5` and `palette=standard` fixed. Use an unmetered link. Watch for brief stutters throughout each flight. The helper prints the order and timing after both flights. In two pairs the delay cut sender timing error by about 69% at the 95th percentile. The viewer saw no benefit.
 
-Add `--reverse` to any comparison that changes a setting. For the same scale, a current build compares [PNG8 checksums](rex-profile.md#collect-another-trace) at matching camera positions and pane sizes. In the [iPhone control](rendering-decisions.md#did-the-phone-control-change-color) the second flight appeared softer and possibly warmer despite matching checksums. For color and sharpness, compare the same still at both scales side by side.
+Add `--reverse` to any comparison that changes a setting. For the same scale, a current build compares PNG8 checksums at matching camera positions and pane sizes. In the iPhone control the second flight appeared softer and possibly warmer despite matching checksums. For color and sharpness, compare the same still at both scales side by side.
 
 The first image time starts after the terminal probes. `last pose` gives the final camera time, and `jumps` counts steps spanning more than one camera tick. A single jump can skip several positions. For unpaired images, the report lists up to three camera times per cause in each flight. The other flight may have stopped at an earlier camera position, skipped an image or used a different pane size.
 
-The report shows the pane and image dimensions with the number of fresh images at each size. For example, a 1219 × 2070 pane gives 260 × 441 at 0.21875 and 297 × 505 at 0.25. The upload total counts Kitty image commands in decimal MB. With `--scales`, the [mean upload](rex-traffic.md#what-does-the-sharper-scale-cost-in-motion) in kB compares only shared positions, in flight order. The helper omits the means after a resize or when it can't match uploads to placements. To measure network traffic, use the [separate traffic test](rex-traffic.md#measure-a-remote-flight).
+The report shows the pane and image dimensions with the number of fresh images at each size. For example, a 1219 × 2070 pane gives 260 × 441 at 0.21875 and 297 × 505 at 0.25. The upload total counts Kitty image commands in decimal MB. With `--scales`, the mean upload in kB compares only shared positions, in flight order. The helper omits the means after a resize or when it can't match uploads to placements. To measure network traffic, use [`tests/rex_traffic.py`](../tests/rex_traffic.py).
 
 **Read p95 alongside the longest gap and what you saw.** The p95 error describes how far intervals strayed from 33⅓ ms. It can miss rare pauses. Short and late gaps are below half a period and above one and a half periods. The offset is the average time from a scheduled tick to placement. CPU covers the saver as a percentage of one core. Treat flights with pane changes separately.
 
 **Delay then catch-up** counts 30 Hz sender intervals at least a quarter period too long followed immediately by one at least a quarter period too short. A 44.7 ms gap followed by 21.9 ms qualifies even though neither counts as late. The denominator counts adjacent pairs with two single camera steps, consecutive ticks and no resize or expired slot. This is a timing diagnostic. It cannot count jitters on the screen.
 
-If the longest gap exceeds 50 ms, the report [splits it at the start of the closing tick](rex-profile.md#split-a-sender-gap). Time before wake includes normal pacing and any intervening ticks without a new image, even if a resize placed an old image. Check the wake offset and expired deadlines for late scheduling. Compare elapsed time with CPU for the closing write and the worker jobs credited during the gap. The worker can paint ahead, so its times overlap the split.
+If the longest gap exceeds 50 ms, the report splits it at the start of the closing tick. Time before wake includes normal pacing and any intervening ticks without a new image, even if a resize placed an old image. Check the wake offset and expired deadlines for late scheduling. Compare elapsed time with CPU for the closing write and the worker jobs credited during the gap. The worker can paint ahead, so its times overlap the split.
 
 ### Keep both choices in Rex
 
@@ -245,11 +245,11 @@ In **Choose Screensaver…** select **Hubble HD (phone)** or **Hubble HD (iPad)*
 
 On a Windows host, use the full path to `hubble-hd.exe`, pass `settings = { trust = 1, fps = 30 }` to `hubble.setup` alongside `rust = hd` and add `"trust=1"` to each mobile command. The host determines whether to skip probing, regardless of the viewing device.
 
-Every viewer of one pane sees the same stream. Select a setting that works for everyone watching. Hubble has [no presentation feedback for individual viewers](rendering-decisions.md#can-one-pane-adapt-to-three-viewers). To remove the extra choices, delete the two entries and reload your configuration.
+Every viewer of one pane sees the same stream. Select a setting that works for everyone watching. Hubble has no presentation feedback for individual viewers. To remove the extra choices, delete the two entries and reload your configuration.
 
 ## What the port costs
 
-**With one Mac viewer**, the [45-second comparison](rex-complete.md) measured 87–88 MiB of peak memory for the Rust saver and 490 MiB for the original LuaJIT saver, averaged over two runs each. First sustained motion came after 85–88 ms versus 489 ms. Counting the Rex server and Mac app brought total CPU to 115% of one core with raw Rust, 109% with compressed Rust and 93% with LuaJIT. The [earlier comparison](rex-engines.md) saw a smaller LuaJIT memory peak and the same ordering for raw Rust and LuaJIT.
+**With one Mac viewer**, the 45-second comparison measured 87–88 MiB of peak memory for the Rust saver and 490 MiB for the original LuaJIT saver, averaged over two runs each. First sustained motion came after 85–88 ms versus 489 ms. Counting the Rex server and Mac app brought total CPU to 115% of one core with raw Rust, 109% with compressed Rust and 93% with LuaJIT. The earlier comparison saw a smaller LuaJIT memory peak and the same ordering for raw Rust and LuaJIT.
 
 ### What a simulated terminal can measure
 
@@ -268,15 +268,15 @@ On 21 December 2026 the same release build (`f7f31eb`, Rust 1.100.0, Apple M4 Ma
 | Saver CPU as a share of one core | 39.80% | 50.48% |
 | Peak resident memory | 15 MiB | 119 MiB |
 
-The [run records](data/field-terminal.csv) include the two 1.35-second checks. Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage. A separate [two-minute iPhone observation](rex-profile.md#an-iphone-viewing-the-full-field) illustrates how resizing can add updates without adding images.
+Each timed trial produced a fresh composite on every observed tick from the first send through the timer. The reader saw an 18.4 ms p95 gap in both trials. Sender and reader timestamps differ. A single run in one order cannot establish a startup or jitter advantage. A separate two-minute iPhone observation illustrates how resizing can add updates without adding images.
 
-These two timed runs preceded the [memory changes](rendering-decisions.md#how-long-do-we-need-the-textures). The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. The [follow-up](#same-flight-with-smaller-maps) uses a fresh control with those changes already in place.
+These two timed runs preceded the memory changes. The updated binary passed short terminal tests for a random course, replaying its reported seed, resizing and dismissal. The [follow-up](#same-flight-with-smaller-maps) uses a fresh control with those changes already in place.
 
-Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the small commands that refer to them are separate from traffic between the Rex server and an app. The [earlier Mac viewer measurements](rex-profile.md#original-luajit-and-rust-in-the-mac-app) covered the fixed pass. This test excludes the server, viewer and network. It cannot establish a CPU win over LuaJIT or rule out visible jitter.
+Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the small commands that refer to them are separate from traffic between the Rex server and an app. The earlier Mac viewer measurements covered the fixed pass. This test excludes the server, viewer and network. It cannot establish a CPU win over LuaJIT or rule out visible jitter.
 
 ### Same flight with smaller maps
 
-**Keep detail 2.** A [smaller representation of the star maps](rendering-decisions.md#smaller-maps-with-the-same-stars) saves memory without changing the reference images. We repeated the 45-second field test on the same Mac on battery, control first, using the same pane dimensions and settings as above. Each process started fresh after its own 1.35-second check. The [terminal records](data/field-terminal.csv) include both checks.
+**Keep detail 2.** A smaller representation of the star maps saves memory without changing the reference images. We repeated the 45-second field test on the same Mac on battery, control first, using the same pane dimensions and settings as above. Each process started fresh after its own 1.35-second check.
 
 | Local pseudo-terminal | Previous schedule and dust changes already in place (`8c7efc3`) | New sampler and star maps (`322a6a4`) |
 | --- | ---: | ---: |
@@ -288,13 +288,13 @@ Each frame handed **1,010,988 bytes** to the local reader. Those bytes and the s
 | Sender gaps above 25 ms | 3 | 12 |
 | Longest sender gap | 29.644 ms | 56.500 ms |
 
-The new run used less memory. CPU was close and the worst gaps grew. The [gap counters](rex-profile.md#reading-the-gap-timings) put the 56.500 ms interval at 41.676 s. Two scheduled deadlines expired between sends. There were no intervening empty ticks, resizes or shared-image waits in that interval. Its closing tick took 3.181 ms including a 0.134 ms write. The next interval was 10.269 ms. A slow final write doesn't explain the hold. These counters can't identify what delayed the tick. This single pair gives no basis to promise smoother playback or to attribute the extra holds to the changes. No Rex app or network took part.
+The new run used less memory. CPU was close and the worst gaps grew. The gap counters put the 56.500 ms interval at 41.676 s. Two scheduled deadlines expired between sends. There were no intervening empty ticks, resizes or shared-image waits in that interval. Its closing tick took 3.181 ms including a 0.134 ms write. The next interval was 10.269 ms. A slow final write doesn't explain the hold. These counters can't identify what delayed the tick. This single pair gives no basis to promise smoother playback or to attribute the extra holds to the changes. No Rex app or network took part.
 
 ### CPU at the phone settings
 
-The [updated sampler and cloud table](rendering-decisions.md#sampling-the-same-pixels-for-less-cpu) saved 12.7% of drawing CPU in the desktop pose test. **The whole sender was about even at the phone settings.** On the same M4 Max on AC power, we ran the previous release (`538fccb`, A) and the updated one (B) through the local test terminal. Each used seed 3, the full field, detail 2, 30 Hz, PNG8, 0.21875 scale, no rate adaptation and a 1219 × 2070 pane. Each started in a fresh process after a short payload check of each build.
+The updated sampler and cloud table saved 12.7% of drawing CPU in the desktop pose test. **The whole sender was about even at the phone settings.** On the same M4 Max on AC power, we ran the previous release (`538fccb`, A) and the updated one (B) through the local test terminal. Each used seed 3, the full field, detail 2, 30 Hz, PNG8, 0.21875 scale, no rate adaptation and a 1219 × 2070 pane. Each started in a fresh process after a short payload check of each build.
 
-| [Run order](data/field-phone-terminal.csv) | Saver CPU, one core | Fresh images/s | Gaps over 50 ms | Longest gap | Write ending that gap | Next interval |
+| Run order | Saver CPU, one core | Fresh images/s | Gaps over 50 ms | Longest gap | Write ending that gap | Next interval |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A1 | 41.39% | 29.97 | 1 | 81.958 ms | 49.346 ms | 17.633 ms |
 | B1 | 40.64% | 30.00 | 4 | 57.733 ms | 25.391 ms | 7.583 ms |
@@ -314,7 +314,7 @@ $trial --timing-only --seconds 31 --window 0 10 --window 10 20 --window 20 30 $p
 
 ### How much memory can detail save?
 
-We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, first in order 1, 0, 2 and then in order 2, 0, 1 after two memory changes. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame. These are the [updated results](data/field-resources.csv) at `906656a`.
+We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ran once in its own release test process, first in order 1, 0, 2 and then in order 2, 0, 1 after two memory changes. All prepared the same eight large galaxies. The offline test completes each texture synchronously, so it separates the work of preparing the next galaxy from painting a frame. These are the updated results at `906656a`.
 
 | Detail | Texture side | Peak test RSS | CPU for eight textures | Mean CPU per frame |
 | --- | ---: | ---: | ---: | ---: |
@@ -324,11 +324,11 @@ We sampled the same 45 seconds of camera travel at 180 fixed times. Each tier ra
 
 Detail 0 cut the test process peak by **50%** and preparation CPU by **57%** relative to 2. The 1.17 CPU seconds saved over 45 seconds of travel would amount to about 2.6 percentage points of a core for preparation alone at normal speed. Per-frame CPU changed little. These offline values exclude terminal work and measure CPU time on one thread. The timed flight above reports elapsed paint time with concurrent work and whole-process CPU.
 
-The [foreground Mac comparison](rex-profile.md#does-lower-detail-help-in-the-mac-app) found a similar saving with Rex displaying the flight. Detail 0 brought Hubble's mean peak down from 87.27 to 49.68 MiB and saved 2.82 percentage points of a core in the saver. The combined CPU cost of Hubble, the Rex server and the Mac app fell by 1.7%. Both settings sent the same number and size of frames.
+The foreground Mac comparison found a similar saving with Rex displaying the flight. Detail 0 brought Hubble's mean peak down from 87.27 to 49.68 MiB and saved 2.82 percentage points of a core in the saver. The combined CPU cost of Hubble, the Rex server and the Mac app fell by 1.7%. Both settings sent the same number and size of frames.
 
-Detail changes where small stars and bright regions form. At six seconds, just 0.36% of color channels differed by more than eight levels between detail 0 and 2. At 23.5 seconds that rose to 7.13%. Detail 1 does not always look closer to 2. Keep the choice fixed for a flight. Try 0 first when memory matters. Keep 2 as the visual reference. See [the decision log](rendering-decisions.md#why-port-the-field-first) for the cache, camera and transition checks.
+Detail changes where small stars and bright regions form. At six seconds, just 0.36% of color channels differed by more than eight levels between detail 0 and 2. At 23.5 seconds that rose to 7.13%. Detail 1 does not always look closer to 2. Keep the choice fixed for a flight. Try 0 first when memory matters. Keep 2 as the visual reference.
 
-At detail 2, [reusing cloud calculations](rendering-decisions.md#can-we-prepare-galaxies-more-cheaply) later cut preparation time for those eight textures from 1.989 to 1.693 CPU seconds, with about 0.84 MiB more peak memory. The change preserved every measured frame at that detail. It needs no setting.
+At detail 2, reusing cloud calculations later cut preparation time for those eight textures from 1.989 to 1.693 CPU seconds, with about 0.84 MiB more peak memory. The change preserved every measured frame at that detail. It needs no setting.
 
 ## Reproduce the checks
 
@@ -355,9 +355,9 @@ end
 echo $frames
 ```
 
-To measure resident memory on macOS, use the **test executable** printed after `Running unittests`, excluding Cargo and the compiler. For each tier we ran `/usr/bin/time -l` around that executable with `--ignored --exact --nocapture --test-threads=1 field::tests::profile_field`. Divide maximum resident bytes by 1,048,576. [The pose data](data/field-poses.csv) records CPU nanoseconds and RGB checksums. Sum `portrait_ns` where `portraits` is nonzero. Per-frame CPU adds `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`. Planning, previews, frame allocation and checksums are outside that sum.
+To measure resident memory on macOS, use the **test executable** printed after `Running unittests`, excluding Cargo and the compiler. For each tier we ran `/usr/bin/time -l` around that executable with `--ignored --exact --nocapture --test-threads=1 field::tests::profile_field`. Divide maximum resident bytes by 1,048,576. The pose data records CPU nanoseconds and RGB checksums. Sum `portrait_ns` where `portraits` is nonzero. Per-frame CPU adds `sky_ns`, `galaxies_ns`, `passage_ns` and `stars_ns`. Planning, previews, frame allocation and checksums are outside that sum.
 
-To repeat the [tablet painting test](rendering-decisions.md#can-the-painter-skip-offscreen-galaxies), run the same camera at the iPad pane size of 1600 × 2160 and scale 0.25. The 333 × 450 RGB samples precede PNG8 encoding. Compare the RGB checksums to [the tablet reference](data/field-tablet.csv). Use a separate directory if exporting stills, since both profiles use the same filenames.
+To repeat the tablet painting test, run the same camera at the iPad pane size of 1600 × 2160 and scale 0.25. The 333 × 450 RGB samples precede PNG8 encoding. Use a separate directory if exporting stills, since both profiles use the same filenames.
 
 ```fish
 cargo test --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd field::tests::profile_tablet_field -- --ignored --exact --nocapture --test-threads=1
