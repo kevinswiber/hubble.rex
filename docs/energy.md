@@ -116,7 +116,7 @@ A local Mac GPU build ran one 50-second flight in a 2916 × 1705 Rex pane with `
 
 The independent power probe sampled roughly every 450 ms, so these timestamps do not measure exact switch latency. Across 2,632 intervals the camera step matched the scheduled step within 1 µs. No deadlines expired, the worker missed no frames and there were no resizes or shared-memory waits. The 56.12 ms gap ended near 8.27 s. Wake-ups were 49.58 ms apart and the closing write took 6.64 ms. Camera continuity does not guarantee perfectly even presentation. We measured sender timing and confirmed viewer GPU activity without capturing the display.
 
-The Windows implementation uses GetSystemPowerStatus. The Mac cross-check stopped in libdeflate’s ARM64 C headers. Windows build and physical transitions still need verification.
+The Windows implementation uses GetSystemPowerStatus. After the Mac cross-check stopped in libdeflate’s ARM64 C headers, [both builds passed in a Windows VM](native-release.md#v030-candidate-verification). A VM reporting AC cannot verify a physical charger transition.
 
 ## Next comparison in Rex
 

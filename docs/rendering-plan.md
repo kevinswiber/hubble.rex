@@ -375,7 +375,7 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**[Automatic battery cap](energy.md#live-charger-transitions-on-24-december-2026).** A local Mac build switched 60 → 30 → 60 Hz in one Rex flight without a camera jump. Keep `battery=1` opt-in. Verify the Windows build and charger transitions on physical hardware, then repeat whole-machine measurements before considering a default.
+**[Automatic battery cap](energy.md#live-charger-transitions-on-24-december-2026).** A local Mac build switched 60 → 30 → 60 Hz in one Rex flight without a camera jump. Keep `battery=1` opt-in. Both Windows architectures ran in an ARM64 VM on AC. Check charger transitions on a Windows laptop and repeat whole-machine measurements before considering a default.
 
 The [first hosted checks](https://github.com/kevinswiber/hubble.rex/actions/runs/51479085573) passed on Linux. All four [native runners](https://github.com/kevinswiber/hubble.rex/actions/runs/51479117210) verified v0.2.0 and exercised installer rollback. The [live checker](native-release.md#live-checker-qualification) passed on the ARM64 Mac and Windows VM. Keep [quick reconnect and resize](unseen.md#quick-return-and-resize) in the viewer checklist.
 

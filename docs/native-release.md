@@ -162,3 +162,14 @@ We upgraded both ARM64 hosts from v0.1.0 through Clutch. Both lockfiles selected
 On both hosts the watcher released the pause files in the same logged second that the first viewer returned. CPU time advanced again in all three original processes. We restored both viewers and confirmed no pause files remained.
 
 This single cycle measured watcher decisions and process CPU time. Time to the first displayed frame, GPU power and live x64 upgrades and playback remain unmeasured. The [quick reconnect and resize checks](unseen.md#quick-return-and-resize) used a candidate build before packaging.
+
+### v0.3.0 candidate verification
+
+On 24 December 2026 all four packages used [28e98963b89b](https://github.com/kevinswiber/hubble.rex/commit/28e98963b89b3139e5bad1830028faafa36f2429). The [pins](../native/) record the ZIP and executable SHA-256 values. The later cleanup fix affects only the packaging tool. Each archive passed layout, machine type, revision, extracted executable and checksum checks.
+
+- **macOS**. Rust 1.100.0 on Apple silicon produced the ARM64 and Intel ZIPs with optional GPU rendering. Both extracted binaries ran on this Mac, with Rosetta for Intel. Both passed Developer ID and notarization checks. Apple accepted submissions `519d2f0a-55a7-49b4-a260-f797570042e3` (ARM64) and `36044f8f-cc11-4e37-add5-50e822d63c51` (Intel). The disposable ARM64 installer check passed install, rejection of an incorrect ZIP, upgrade from v0.2.0, offline rollback and detection of a damaged cache. See the [separate live Mac battery test](energy.md#live-charger-transitions-on-24-december-2026).
+- **Windows**. Rust 1.98.1 with MSVC in a Windows 11 ARM64 VM produced both unsigned CPU-only packages. The native unit suites passed 107 tests with 19 ignored. In a private Rex server, the extracted binaries each completed a three-second field flight with `trust=1 fps=60 battery=1`. The host reported AC. ARM64 sent 170 images and emulated x64 sent 152. These were headless 640 × 384 sender checks. We did not measure visible playback, native x64 hardware or a physical Windows battery transition.
+
+The x64 smoke command exited successfully but Windows briefly denied deletion of the extracted executable. A disposable copy was removable after 101 ms. The release packaging run retried temporary cleanup after 150 ms. Both ZIPs then passed the updated verifier, which retries only deletion of the tested Windows executable for up to one second on access or sharing errors. It never retries execution or suppresses a persistent failure.
+
+After publishing, verify public downloads, managed upgrades and idle activation separately. The draft checks use local archives.

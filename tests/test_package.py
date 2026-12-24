@@ -35,6 +35,27 @@ class NativePackageTest(unittest.TestCase):
                         self.assertEqual(archive.read("test/" + path), (package.ROOT / path).read_bytes())
                     self.assertEqual(len(archive.namelist()), 8)
 
+    def test_windows_smoke_cleanup_retries_only_transient_access_errors(self):
+        path = Path("smoke.exe")
+        for code in (5, 32):
+            locked = PermissionError()
+            locked.winerror = code
+            with patch.object(Path, "unlink", side_effect=[locked, None]), patch.object(package.time, "sleep") as wait:
+                package.remove_windows_smoke_binary(path)
+                wait.assert_called_once_with(0.1)
+        with patch.object(Path, "unlink", side_effect=PermissionError()), patch.object(package.time, "sleep") as wait:
+            with self.assertRaises(PermissionError):
+                package.remove_windows_smoke_binary(path)
+            wait.assert_not_called()
+
+    def test_windows_smoke_cleanup_stops_after_one_second(self):
+        locked = PermissionError()
+        locked.winerror = 5
+        with patch.object(Path, "unlink", side_effect=locked), patch.object(package.time, "sleep") as wait:
+            with self.assertRaises(PermissionError):
+                package.remove_windows_smoke_binary(Path("smoke.exe"))
+            self.assertEqual(wait.call_count, 10)
+
     def test_windows_refuses_gpu_before_build(self):
         with self.assertRaisesRegex(SystemExit, "Mac packages"):
             package.build("aarch64-pc-windows-msvc", gpu=True)

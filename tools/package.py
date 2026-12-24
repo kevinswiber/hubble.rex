@@ -159,6 +159,18 @@ def verify_mac(exe):
                     ' and identifier "dev.swiber.hubble.hd"', str(exe)], check=True)
 
 
+def remove_windows_smoke_binary(path):
+    """The Windows ARM64 VM can briefly hold an emulated x64 image after exit."""
+    for attempt in range(11):
+        try:
+            path.unlink()
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32) or attempt == 10:
+                raise
+            time.sleep(0.1)
+
+
 def verify_bundle(data, name, commit, host, exe, signed):
     """Only run a binary that matches the local build we just packaged."""
     binary = "bin/" + exe.name
@@ -185,6 +197,8 @@ def verify_bundle(data, name, commit, host, exe, signed):
                                             timeout=15, text=True, encoding="utf-8")
         if "scene=field" not in help_text:
             raise SystemExit("Extracted executable failed the field smoke test.")
+        if os.name == "nt":
+            remove_windows_smoke_binary(installed)
 
 
 def package(identity=None, gpu=False, target=None):
