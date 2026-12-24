@@ -25,6 +25,6 @@ Start with the [development guide](development.md) for the source map, build com
 | Where does the CPU time go? | [Full flights in Rex](rex-complete.md) and [profiling](rex-profile.md) |
 | When does GPU painting help? | [GPU trial](gpu-trial.md) and [pipeline measurements](gpu-pipeline.md) |
 | How can Hubble respond to load? | [Backpressure](field-pressure.md) and [adaptive controls](rust-field.md#rate-and-transfer) |
-| Why might remote playback stutter? | [Traffic](rex-traffic.md), [frame timing](pose-tracking.md) and [viewer cadence](rex-cadence.md) |
+| Why might remote playback stutter? | [Traffic](rex-traffic.md), [frame timing](pose-tracking.md) and [preloaded clips](tablet-motion.md) |
 
 The reports link to their measurements. Browse [all CSV data](data/) to work with the original numbers.
