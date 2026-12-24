@@ -21,7 +21,7 @@ cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
 - `tests/flight_profile.py` [checks a saved Rust trace](rex-profile.md#collect-another-trace) for uneven camera steps, late writes and [upload pacing](rex-profile.md#checking-a-capped-flight). The test suite checks its clock arithmetic with synthetic traces.
 - `tests/pose_profile.py` [matches marked camera positions to window samples](pose-tracking.md). The optional Mac reader records numbers and timestamps only.
 - `tests/rex_traffic.py` [measures the Mac server's built-in Tailscale traffic](rex-traffic.md#measure-a-remote-flight) around a Rust flight. Its offline tests need neither Rex nor a network.
-- `tests/run.sh --rust` checks the release build in a simulated terminal on macOS or Linux. For a single run with timing and resource measurements, use `python3 tests/terminal.py --rust --stats scene=field`. See the [terminal checks](rust-flight.md#check-the-output).
+- `tests/run.sh --rust` checks the release build in a simulated terminal on macOS or Linux. It includes [the pause regression](../tests/pause.py) for resize, camera continuity and dismissal. For a single run with timing and resource measurements, use `python3 tests/terminal.py --rust --stats scene=field`. See the [terminal checks](rust-flight.md#check-the-output).
 
 | Path | What's there |
 | --- | --- |

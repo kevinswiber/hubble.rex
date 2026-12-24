@@ -2,6 +2,10 @@
 
 The ZIP contains a standalone Rust screensaver, the matching Rex plugin, a character saver and a Clutch example. You can run it without a compiler, LuaJIT, Python or a source checkout. Use a terminal with Kitty graphics. For an idle screensaver, install [screensaver.rex](https://github.com/kevinswiber/screensaver.rex) on the machine that runs the pane.
 
+## When the last viewer leaves
+
+With a compatible screensaver.rex watcher, a new Hubble HD idle flight pauses after ten seconds without an attached Rex app. The last image stays in place. Reconnecting resumes the camera. A hidden app can stay attached. Set `pause_unseen = false` in screensaver.rex to keep playing. Manual launches and `sessions = "all"` are unaffected. Both the Rust binary and its Lua registration must support pausing. The v0.1.0 binary keeps rendering.
+
 ## Choose the host
 
 Choose the archive for the machine that will run Hubble. An iPad viewing a Mac session uses the Mac binary. The folder name includes the source revision and Rust target. `BUILD.txt` gives the full revision.

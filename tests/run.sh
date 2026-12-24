@@ -29,6 +29,7 @@ if [ "$#" -eq 1 ] && [ "$1" = --rust ]; then
   trial() {
     python3 tests/terminal.py --rust --pane 128x36x8x16 "$@" || failed=1
   }
+  python3 tests/pause.py || failed=1
   trial --seconds 1.5 --signal INT mode=filtered format=png8 scale=0.375
   trial --seconds 1.5 --signal TERM mode=dense
   trial --seconds 1.5 --signal HUP mode=filtered scene=pass format=auto scale=0.375

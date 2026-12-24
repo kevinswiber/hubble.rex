@@ -373,7 +373,7 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**First, avoid rendering after the last viewer leaves.** [The Mac and Windows checks](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a real Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. Next, test an opt-in observer in screensaver.rex that counts connected apps per session and logs when it would pause and resume. Check short reconnects and concurrent viewers before changing renderer behavior. Keep OS window visibility separate from Rex layer state.
+**First, avoid rendering after the last viewer leaves.** [The Mac and Windows checks](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a real Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. The [cooperative pause prototype](unseen.md#cooperative-pause-experiment) brought both private servers and renderers below CPU counter resolution with simulated disconnects. The [real app tests](unseen.md#real-connections-with-the-default-enabled) verified pause and resume on both hosts and dismissal after reconnect. The candidate enables this for cooperative commands by default. A [quick Mac reconnect and resize](unseen.md#quick-return-and-resize) passed at the sender. Measure time to first visible frame with client telemetry or a recording if a user sees a delayed return. Keep OS window visibility separate from Rex layer state.
 
 | Proposed milestone | Work and decision criteria |
 | --- | --- |

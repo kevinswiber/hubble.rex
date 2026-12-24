@@ -14,6 +14,7 @@ mod overlay;
 mod paint;
 mod palette;
 mod pass;
+mod pause;
 mod present;
 #[cfg(test)]
 mod quality;

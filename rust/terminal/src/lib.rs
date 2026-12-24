@@ -278,6 +278,7 @@ fn dismisses(event: &Event, elapsed: Duration) -> bool {
 /// Schedule against elapsed time. After a stall, skip expired ticks instead of
 /// replaying them. Keyboard and mouse input can wake a saver between ticks.
 pub struct Clock {
+    opened: Instant,
     start: Instant,
     next: Instant,
     period: Duration,
@@ -294,6 +295,7 @@ impl Clock {
         let start = Instant::now();
         Ok(Self {
             start,
+            opened: start,
             next: start,
             period: Duration::from_secs_f64(1.0 / f64::from(fps)),
             screen,
@@ -316,7 +318,18 @@ impl Clock {
         if let Event::Resize(..) = event {
             self.observe_screen(Screen::current()?);
         }
-        Ok(dismisses(&event, self.start.elapsed()))
+        Ok(dismisses(&event, self.opened.elapsed()))
+    }
+
+    /// Keep consuming input and resize events without advancing the animation
+    /// or accumulating expired ticks. Returns true on dismissal.
+    pub fn hold(&mut self, timeout: Duration) -> io::Result<bool> {
+        let began = Instant::now();
+        let wake = self.input(timeout)?;
+        let held = began.elapsed();
+        self.start += held;
+        self.next += held;
+        Ok(wake)
     }
 
     /// Check input between complete graphics commands on a slow writer.
@@ -457,6 +470,7 @@ mod tests {
         let start = Instant::now();
         Clock {
             start,
+            opened: start,
             next: start,
             period: Duration::from_secs_f64(1. / 60.),
             screen: Screen {

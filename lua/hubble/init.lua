@@ -396,7 +396,7 @@ function M.savers(into)
     for _, name in ipairs(names) do
       command[#command + 1] = name .. "=" .. M.options.settings[name]
     end
-    savers["hubble-hd"] = { title = "Hubble HD", command = command }
+    savers["hubble-hd"] = { title = "Hubble HD", command = command, pause_file = M.options.rust and true or nil }
   end
   return savers
 end

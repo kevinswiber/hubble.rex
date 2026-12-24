@@ -62,6 +62,7 @@ test("names hubble-hd as a command for the LuaJIT it is given", function()
   local savers = hubble.savers()
   eq(savers.hubble.path, hubble.saver)
   eq(savers.hubble.command, nil)
+  eq(savers["hubble-hd"].pause_file, nil)
   eq(#savers["hubble-hd"].command, 2)
   eq(savers["hubble-hd"].command[1], "/somewhere/luajit")
   eq(savers["hubble-hd"].command[2], hubble.script)
@@ -122,6 +123,7 @@ test("the Clutch example keeps the character saver when Rust setup fails", funct
     eq(spec.opts.rust, spec.dir .. "/rust/target/release/hubble-hd" .. (windows and ".exe" or ""))
     spec.opts.rust = path
     spec.config(spec, spec.opts)
+    eq(rust.savers()["hubble-hd"].pause_file, true)
     local command = rust.savers()["hubble-hd"].command
     eq(command[1], path)
     eq(table.concat(command, " ", 2), windows and "scene=field fps=30 trust=1" or "scene=field")

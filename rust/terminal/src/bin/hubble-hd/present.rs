@@ -400,6 +400,8 @@ pub fn run(
     let mut display = Display::default();
     let mut spare = Vec::new();
     let mut clock = Clock::new(config.fps)?;
+    let mut pause = crate::pause::Pause::from_env();
+    let mut held = Duration::ZERO;
     let on_grid = config.mode == Mode::Filtered && config.mbps == 0.;
     let paced = config.mode == Mode::Filtered && config.mbps > 0.;
     let mut first_pose = None;
@@ -427,28 +429,54 @@ pub fn run(
     };
     // One worker job at most. While a replacement arrives in bands, hold
     // just that replacement and keep projecting the two visible layers.
-    while let Some((elapsed, screen)) = clock.tick_with_resize(|screen, left| {
-        // A fixed-rate composite is already being painted for this
-        // deadline. Repaint that same pose at the new size while we still
-        // have time. Consume the old result before submitting another job.
-        // Late changes still go through the usual stale-frame check.
-        if on_grid
-            && config.adaptive == Adaptive::Off
-            && busy
-            && first_pose.is_some()
-            && missed_releases == 0
-            && viewport != screen.pixels
-        {
-            let grace = (left / 2).min(Duration::from_millis(5));
-            if let Some(result) = take_frame(&ready, grace, &mut stats)? {
-                let mut frame = result?;
-                viewport = screen.pixels;
-                frame.request.viewport = viewport;
-                submit(frame.request, &mut frame.bytes)?;
+    'flight: loop {
+        // Hold the last placement. At most one outstanding paint can finish.
+        // Keep seconds= a wall-time limit even while the camera is stopped.
+        while stats.batches > 0 && pause.requested() {
+            #[cfg(unix)]
+            if closing.requested() {
+                break 'flight;
             }
+            let mut wait = crate::pause::CHECK;
+            if let Some(limit) = config.duration {
+                let remaining = limit.saturating_sub(clock.current().0 + held);
+                if remaining.is_zero() {
+                    stats.limit_reached = true;
+                    break 'flight;
+                }
+                wait = wait.min(remaining);
+            }
+            let began = Instant::now();
+            if clock.hold(wait)? {
+                break 'flight;
+            }
+            held += began.elapsed();
         }
-        Ok(())
-    })? {
+        let Some((elapsed, screen)) = clock.tick_with_resize(|screen, left| {
+            // A fixed-rate composite is already being painted for this
+            // deadline. Repaint that same pose at the new size while we still
+            // have time. Consume the old result before submitting another job.
+            // Late changes still go through the usual stale-frame check.
+            if on_grid
+                && config.adaptive == Adaptive::Off
+                && busy
+                && first_pose.is_some()
+                && missed_releases == 0
+                && viewport != screen.pixels
+            {
+                let grace = (left / 2).min(Duration::from_millis(5));
+                if let Some(result) = take_frame(&ready, grace, &mut stats)? {
+                    let mut frame = result?;
+                    viewport = screen.pixels;
+                    frame.request.viewport = viewport;
+                    submit(frame.request, &mut frame.bytes)?;
+                }
+            }
+            Ok(())
+        })?
+        else {
+            break;
+        };
         #[cfg(unix)]
         if closing.requested() {
             break;
@@ -463,7 +491,7 @@ pub fn run(
             && (busy || pending.is_some())
             && elapsed < due
             && due < slot + period
-            && config.duration.is_none_or(|limit| due < limit)
+            && config.duration.is_none_or(|limit| due + held < limit)
         {
             if clock.wait_until(due)?.is_none() {
                 break;
@@ -474,7 +502,7 @@ pub fn run(
         };
         // Check before waiting for shared data or skipping an adaptive tick.
         // Follow the normal wake path to release images and restore the TTY.
-        if config.duration.is_some_and(|limit| elapsed >= limit) {
+        if config.duration.is_some_and(|limit| elapsed + held >= limit) {
             stats.limit_reached = true;
             break;
         }
