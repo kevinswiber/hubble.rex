@@ -60,6 +60,32 @@ def per(rows, top, bottom):
     return (rows[-1][top] - rows[0][top]) / (rows[-1][bottom] - rows[0][bottom])
 
 
+def power_source(readings):
+    """Only claim a source if every sampled reading identifies it."""
+    states = [entry["battery"].get("ExternalConnected") for entry in readings]
+    if any(v is True for v in states) and any(v is False for v in states):
+        return "transition"
+    if not states or any(type(state) is not bool for state in states):
+        return "unknown"
+    return "ac" if states[0] else "battery"
+
+
+def power_minute(record):
+    """Use just the complete minute bracketed by a flight on one power source."""
+    readings = record["readings"]
+    source = power_source(readings)
+    start = record["meta"].get("minute_from")
+    if start is None or source not in ("ac", "battery"):
+        return source, None
+    minutes = {entry["battery"]["UpdateTime"]: entry["battery"] for entry in readings}
+    opened, closed = minutes.get(start), minutes.get(start + 60)
+    if not opened or not closed:
+        return source, None
+    count = closed["SystemLoadAccumulatorCount"] - opened["SystemLoadAccumulatorCount"]
+    load = closed["AccumulatedSystemLoad"] - opened["AccumulatedSystemLoad"]
+    return source, load / count / 1e3 if count > 0 and load >= 0 else None
+
+
 def flight(runs, label):
     """One flight's row, its one-second rows, its samples and its readings."""
     samples = table(runs / f"{label}.samples.csv")
@@ -93,19 +119,7 @@ def flight(runs, label):
     compositor = between("start", "end", lambda e: e["compositor_cpu_s"]) / span
     pipeline = sum(rate(whole, f"{who}_cpu_ns") for who in PROCESSES) / 100
 
-    # The battery closes a mean of the system's load once a minute. Use the minute the flight
-    # was timed to cover.
-    minutes = {entry["battery"]["UpdateTime"]: entry["battery"] for entry in record["readings"]}
-    opened = minutes.get(meta.get("minute_from"))
-    closed = minutes.get(meta.get("minute_from", 0) + 60)
-    system_w = None
-    if opened and closed:
-        system_w = (
-            (closed["AccumulatedSystemLoad"] - opened["AccumulatedSystemLoad"])
-            / (closed["SystemLoadAccumulatorCount"] - opened["SystemLoadAccumulatorCount"])
-            / 1e3
-        )
-
+    power, system_w = power_minute(record)
     row = {
         "label": label,
         "setting": "phone" if "format=png8" in meta["settings"] else "desktop",
@@ -125,6 +139,8 @@ def flight(runs, label):
         "gpu_w": gpu_watts("start", "end"),
         "idle_gpu_w": gpu_watts("idle_start", "idle_end"),
         "system_w": system_w,
+        "power": power,
+        "target_fps": summary.get("target_fps", "unknown"),
         # The saver's GPU time counts from its launch.
         "saver_gpu_pct": (read["end"]["gpu_ns"]["saver"] or 0) / 1e7 / (read["end"]["t_us"] / 1e6),
         "app_gpu_pct": gpu_share("start", "end", "app"),
@@ -184,7 +200,7 @@ COLUMNS = (
     "server_ginstr_s app_ginstr_s saver_gcycles_s server_gcycles_s app_gcycles_s saver_ghz "
     "server_ghz app_ghz saver_pcore_share server_pcore_share app_pcore_share saver_peak_mib "
     "saver_footprint_mib"
-).split() + EXIT + ["front"]
+).split() + EXIT + ["front", "power", "target_fps"]
 
 
 def text(value):
@@ -228,16 +244,17 @@ def main():
     save(args.out / f"{args.name}-samples.csv", ["run", "phase", *SAMPLES], raw)
     save(args.out / f"{args.name}-readings.csv", READINGS, readings)
 
-    print("\t".join(("series", "setting", "gpu", "flights", *MEANS)))
+    keys = ("series", "setting", "gpu", "power", "target_fps")
+    print("\t".join((*keys, "flights", *MEANS)))
     groups = {}
     for row in totals:
-        groups.setdefault((row["series"], row["setting"], row["gpu"]), []).append(row)
-    for (series, setting, gpu), rows in groups.items():
+        groups.setdefault(tuple(row[key] for key in keys), []).append(row)
+    for group, rows in groups.items():
         cells = []
         for key in MEANS:
             values = [row[key] for row in rows if row[key] is not None]
             cells.append(f"{statistics.mean(values):.3f}" if values else "")
-        print("\t".join((str(series), setting, gpu, str(len(rows)), *cells)))
+        print("\t".join((*map(str, group), str(len(rows)), *cells)))
 
 
 if __name__ == "__main__":

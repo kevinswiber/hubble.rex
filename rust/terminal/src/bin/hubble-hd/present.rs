@@ -399,7 +399,10 @@ pub fn run(
     let mut stats = Stats::default();
     let mut display = Display::default();
     let mut spare = Vec::new();
-    let mut clock = Clock::new(config.fps)?;
+    let mut power = crate::power::Power::new(config.battery, config.fps);
+    power.poll();
+    stats.effective_fps = power.fps;
+    let mut clock = Clock::new(power.fps)?;
     let mut pause = crate::pause::Pause::from_env();
     let mut held = Duration::ZERO;
     let on_grid = config.mode == Mode::Filtered && config.mbps == 0.;
@@ -452,6 +455,9 @@ pub fn run(
             }
             held += began.elapsed();
         }
+        // Read the source before sleeping, outside the presentation deadline.
+        // The queued image already targets this tick. Only retime its successor.
+        let changed = config.battery && power.poll();
         let Some((elapsed, screen)) = clock.tick_with_resize(|screen, left| {
             // A fixed-rate composite is already being painted for this
             // deadline. Repaint that same pose at the new size while we still
@@ -482,6 +488,16 @@ pub fn run(
             break;
         }
         let slot = clock.scheduled();
+        let incoming_fps = stats.effective_fps;
+        if changed {
+            clock.set_fps(power.fps)?;
+            stats.effective_fps = power.fps;
+            stats.battery_changes += 1;
+            if let Some(rate) = &mut cadence {
+                rate.set_period(clock.period());
+                display.next_adaptive_frame = Duration::ZERO;
+            }
+        }
         let period = clock.period();
         // If the budget opens inside this tick, wake at the deadline
         // instead of spending another whole period on the previous image.
@@ -511,10 +527,10 @@ pub fn run(
         };
         stats.ticks += 1;
         if let Some(timing) = &mut summary {
-            timing.tick(stats.ticks, slot, clock.period());
+            timing.tick(clock.deadlines() - stats.ticks, incoming_fps);
         }
         if config.trace {
-            stats.trace_tick(elapsed, slot, clock.period());
+            stats.trace_tick(elapsed, slot, clock.deadlines() - stats.ticks);
         }
         // The timer is normally checked at each tick. If this last tick
         // cannot place its image before the limit, don't start an upload.

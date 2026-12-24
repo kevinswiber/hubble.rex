@@ -92,6 +92,20 @@ The [LuaJIT settings](luajit.md#settings) describe the same visual controls. The
 
 Scene-specific numbers are clamped to these ranges. `group` and `stars` round down and `detail` rounds to the nearest level. The shared command controls, including `speed`, `scale` and `fps`, reject out-of-range values. `seconds`, `--stats`, `--trace` and the [`--mark-poses` diagnostic](pose-tracking.md) are for direct commands. The Lua launcher selects the field and its required Filtered mode.
 
+## Automatic battery cap
+
+Use a matching v0.3.0 or newer binary and Lua launcher. Leave this key out when using v0.2.0 or earlier.
+
+```fish
+./rust/target/release/hubble-hd scene=field fps=60 battery=1 --stats
+```
+
+In Rex, add `battery = 1` to the Rust launcher's `settings` table. With Clutch, use `opts.settings` in the Hubble spec. Omit the key or set it to zero to disable it.
+
+On macOS and Windows, Hubble checks power on the **rendering host** at startup and about every two seconds during playback. Unplugging caps the requested rate at 30 Hz. Reconnecting restores the configured rate. Rates at or below 30 Hz need no checks. An unknown reading keeps the last rate, starting with the configured rate. Other platforms keep the configured rate.
+
+The cap preserves resolution, density, camera speed and the current flight. Adaptive feedback and bandwidth limits can slow delivery further. With `--stats`, `target_fps` is the configured rate, `effective_fps` is the final clock rate and `battery_changes` counts changes after startup. For a mixed-rate trace, inspect the differences in `scheduled_us` and `pose_us` directly. Fixed-rate analysis assumes a single frame grid. See the [power and motion measurements](energy.md).
+
 ## Rate and transfer
 
 - **For less memory**, start with `detail=0`. This changes the large textures and the fine structure of their stars. It keeps the frame dimensions and the same camera path.

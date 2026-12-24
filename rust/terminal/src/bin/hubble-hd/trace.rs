@@ -85,6 +85,8 @@ pub struct Stats {
     pub write_over: u64,
     pub budget_over: u64,
     pub skipped_ticks: u64,
+    pub battery_changes: u64,
+    pub effective_fps: u32,
     /// Simulation time of the most recently placed Filtered composite.
     pub pose_us: u64,
     /// Follows the same placement as pose_us, including on a resize.
@@ -104,12 +106,6 @@ pub struct Stats {
     pub encode_cpu: Duration,
     pub write_cpu: Duration,
     pub gpu: GpuStats,
-}
-
-// The first slot is zero. Use the unrounded period to count deadlines
-// passed over by the clock, independently of intentional adaptive skips.
-fn expired_ticks(tick: u64, slot: Duration, period: Duration) -> u64 {
-    (slot.as_nanos() / period.as_nanos()) as u64 + 1 - tick
 }
 
 /// Counters sampled at the end of a synchronized terminal update.
@@ -206,9 +202,10 @@ impl Summary {
         }
     }
 
-    pub fn tick(&mut self, tick: u64, slot: Duration, period: Duration) {
+    pub fn tick(&mut self, expired: u64, target_fps: u32) {
         self.tick_start = self.start.elapsed();
-        self.expired = expired_ticks(tick, slot, period);
+        self.target_fps = target_fps;
+        self.expired = expired;
     }
 
     pub fn sent(&mut self, tick: u64, resizes: u64, replacement: bool, write: Duration) {
@@ -253,10 +250,10 @@ impl Stats {
         };
     }
 
-    pub fn trace_tick(&mut self, wake: Duration, slot: Duration, period: Duration) {
+    pub fn trace_tick(&mut self, wake: Duration, slot: Duration, expired: u64) {
         self.wake_us = wake.as_micros() as u64;
         self.scheduled_us = slot.as_micros() as u64;
-        self.expired_ticks = expired_ticks(self.ticks, slot, period);
+        self.expired_ticks = expired;
     }
 
     pub fn report(
@@ -326,7 +323,7 @@ impl Stats {
                 "gap_end_ms={:.3} gap_empty_ticks={} gap_expired={} ",
                 "gap_work_ms={:.3} gap_write_ms={:.3} gap_next_ms={} ",
                 "gap_resizes={} gap_shm_waits={} expired_ticks={} shm_waits={} {}",
-                "pane_px={}x{} resizes={} limit_reached={} seed={} {}format={}"
+                "pane_px={}x{} resizes={} limit_reached={} seed={} {}{}format={}"
             ),
             self.ticks,
             self.batches,
@@ -359,7 +356,7 @@ impl Stats {
             sender.hz(self.batches),
             ms(sender.max_gap()),
             sender.gt25,
-            summary.target_fps,
+            config.fps,
             sender.late,
             ms(after.at),
             (after.tick - before.tick).saturating_sub(1),
@@ -377,6 +374,14 @@ impl Stats {
             self.resizes,
             u8::from(self.limit_reached),
             config.seed,
+            if config.battery {
+                format!(
+                    "battery_changes={} effective_fps={} ",
+                    self.battery_changes, self.effective_fps
+                )
+            } else {
+                String::new()
+            },
             match config.palette {
                 crate::palette::PaletteKind::Standard => "",
                 crate::palette::PaletteKind::Compact => "palette=compact ",
@@ -493,6 +498,20 @@ mod tests {
     }
 
     #[test]
+    fn lateness_tracks_the_rate_of_the_incoming_interval() {
+        let mut summary = Summary::start(true, 60);
+        for (index, (ms, fps, late)) in [(0, 60, 0), (17, 60, 0), (51, 30, 0), (85, 60, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            summary.tick(0, fps);
+            summary.record(index as u64 + 1, 0, true, Duration::from_millis(ms));
+            assert_eq!(summary.sender.late, late);
+            assert_eq!(summary.fresh.as_ref().unwrap().late, late);
+        }
+    }
+
+    #[test]
     fn sender_rate_excludes_startup_and_counts_only_completed_intervals() {
         let mut summary = Summary::start(false, 60);
         assert!(summary.fresh.is_none());
@@ -564,7 +583,7 @@ mod tests {
         for (tick, slot, resizes, waits) in
             [(3, 3, 0, 0), (5, 5, 1, 1), (9, 11, 1, 3), (10, 12, 2, 3)]
         {
-            summary.tick(tick, slot * period, period);
+            summary.tick(u64::from(slot) + 1 - tick, 60);
             summary.shm_waits = waits;
             summary.record(tick, resizes, true, slot * period);
         }
@@ -671,7 +690,8 @@ mod tests {
             };
             let period = Duration::from_millis(10);
             let slot = period * i as u32;
-            stats.trace_tick(slot + Duration::from_micros(500), slot, period);
+            // The first sample is at slot one, after missing the zero deadline.
+            stats.trace_tick(slot + Duration::from_micros(500), slot, 1);
             trace.record(slot + Duration::from_millis(2), screen, stats, i / 2);
         }
         trace.finish(&Stats {

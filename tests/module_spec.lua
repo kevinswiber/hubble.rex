@@ -333,6 +333,8 @@ test("Rust checks its own settings before opening a pane", function()
   local function check(settings)
     rust.setup({ rust = binary, settings = settings })
   end
+  check({ battery = 1 })
+  eq(rust.savers()["hubble-hd"].command[3], "battery=1")
   check({ gpu = 1 })
   eq(rust.savers()["hubble-hd"].command[2], "scene=field")
   eq(rust.savers()["hubble-hd"].command[3], "gpu=1")
@@ -355,6 +357,7 @@ test("Rust checks its own settings before opening a pane", function()
     trust = { 2, -1 },
     gpu = { 0.1, 2 },
     adaptive = { 0.1, 2 },
+    battery = { -1, 0.5, 2 },
     format = { "jpeg", false },
   }) do
     for _, value in ipairs(values) do

@@ -1,6 +1,8 @@
 //! A terminal and a clock for command screensavers. The application owns the
 //! scene and all image IDs. Only the foreground thread writes to the terminal.
 mod cadence;
+mod power;
+pub use power::on_battery;
 #[cfg(windows)]
 mod console;
 pub use cadence::{Adjustment, Cadence};
@@ -281,6 +283,7 @@ pub struct Clock {
     opened: Instant,
     start: Instant,
     next: Instant,
+    deadlines: u64,
     period: Duration,
     screen: Screen,
     resizes: u64,
@@ -288,19 +291,41 @@ pub struct Clock {
 
 impl Clock {
     pub fn new(fps: u32) -> io::Result<Self> {
-        if !(1..=1000).contains(&fps) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid fps"));
-        }
+        let period = Self::interval(fps)?;
         let screen = Screen::current()?;
         let start = Instant::now();
         Ok(Self {
             start,
             opened: start,
             next: start,
-            period: Duration::from_secs_f64(1.0 / f64::from(fps)),
+            deadlines: 0,
+            period,
             screen,
             resizes: 0,
         })
+    }
+
+    fn interval(fps: u32) -> io::Result<Duration> {
+        if !(1..=1000).contains(&fps) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid fps"));
+        }
+        Ok(Duration::from_secs_f64(1.0 / f64::from(fps)))
+    }
+
+    /// Change the spacing after the current tick. Anchor the new grid at the
+    /// last scheduled pose, independent of wake jitter and time spent paused.
+    pub fn set_fps(&mut self, fps: u32) -> io::Result<()> {
+        let period = Self::interval(fps)?;
+        if self.deadlines != 0 {
+            self.next = self.start + self.scheduled() + period;
+        }
+        self.period = period;
+        Ok(())
+    }
+
+    /// Deadlines through the most recent tick, including those missed.
+    pub fn deadlines(&self) -> u64 {
+        self.deadlines
     }
 
     fn observe_screen(&mut self, screen: Screen) {
@@ -391,7 +416,9 @@ impl Clock {
 
     fn advance(&mut self, now: Instant) -> Duration {
         let elapsed = now.duration_since(self.start);
-        let offset = elapsed.as_nanos() % self.period.as_nanos();
+        let late = now.duration_since(self.next).as_nanos();
+        self.deadlines += 1 + (late / self.period.as_nanos()) as u64;
+        let offset = late % self.period.as_nanos();
         self.next = now + self.period - Duration::from_nanos(offset as u64);
         elapsed
     }
@@ -472,6 +499,7 @@ mod tests {
             start,
             opened: start,
             next: start,
+            deadlines: 0,
             period: Duration::from_secs_f64(1. / 60.),
             screen: Screen {
                 cells: [80, 24],
@@ -516,6 +544,27 @@ mod tests {
             Some(clock.screen)
         );
         assert_eq!(clock.next, next);
+    }
+
+    #[test]
+    fn rate_changes_do_not_rebase_the_camera_or_count_false_expirations() {
+        let mut clock = test_clock();
+        let start = clock.start;
+        let fast = clock.period();
+        clock.advance(start);
+        clock.advance(start + fast + Duration::from_millis(2));
+        clock.set_fps(30).unwrap();
+        let slow = clock.period();
+        assert_eq!(clock.scheduled(), fast);
+        assert_eq!(clock.next, start + fast + slow);
+        clock.advance(start + fast + 2 * slow);
+        assert_eq!(clock.deadlines(), 4);
+        clock.set_fps(60).unwrap();
+        clock.advance(start + 2 * fast + 2 * slow);
+        assert_eq!(clock.scheduled(), 2 * fast + 2 * slow);
+        assert_eq!(clock.deadlines(), 5);
+        assert!(clock.set_fps(0).is_err());
+        assert_eq!(clock.period(), fast);
     }
 
     #[test]

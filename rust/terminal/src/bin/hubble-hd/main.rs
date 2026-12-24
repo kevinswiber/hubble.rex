@@ -15,6 +15,7 @@ mod paint;
 mod palette;
 mod pass;
 mod pause;
+mod power;
 mod present;
 #[cfg(test)]
 mod quality;

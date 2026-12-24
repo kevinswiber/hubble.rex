@@ -1,4 +1,4 @@
-"""Observe one new managed Hubble idle flight. Never change Rex or its viewers."""
+"""Observe a fresh batch of managed Hubble idle flights. Never change Rex or its viewers."""
 import argparse
 from datetime import datetime
 import hashlib
@@ -36,17 +36,25 @@ def processes():
 
 
 class Cycle:
-    """Require a single fresh session so the PID and lease are unambiguous."""
-    def __init__(self, pair):
-        self.pair = pair
-        self.start = self.session = self.count = self.zero = self.block = None
-        self.released = False
-        self.single = None
+    """One watcher launch, with the same viewer sequence in each session."""
+    def __init__(self, pair, sessions):
+        self.pair, self.sessions = pair, sessions
+        self.start = False
+        self.counts = {}
+        self.requests = set()
+        self.releases = set()
+        self.single = self.zero = None
+
+    @property
+    def count(self):
+        if len(self.counts) == self.sessions and len(set(self.counts.values())) == 1:
+            return next(iter(self.counts.values()))
+        return None
 
     def event(self, line):
         if "idle: started " in line:
-            if self.start or not line.endswith("idle: started hubble-hd in 1 session(s)"):
-                raise SystemExit("Expected one new Hubble flight in a single session")
+            if self.start or not line.endswith(f"idle: started hubble-hd in {self.sessions} session(s)"):
+                raise SystemExit("Unexpected idle batch or session count")
             self.start = True
         if not self.start:
             return
@@ -56,94 +64,125 @@ class Cycle:
         view = re.search(r"viewers (\S+) apps=(\S+)", line)
         if view:
             session, total = view.groups()
-            if total == "unknown" or self.session not in (None, session):
+            if total == "unknown" or (session not in self.counts and len(self.counts) == self.sessions):
                 raise SystemExit("Ambiguous viewer state")
             new = int(total)
-            if self.count is None and new != (2 if self.pair else 1):
+            if session not in self.counts and new != (2 if self.pair else 1):
                 raise SystemExit("Unexpected starting viewer count")
-            if new == 1 and self.count == 2:
-                self.single = stamp
+            self.counts[session] = new
+            if not self.zero and new > 1:
+                # Rex may replace a viewer process during the one-viewer sample.
+                # The next 2 -> 1 transition needs its own full grace interval.
+                self.single = None
             if new == 0:
                 if self.pair and (self.single is None or (stamp - self.single).total_seconds() < 10):
                     raise SystemExit("Keep one viewer attached for at least ten seconds")
                 if self.zero:
                     raise SystemExit("Repeated disconnect")
-                self.zero = stamp
-            elif self.zero and not self.block:
+                if self.count == 0:
+                    self.zero = stamp
+            elif self.zero and len(self.requests) != self.sessions:
                 raise SystemExit("Viewer returned before the pause")
-            self.session, self.count = session, new
+            elif self.count == 1 and self.single is None:
+                self.single = stamp
         if "requesting pause for " in line:
-            if self.count != 0 or self.block or (stamp - self.zero).total_seconds() < 10:
+            block = line.split()[-1]
+            if (self.count != 0 or block in self.requests or len(self.requests) == self.sessions
+                    or (stamp - self.zero).total_seconds() < 10):
                 raise SystemExit("Unexpected or early pause")
-            self.block = line.split()[-1]
+            self.requests.add(block)
         if "releasing pause for " in line:
-            if not self.count or line.split()[-1] != self.block:
+            block = line.split()[-1]
+            if not any(self.counts.values()) or block not in self.requests or block in self.releases:
                 raise SystemExit("Unexpected resume")
-            self.released = True
+            self.releases.add(block)
 
 
-def monitor(log, exe, pair, timeout):
+def rates(first, now, cpu):
+    start, counters = first
+    return {pid: 100 * (cpu[pid] - value) / (now - start) for pid, value in counters.items()}
+
+
+def report(label, values):
+    print(label, ", ".join(f"PID {pid} {value:.2f}%" for pid, value in values.items()), flush=True)
+
+
+def monitor(log, exe, pair, timeout, sessions=1):
     if list(processes()) or list(log.parent.glob("pause-*")):
         raise SystemExit("Dismiss existing flights and check for stale pause files first")
     end = time.monotonic() + timeout
-    cycle = Cycle(pair)
-    pid = before = held = resumed = None
+    cycle = Cycle(pair, sessions)
+    pids = before = held = resumed = sampled_since = None
     announced = False
-    active = paused = False
-    active_pct = paused_pct = 0.0
+    active = paused = {}
     with log.open(encoding="utf-8") as stream:
         stream.seek(0, 2)
-        print("Waiting for one new idle flight. Leave the host idle.", flush=True)
+        print("Waiting for idle. Leave the host idle.", flush=True)
         while time.monotonic() < end:
+            time.sleep(0.5)
             for line in stream:
                 cycle.event(line.rstrip())
-            if cycle.start:
-                rows = list(processes())
-                if not rows and pid is None:
-                    time.sleep(0.5)
+            if not cycle.start:
+                continue
+            rows = list(processes())
+            if any(path != exe for _, path, _ in rows):
+                raise SystemExit("Wrong executable")
+            cpu = {pid: value for pid, _, value in rows}
+            if pids is None and len(cpu) < sessions:
+                continue
+            if len(cpu) != sessions or (pids is not None and pids != set(cpu)):
+                raise SystemExit("Unexpected flight count or PID changed")
+            pids = set(cpu)
+            now = time.monotonic()
+            leases = list(log.parent.glob("pause-*"))
+            # Process enumeration can take a second on Windows. Read events
+            # that arrived during it before interpreting the lease count.
+            for line in stream:
+                cycle.event(line.rstrip())
+            if not cycle.requests:
+                if pair and cycle.count == 2 and not announced:
+                    print("Two viewers. Disconnect one and leave the other connected.", flush=True)
+                    announced = True
+                if leases:
+                    raise SystemExit("Unexpected pause file")
+                if not cycle.zero and sampled_since != cycle.single:
+                    sampled_since = cycle.single
+                    active, before = {}, None
+                if cycle.count == 1 and before is None:
+                    before = now, cpu
+                if before and not active and now - before[0] >= (11 if pair else 3):
+                    active = rates(before, now, cpu)
+                    report("Active CPU", active)
+                    if cycle.count != 1 or min(active.values()) <= 1:
+                        raise SystemExit("No single-viewer rendering evidence")
+                    print("Active. Disconnect the last viewer and wait for the resume prompt.", flush=True)
+            elif not cycle.releases:
+                if len(cycle.requests) < sessions:
                     continue
-                if len(rows) != 1 or rows[0][1] != exe or pid not in (None, rows[0][0]):
-                    raise SystemExit("Wrong executable, multiple flights or PID changed")
-                pid, _, cpu = rows[0]
-                now = time.monotonic()
-                leases = list(log.parent.glob("pause-*"))
-                if not cycle.block:
-                    if pair and cycle.count == 2 and not announced:
-                        print("Two viewers. Disconnect one and leave the other connected.", flush=True)
-                        announced = True
-                    if leases:
-                        raise SystemExit("Unexpected pause file")
-                    if cycle.count == 1 and before is None:
-                        before = now, cpu
-                    if before and not active and now - before[0] >= (11 if pair else 3):
-                        active_pct = 100 * (cpu - before[1]) / (now - before[0])
-                        if cycle.count != 1 or active_pct <= 1:
-                            raise SystemExit("No single-viewer rendering evidence")
-                        active = True
-                        print("Active. Disconnect the last viewer and wait for the resume prompt.", flush=True)
-                elif not cycle.released:
-                    if not active or len(leases) != 1:
-                        raise SystemExit("Missing active sample or pause file")
-                    if held is None:
-                        held = now, cpu
-                    if not paused and now - held[0] >= 5:
-                        elapsed = now - held[0]
-                        paused_pct = 100 * (cpu - held[1]) / elapsed
-                        if not 0 <= paused_pct < min(5, active_pct / 2):
-                            raise SystemExit(f"Unexpected paused CPU {paused_pct:.2f}%")
-                        paused = True
-                        print(f"Paused CPU {paused_pct:.2f}% of one core over {elapsed:.1f}s. Reconnect now.", flush=True)
-                else:
-                    if not paused or leases:
-                        raise SystemExit("Missing paused sample or leftover pause file")
-                    if resumed is None:
-                        resumed = now, cpu
-                    if now - resumed[0] >= 3:
-                        if 100 * (cpu - resumed[1]) / (now - resumed[0]) <= max(1, 2 * paused_pct):
-                            raise SystemExit("Insufficient CPU activity after return")
-                        print(f"PASS same pinned PID {pid}, pause and resume. Check visible motion separately.")
-                        return
-            time.sleep(0.5)
+                if not active or len(leases) != sessions:
+                    raise SystemExit("Missing active sample or pause file")
+                if held is None:
+                    held = now, cpu
+                if not paused and now - held[0] >= 5:
+                    paused = rates(held, now, cpu)
+                    report("Paused CPU", paused)
+                    if any(not 0 <= paused[i] < min(5, active[i] / 2) for i in pids):
+                        raise SystemExit("Unexpected paused CPU")
+                    print("Reconnect now.", flush=True)
+            else:
+                if cycle.requests != cycle.releases or not all(cycle.counts.values()):
+                    continue
+                if not paused or leases:
+                    raise SystemExit("Missing paused sample or leftover pause file")
+                if resumed is None:
+                    resumed = now, cpu
+                if now - resumed[0] >= 3:
+                    after = rates(resumed, now, cpu)
+                    report("Resumed CPU", after)
+                    if any(after[i] <= max(1, 2 * paused[i]) for i in pids):
+                        raise SystemExit("Insufficient CPU activity after return")
+                    print("PASS same pinned processes, pause and resume. Check visible motion separately.")
+                    return
     raise SystemExit("Timed out waiting for the idle cycle. Restore any disconnected viewers.")
 
 
@@ -152,8 +191,11 @@ def main():
     parser.add_argument("target", choices=release.TARGETS)
     parser.add_argument("--log", type=Path)
     parser.add_argument("--two-viewers", action="store_true")
+    parser.add_argument("--sessions", type=int, default=1, help="expected attached sessions")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
+    if args.sessions < 1:
+        parser.error("Expected at least one session")
     if sys.platform != ("win32" if "windows" in args.target else "darwin"):
         parser.error("Use the matching Mac or Windows host")
     if WINDOWS:
@@ -167,7 +209,7 @@ def main():
     if hashlib.sha256(exe.read_bytes()).hexdigest() != digest:
         raise SystemExit("Installed binary differs from checkout pin")
     print(f"Verified {tag} {args.target}", flush=True)
-    monitor(args.log or state / "screensaver/watcher.log", exe, args.two_viewers, args.timeout)
+    monitor(args.log or state / "screensaver/watcher.log", exe, args.two_viewers, args.timeout, args.sessions)
 
 
 if __name__ == "__main__":

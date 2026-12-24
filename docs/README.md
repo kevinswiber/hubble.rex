@@ -20,6 +20,7 @@ Start with the [development guide](development.md) for the source map, build com
 | --- | --- |
 | Why does the renderer work this way? | [Rendering decisions](rendering-decisions.md) and [controlled flights](rust-flight.md) |
 | Does an unseen saver keep drawing? | [Idle sessions and viewer visibility](unseen.md) |
+| How should we compare AC and battery use? | [Energy measurements and trial design](energy.md) |
 | Where does the CPU time go? | [Full flights in Rex](rex-complete.md) and [profiling](rex-profile.md) |
 | When does GPU painting help? | [GPU trial](gpu-trial.md) and [pipeline measurements](gpu-pipeline.md) |
 | How can Hubble respond to load? | [Backpressure](field-pressure.md) and [adaptive controls](rust-field.md#rate-and-transfer) |

@@ -74,6 +74,14 @@ impl Cadence {
         if r.active { fade } else { 1. - fade }
     }
 
+    /// Discard pressure samples from the previous base rate. Keep any
+    /// existing relief and its fade until feedback supports recovery.
+    pub fn set_period(&mut self, period: Duration) {
+        assert!(!period.is_zero());
+        self.period = period;
+        self.reset_samples();
+    }
+
     /// Start fresh after a resize. Permit an immediate paint at the new size
     /// without raising the rate until the machine has demonstrated headroom.
     pub fn reset_samples(&mut self) {
@@ -176,6 +184,24 @@ mod tests {
 
     const TICK: Duration = Duration::from_millis(16);
     const FAST: Option<Duration> = Some(Duration::from_millis(9));
+
+    #[test]
+    fn a_new_base_rate_preserves_relief_without_reusing_old_slots() {
+        let mut c = Cadence::new(TICK).with_lighter_frames(Duration::from_secs(1));
+        c.half = true;
+        let relief = c.relief.as_mut().unwrap();
+        relief.active = true;
+        relief.since = Some(Duration::ZERO);
+        let now = Duration::from_millis(500);
+        assert!(c.due(now));
+        let fade = c.reduction(now);
+        c.set_period(TICK * 2);
+        assert_eq!(c.reduction(now), fade);
+        assert_eq!(c.interval(), TICK * 4);
+        assert!(c.due(now + TICK * 2));
+        assert!(!c.due(now + TICK * 4));
+        assert!(c.due(now + TICK * 6));
+    }
 
     fn window(
         c: &mut Cadence,

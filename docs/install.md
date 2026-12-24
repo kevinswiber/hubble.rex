@@ -2,6 +2,10 @@
 
 The ZIP contains a standalone Rust screensaver, the matching Rex plugin, a character saver and a Clutch example. You can run it without a compiler, LuaJIT, Python or a source checkout. Use a terminal with Kitty graphics. For an idle screensaver, install [screensaver.rex](https://github.com/kevinswiber/screensaver.rex) on the machine that runs the pane.
 
+## Optional battery cap
+
+With v0.3.0, add `battery=1` to the command line or `battery = 1` to the Hubble plugin’s `settings` table. This caps playback at 30 Hz while the Mac or Windows host runs on battery and restores the configured rate on AC. Lower rates stay in effect. The Windows example already uses 30 Hz, so a higher AC rate requires changing `fps` as well. Keep `trust = 1` on Windows.
+
 ## When the last viewer leaves
 
 With a compatible screensaver.rex watcher, a new Hubble HD idle flight pauses after ten seconds without an attached Rex app. The last image stays in place. Reconnecting resumes the camera. A hidden app can stay attached. Set `pause_unseen = false` in screensaver.rex to keep playing. Manual launches and `sessions = "all"` are unaffected. Both the Rust binary and its Lua registration must support pausing. The v0.1.0 binary keeps rendering.
@@ -21,7 +25,7 @@ The Windows build needs the Microsoft Visual C++ v14 runtime. If Windows reports
 
 Use a build from a source you trust. Compare the ZIP's SHA-256 with the supplied checksum. On a Mac use `shasum -a 256` on the ZIP. In PowerShell use `Get-FileHash -Algorithm SHA256`. Extract the ZIP into a new directory and keep the whole versioned folder together. Leave your current installation in place until you have tried the new one.
 
-Check the release notes for the exact ZIP's signing and notarization status. Local Mac builds can have an ad-hoc signature. A Developer ID signature alone does not establish notarization. Gatekeeper may block an unnotarized download even when its checksum matches. Windows v0.1.0 and v0.2.0 builds are unsigned. If the OS blocks a download, build the reviewed source locally instead of disabling security checks.
+Check the release notes for the exact ZIP's signing and notarization status. Local Mac builds can have an ad-hoc signature. A Developer ID signature alone does not establish notarization. Gatekeeper may block an unnotarized download even when its checksum matches. Windows builds through v0.3.0 are unsigned. If the OS blocks a download, build the reviewed source locally instead of disabling security checks.
 
 On macOS, from the directory containing the ZIP and its matching checksum, replace `NAME` with the complete archive filename including `.zip`. Stop if verification fails.
 

@@ -113,7 +113,7 @@ end
 -- in step with it in tests/module_spec.lua. Leave defaults and clamping to the executable.
 local RUST = { settings = { only = "text", format = "text", palette = "text" }, kinds = {} }
 local RUST_NUMBERS = [[
-  adaptive companions crowd detail enter fps gas gpu group hold mbps novae pass_far pass_near place_ms
+  adaptive battery companions crowd detail enter fps gas gpu group hold mbps novae pass_far pass_near place_ms
   relief scale seed space speed stars swing through trust turn turn_at wander
 ]]
 local RUST_KINDS = [[
@@ -169,7 +169,7 @@ local function rust_number(name, n)
   if name == "gpu" and WINDOWS and n == 1 then
     error("hubble: Windows packages are CPU-only", 0)
   end
-  if name == "trust" or name == "adaptive" or name == "gpu" then
+  if name == "trust" or name == "adaptive" or name == "battery" or name == "gpu" then
     if n ~= 0 and n ~= 1 then
       error(("hubble: %s must be 0 or 1"):format(name), 0)
     end

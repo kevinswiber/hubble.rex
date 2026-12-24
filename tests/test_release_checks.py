@@ -34,7 +34,7 @@ class Public(unittest.TestCase):
 
 
 class Live(unittest.TestCase):
-    def replay(self, *, replace=False, still_busy=False, early=False, mismatch=False):
+    def replay(self, *, replace=False, still_busy=False, early=False, mismatch=False, multi=False, stuck=False, replace_viewer=False):
         # Reproduce the order of the Windows 2 -> 1 -> 0 -> 1 -> 2 cycle.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -54,29 +54,63 @@ class Live(unittest.TestCase):
                 37: "viewers session:x apps=2",
             }
 
+            if replace_viewer:
+                events[4] = "viewers session:x apps=2"
+                events[14] = "viewers session:x apps=1"
+                events.update({t + 11: events.pop(t) for t in [37, 36, 35, 27, 17]})
+            if multi:
+                events = {
+                    1: "idle: started hubble-hd in 2 session(s)",
+                    2: "viewers session:x apps=1",
+                    3: "viewers session:y apps=1",
+                    16: "viewers session:x apps=0",
+                    17: "viewers session:y apps=0",
+                    27: "requesting pause for block:a",
+                    28: "requesting pause for block:b",
+                    35: "viewers session:y apps=1",
+                    36: "releasing pause for block:b",
+                    37: "viewers session:x apps=1",
+                    38: "releasing pause for block:a",
+                }
+
             def step(_):
                 nonlocal tick
                 tick += 1
                 if tick in events:
                     with log.open("a") as f:
                         f.write(f"2026-12-23 16:52:{tick:02d} {events[tick]}\n")
-                if tick == 27:
+                if tick == (38 if replace_viewer else 27):
                     lease.touch()
-                if tick == 36:
+                if tick == (47 if replace_viewer else 36):
                     lease.unlink()
+                if multi and tick == 28:
+                    (root / "pause-second").touch()
+                if multi and tick == 38:
+                    (root / "pause-second").unlink()
 
             def processes():
                 if tick:
-                    cpu = tick / 4 if still_busy or not 27 <= tick < 36 else 6.75
+                    pause = 38 if replace_viewer else 27
+                    cpu = tick / 4 if still_busy or not pause <= tick < pause + 9 else pause / 4
                     yield 2 if replace and tick >= 36 else 1, exe, cpu
+                    if multi:
+                        yield 3, exe, (tick / 4 if stuck else cpu)
 
             with patch.object(check_idle, "processes", processes), patch.object(
                 check_idle.time, "monotonic", lambda: tick
             ), patch.object(check_idle.time, "sleep", step), contextlib.redirect_stdout(io.StringIO()):
-                check_idle.monitor(log, exe, True, 45)
+                check_idle.monitor(log, exe, not multi, 55, sessions=2 if multi else 1)
 
     def test_full_cycle(self):
         self.replay()
+
+    def test_viewer_replacement_restarts_single_viewer_sample(self):
+        self.replay(replace_viewer=True)
+
+    def test_two_sessions_must_both_pause(self):
+        self.replay(multi=True)
+        with self.assertRaisesRegex(SystemExit, "CPU"):
+            self.replay(multi=True, stuck=True)
 
     def test_detect_false_passes(self):
         for case, error in [("replace", "PID"), ("still_busy", "CPU"), ("early", "early"),

@@ -30,7 +30,7 @@ The [checker](../tools/check_public.py) installs the previous binary, rejects a 
 ### Check a live idle flight
 
 1. Follow the [managed upgrade steps](managed-install.md#update-and-recover) on each host. Verify the Hubble lockfile commit against the tag and check for an observer-capable screensaver.rex. Set one minute of idle time, Hubble HD only, window coverage, attached sessions and cooperative pausing. Leave observation-only mode off. Confirm the settings with `rex do screensaver_status --json`.
-2. Dismiss existing flights. Use one attached session on the server under test and no other Hubble processes. Run [check_idle.py](../tools/check_idle.py) from a separate control terminal, such as SSH, that stays accessible when the GUI exits. For the two-viewer test attach both apps to that same session. Keep the host idle. Do not start Hubble manually.
+2. Dismiss existing flights. Use one attached session by default and no other Hubble processes. For multiple sessions use `--sessions N` and keep the same viewer set on all N sessions. Run [check_idle.py](../tools/check_idle.py) from a separate control terminal, such as SSH, that stays accessible when the GUI exits. For the two-viewer test attach both apps to each session. Keep the host idle. Do not start Hubble manually.
 
    ```fish
    python3 -B tools/check_idle.py aarch64-apple-darwin
@@ -41,7 +41,23 @@ The [checker](../tools/check_public.py) installs the previous binary, rejects a 
 3. With two viewers, disconnect one when prompted. Wait for the single-viewer CPU sample. Disconnect the last viewer when prompted, keeping the server running. Closing a window can leave the app attached. Wait for the paused CPU report before reconnecting. Restore all viewers even if the check stops.
 4. Confirm visible motion after return, then dismiss the saver. Separately try a return within ten seconds and check that no pause was requested. Try returning at a different pane size and inspect the first image. The private terminal regression checks fresh resized uploads and camera continuity. Only viewer evidence establishes what was displayed.
 
-The read-only live checker follows new watcher log entries, verifies the cached executable against the checkout pin and follows the same PID. It requires a ten-second grace period, a matching block release and a pause file during the hold. Its smoke thresholds are less than 5% of one core over at least five seconds paused and more than 1% while active and after return. Paused CPU must also be less than half of each active sample. These are diagnostic thresholds for the field scene. Investigate a miss before attributing it to the renderer. The checker does not measure power, client frame rate or display latency. Record timings and CPU deltas here without hostnames, session IDs or private logs.
+The read-only live checker follows new watcher log entries, verifies the cached executable against the checkout pin and follows the same set of PIDs. It reports each PID separately. A second viewer returning before the last disconnect restarts the single-viewer sample. It requires a ten-second grace period, a matching block release and a pause file during the hold. Its smoke thresholds are less than 5% of one core over at least five seconds paused and more than 1% while active and after return. Paused CPU must also be less than half of each active sample. These are diagnostic thresholds for the field scene. Investigate a miss before attributing it to the renderer. The checker does not measure power, client frame rate or display latency. Record timings and CPU deltas here without hostnames, session IDs or private logs.
+
+### Live checker qualification
+
+On 23 December 2026 we exercised the checker against the managed v0.2.0 binaries and screensaver.rex `7a2183e`. Both hosts started Hubble on a one-minute idle timer. The Mac ran two GPU flights, one per session. Windows ran one CPU flight with the Windows and Mac apps attached. CPU percentages use one core as 100%. Each row follows the same process throughout.
+
+| Flight | Active with one viewer | Paused | Resumed |
+| --- | ---: | ---: | ---: |
+| Apple silicon Mac, flight A | 13.16% | 0.18% | 7.05% |
+| Apple silicon Mac, flight B | 10.41% | 0.18% | 5.83% |
+| Windows 11 ARM64 VM | 17.74% | 0.00% | 11.83% |
+
+The Mac watcher counted zero viewers at 17:14:24 and requested both pauses at 17:14:34. It released both at 17:14:42 when the app returned. Independent process counters advanced 0.01 CPU seconds each in five seconds held.
+
+An initial Windows viewer replacement produced a one-second drop from two viewers to one. The original sample incorrectly kept timing after the count returned to two. We fixed the timer and added a replay regression. On the next flight the count stayed at one for 14 seconds without pausing. It reached zero at 17:17:53, paused at 17:18:03 and resumed at 17:18:12. Independent samples six seconds apart showed no measurable CPU advance during the hold. Both viewers reconnected and all pause files cleared.
+
+These short samples check state transitions. A zero means no change at the available counter precision. Do not infer steady-state savings, power, or visible frame timing from them. The two-session check counts distinct block requests and releases and checks every process. It does not assign a particular PID to a session.
 
 ## Build
 

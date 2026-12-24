@@ -24,6 +24,7 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   scene=field                   Endless Hubble field (filtered, auto, 0.375, seed=0)
   scene=flight|stars|pass       Study one spiral (default), stars or a fixed pass
   fps=60                        Target ticks per second (1..60)
+  battery=0                     1 caps fps at 30 on host battery (macOS, Windows)
   seconds=24.3                  Optional run time after probes (default unlimited)
   adaptive=0                    1 permits half-rate updates under load (filtered)
     adaptive=crowd              First fade half the distant galaxies (field only)
@@ -208,6 +209,7 @@ pub struct Config {
     pub palette: PaletteKind,
     pub scene: SceneKind,
     pub fps: u32,
+    pub battery: bool,
     pub duration: Option<Duration>,
     pub adaptive: Adaptive,
     pub place_delay: Duration,
@@ -246,6 +248,7 @@ impl Config {
             palette: PaletteKind::Standard,
             scene: SceneKind::Flight,
             fps: 60,
+            battery: false,
             duration: None,
             adaptive: Adaptive::Off,
             place_delay: Duration::ZERO,
@@ -315,6 +318,7 @@ impl Config {
                 ("scene", "field") => c.scene = SceneKind::Field(field),
                 ("trust", "0" | "1") => c.trust = value == "1",
                 ("gpu", "0" | "1") => c.gpu = value == "1",
+                ("battery", "0" | "1") => c.battery = value == "1",
                 ("adaptive", "0") => c.adaptive = Adaptive::Off,
                 ("adaptive", "1") => c.adaptive = Adaptive::Rate,
                 ("adaptive", "crowd") => c.adaptive = Adaptive::Crowd,
@@ -484,6 +488,17 @@ mod tests {
             (Mode::Retained, 1., SceneKind::Stars)
         );
         assert!(Config::parse(["scene=pass", "mode=filtered"].into_iter()).is_ok());
+    }
+
+    #[test]
+    fn battery_is_opt_in_and_keeps_the_configured_fps() {
+        let parse = |args: &[&str]| Config::parse(args.iter().copied());
+        assert!(!parse(&[]).unwrap().battery);
+        let c = parse(&["battery=1", "fps=47"]).unwrap();
+        assert!(c.battery);
+        assert_eq!(c.fps, 47);
+        assert!(!parse(&["battery=1", "battery=0"]).unwrap().battery);
+        assert!(parse(&["battery=2"]).is_err());
     }
 
     #[test]
