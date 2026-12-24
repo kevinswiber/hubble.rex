@@ -63,4 +63,5 @@ The view logs when it starts, every ten seconds while it plays, and when it stop
 
 - **More options.** The sheet covers speed and seed. `HUBBLE_OPTIONS` passes the other field settings, but it reaches only the test window, where it replaces the saved options.
 - **A release build.** The bundle is signed ad hoc and built for one processor. Sharing it needs a universal build, a Developer ID signature and notarization.
+- **Several displays.** Hubble plays on each one, but we've only tested a single display.
 - **macOS 14 to 26.** On those versions Apple's host can [leave a dismissed screensaver running](https://github.com/AerialScreensaver/ScreenSaverMinimal). We haven't tested them.

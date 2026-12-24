@@ -137,6 +137,7 @@ final class HubbleView: ScreenSaverView {
         Self.log.notice(
             """
             open \(width)x\(height) preview=\(self.isPreview) window \(self.window?.windowNumber ?? 0) \
+            display \(self.window?.screen?.display ?? 0) \
             took \(took, format: .fixed(precision: 1)) ms, \(options, privacy: .public): \
             \(self.note, privacy: .public)
             """)
@@ -155,14 +156,30 @@ final class HubbleView: ScreenSaverView {
 
     /// macOS can start the screensaver over a full-size view that is still
     /// playing, such as the one it opens when you choose Hubble in System
-    /// Settings. You can see one per display, so stop the oldest of the rest.
+    /// Settings. You can see only the newest on each display, so stop the rest.
     private static func stopCovered() {
         let screens = NSScreen.screens
         let full = playing.allObjects.filter { view in
             view.hubble != nil && screens.contains { $0.frame.size == view.bounds.size }
         }
-        for view in full.sorted(by: { $0.opened > $1.opened }).dropFirst(max(screens.count, 1)) {
-            view.close("covered")
+        let flights = full.map { (display: $0.window?.screen?.display, opened: $0.opened) }
+        for index in covered(flights, on: screens.compactMap(\.display)) {
+            full[index].close("covered")
+        }
+    }
+
+    /// Which flights sit behind a newer one. A stopped flight stays frozen, so
+    /// with several displays, stop none until every display has a flight.
+    /// Until then a view may not be where its window says it is.
+    static func covered(
+        _ flights: [(display: CGDirectDisplayID?, opened: Double)], on displays: [CGDirectDisplayID]
+    ) -> [Int] {
+        let groups = Dictionary(grouping: flights.indices) { index in
+            displays.count == 1 ? displays[0] : flights[index].display
+        }
+        guard displays.allSatisfy({ groups[$0] != nil }) else { return [] }
+        return displays.flatMap { display in
+            (groups[display] ?? []).sorted { flights[$0].opened > flights[$1].opened }.dropFirst()
         }
     }
 
@@ -220,6 +237,12 @@ final class HubbleView: ScreenSaverView {
         Self.log.notice(
             "\(event, privacy: .public) at \(self.elapsed, format: .fixed(precision: 1)) s: \(self.tally.summary, privacy: .public)"
         )
+    }
+}
+
+extension NSScreen {
+    fileprivate var display: CGDirectDisplayID? {
+        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 }
 
