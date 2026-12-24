@@ -373,7 +373,7 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**First, avoid rendering after the last viewer leaves.** [The private server check](unseen.md) found that the launch filter skips an unattached session, but an existing flight can keep sending 60 images a second without an app. Next, observe a real last disconnect and reconnect with a second viewer as a control. Test an opt-in policy in screensaver.rex before changing the renderer. Keep OS window visibility separate from Rex layer state.
+**First, avoid rendering after the last viewer leaves.** [The Mac and Windows checks](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a real Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. Next, test an opt-in observer in screensaver.rex that counts connected apps per session and logs when it would pause and resume. Check short reconnects and concurrent viewers before changing renderer behavior. Keep OS window visibility separate from Rex layer state.
 
 | Proposed milestone | Work and decision criteria |
 | --- | --- |

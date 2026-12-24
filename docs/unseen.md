@@ -4,7 +4,7 @@
 
 **The default launcher already avoids some of this work.** In [screensaver.rex at d73eedd](https://github.com/kevinswiber/screensaver.rex/tree/d73eedda740996ecf801ae0325d74ab48ae3381f/lua/screensaver), `Pane.sessions` selects attached sessions when the idle timer fires. It skips lost connections and deduplicates sessions. With no attached app it returned an empty list in our test. The explicit `sessions = "all"` option bypasses that filter.
 
-After launch, `watch.lua` checks idle time and tracks block creation and closure. It does not repeat the attachment check for each local saver. We deliberately opened the layer through `Pane.show` to isolate what a running saver costs. This does **not** tell us how often real sessions keep their layer after a disconnect.
+After launch, `watch.lua` checks idle time and tracks block creation and closure. It does not repeat the attachment check for each local saver. We deliberately opened the layer through `Pane.show` to isolate what a running saver costs. The [Windows test](#two-apps-on-one-windows-flight) below follows an actual idle launch through a disconnect.
 
 ## What the host spent
 
@@ -23,6 +23,27 @@ Each row covers about four seconds. The scene advanced between rows, so differen
 
 Whole-flight counters include startup and the gaps between samples. At 60 Hz Hubble handed Rex 908 MB through shared memory, versus 454 MB at 30 Hz. These are local bytes. We did not measure network traffic, app CPU, watts or battery life. Both flights met their target cadence with zero resizes, no worker misses and maximum writes under 4 ms. There was no obvious backpressure signal. Adaptation was off.
 
+## Two apps on one Windows flight
+
+On 23 December 2026 the Windows idle watcher logged a Hubble start in one session. We checked the running executable against the [stable ARM64 pin](../native/aarch64-pc-windows-msvc.txt). Rex Server 1.1.0-snapshot.3773 reported the Mac and Windows apps attached to that session. Only Windows requested a size. This measures session membership, not two screens presenting images.
+
+We disconnected just the Mac app's saved Windows host, then reconnected it. The same Hubble process accumulated 0.984 CPU seconds over 3.558 seconds with Windows alone. The same saver block stayed at 98 × 27 cells. The Mac returned with a **new client ID**. No sample caught a lost record for that explicit host disconnect.
+
+We repeated the Mac disconnect, closed the Windows viewer, reopened Windows and then reconnected the Mac. The same saver block and process survived the entire cycle. We verified the process start time and both restored app connections, then confirmed the temporary Windows launch task was gone.
+
+| Connected apps | Windows records | Size requests | Observation |
+| --- | --- | --- | --- |
+| Mac and Windows | connected | 1 | Both attached to one session |
+| Windows | connected | 1 | Mac disconnected |
+| None | lost | 1 | **2.031 CPU seconds over 12.793 seconds**, or **15.9% of one core** |
+| Windows | lost + connected | 2 | New Windows client ID |
+| Mac and Windows | lost + connected | 2 | Both apps back on the original session |
+| Mac and Windows | connected | 1 | Old Windows record and request gone |
+
+The old Windows record was still present 58.984 seconds after we first saw `lost` and absent at 63.066 seconds. Treat that as a sampling bound for this run. Waiting for an empty list would have missed the entire unattended interval. The CPU figure covers 21 consecutive samples with no connected app. We did not measure frame count, visible playback, power or the effect of abrupt network loss in this VM.
+
+Use a fresh list of apps attached to the session when deciding whether to pause. Tracking the launch-time IDs would miss a returning Mac. Counting size requests would have missed the Mac even before it left. [Samples](data/viewer-cycle.csv) use elapsed time and cumulative Hubble CPU since the first observation in each phase. The guest queried app membership and the exact block's terminal size in succession, so a transition can fall between those reads.
+
 ## Observe a pane
 
 From another terminal, use the [read-only probe](../tests/rex_viewers.lua) with the saver’s session and block IDs.
@@ -39,7 +60,7 @@ The probe combines events for 200 ms. In a separate private test with a sleeping
 
 ## What to try next
 
-1. **Measure the real transition first.** Observe a disposable auto-started saver with two apps. Disconnect one, then the other. Check whether the block survives, how long lost records linger and whether the watcher gets the events. Repeat with a brief reconnect, switching tabs and minimizing the OS window. If Rex already removes the block, skip redundant cleanup.
+1. **Test the watcher in observation mode.** Replay the two sequences above. Count connected apps per session, ignore explicit `lost` records and defer action on unknown states. Expect no pause for the Mac-only disconnect, one pause decision after ten seconds with neither app connected and one resume when Windows returns. Check event delivery against periodic snapshots, including a reconnect before the grace period ends. Test network loss and OS minimization separately.
 2. **Start with a narrow policy in screensaver.rex.** Track only idle launches owned by this watcher. On membership changes, schedule a fresh check after a short grace period (try 10 seconds). Recheck the exact session and block, counting every attached app across platforms. Cancel on reconnect, uncertainty, wake or replacement. Leave manual savers and explicit all-session use alone. Avoid per-frame queries.
 3. **Protect the return path.** Closing a saver can reveal the underlying shell on reconnect. The current policy arms only once per idle period, and an exit can wake other sessions. Test those cases before shipping. Prefer a cooperative pause that holds the last image and still accepts dismissal if preserving the overlay is required. Resume on a fresh camera clock without replaying missed frames. Keep Rex membership outside the standalone renderer.
 4. **Require a measurable win.** After the grace period expect no new uploads and host CPU close to the idle baseline. Verify that a remaining viewer sees uninterrupted motion, a returning viewer sees no backlog, and resize and dismissal still work. Keep power policy separate.
