@@ -4,7 +4,9 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
-**Shipped 23 December 2026.** [v0.1.0](native-release.md#stable-v010-verification) recommends the Rust field through [Clutch](managed-install.md) or [native ZIPs](install.md) for Mac and Windows on ARM64 and x64. Both ARM64 hosts passed a fresh install, a Clutch upgrade, one-minute idle activation and visible playback. Physical x64 playback is still open. The [original script](luajit.md) remains available. Running the binary without arguments still selects the Dense study.
+**Shipped in [v0.2.0](native-release.md#stable-v020-verification).** Hubble HD now pauses an idle flight ten seconds after the last Rex app disconnects from its session. The first returning viewer resumes the same flight. A hidden app may still count as attached. See [setup and opt-out](install.md#when-the-last-viewer-leaves).
+
+Use the Rust field through [Clutch](managed-install.md) or [native ZIPs](install.md) for Mac and Windows on ARM64 and x64. Both ARM64 hosts passed [visible playback on v0.1.0](native-release.md#stable-v010-verification) and the v0.2.0 upgrade, idle and reconnect checks. The [original script](luajit.md) remains available. Running the binary without arguments still selects the Dense study.
 
 [Next milestone](#next-milestone) tracks proposed work. The numbered experiments below record the decisions at the time. Keep immediate placement and [explicit remote settings](remote-viewing.md) until the [revisit conditions](#67-playback-decision-and-revisit-triggers) change.
 
@@ -373,13 +375,15 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**First, avoid rendering after the last viewer leaves.** [The Mac and Windows checks](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a real Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. The [cooperative pause prototype](unseen.md#cooperative-pause-experiment) brought both private servers and renderers below CPU counter resolution with simulated disconnects. The [real app tests](unseen.md#real-connections-with-the-default-enabled) verified pause and resume on both hosts and dismissal after reconnect. The candidate enables this for cooperative commands by default. A [quick Mac reconnect and resize](unseen.md#quick-return-and-resize) passed at the sender. Measure time to first visible frame with client telemetry or a recording if a user sees a delayed return. Keep OS window visibility separate from Rex layer state.
+**Make release checks repeatable.** Use the [v0.2.0 live cycle](native-release.md#live-clutch-upgrade-and-viewer-return) as the regression test. Verify that two viewers dropping to one keeps the flight running, zero viewers for ten seconds pauses it, and reconnecting resumes the same process. Include a [quick return and resize](unseen.md#quick-return-and-resize). If a viewer reports a delayed return, measure the first visible frame with client telemetry or a recording.
+
+The [original measurements](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. Keep attachment as the pause signal and track OS visibility separately.
 
 | Proposed milestone | Work and decision criteria |
 | --- | --- |
-| 0.1.x · Maintenance | Add routine renderer and launcher CI, fixed-pose image checks and repeatable upgrade and idle checks. Record physical x64 playback when hardware is available. |
-| 0.2 · Efficiency | Compare full-session CPU, memory and power on battery and on AC over longer runs. Test recovery after pressure clears. Offer explicit quality, remote and energy-saving profiles with individual overrides. Make the standalone field the default while retaining explicit study scenes. |
-| 0.3 · Platform integration | Put verified viewer signals in the Rex adapter. Compare [Windows pane dimensions](windows.md#can-rex-supply-the-missing-size) at equal sample counts before increasing resolution. Keep Mac GPU painting opt-in until its [memory and power trade-off](gpu-pipeline.md#what-to-do-next) holds on more machines. |
+| 0.2.x · Maintenance | Add routine renderer and launcher CI, fixed-pose image checks and repeatable upgrade and idle checks. Record physical x64 playback when hardware is available. |
+| Next · Efficiency | Compare full-session CPU, memory and power on battery and on AC over longer runs. Test recovery after pressure clears. Offer explicit quality, remote and energy-saving profiles with individual overrides. Make the standalone field the default while retaining explicit study scenes. |
+| Platform integration | Keep attachment policy in screensaver.rex. Evaluate new viewer signals when Rex exposes them. Compare [Windows pane dimensions](windows.md#can-rex-supply-the-missing-size) at equal sample counts before increasing resolution. Keep Mac GPU painting opt-in until its [memory and power trade-off](gpu-pipeline.md#what-to-do-next) holds on more machines. |
 | Later | Use a second full saver to guide library extraction. Revisit custom blocks if they provide lifecycle or presentation feedback. Review LuaJIT retirement after more native installations. |
 
 Treat host battery policy separately from viewer speed. Keep adapting to local pressure optional. Reopen mobile pacing only for a reproducible viewer regression or useful new telemetry.

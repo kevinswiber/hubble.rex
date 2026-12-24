@@ -83,10 +83,25 @@ With the idle timer set to one minute, we matched each watcher's automatic start
 
 These checks confirmed visible motion. We did not measure frame rate or jitter. Intel Mac and Windows x64 passed packaging and startup checks. Playback on physical x64 hardware remains unverified.
 
-### v0.2.0 candidate verification
+### Stable v0.2.0 verification
 
-All four archives come from [b89e91be0815](https://github.com/kevinswiber/hubble.rex/commit/b89e91be081571d417f0e7f9971e91857cc44712). The [Windows ARM64 and x64 jobs](https://github.com/kevinswiber/hubble.rex/actions/runs/51474457407) ran the extracted executables on matching runners. Those builds are unsigned and CPU-only. The release verifier checked the four source records, CPU architectures, ZIP checksums and executable hashes against the [Clutch pins](../native/).
+On 23 December 2026 Pacific time (24 December UTC), we published [v0.2.0](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.2.0) at `ffa70cc`. The tag and `main` matched at publication. GitHub listed it as latest. All four ZIPs and four SHA-256 files downloaded anonymously matched the draft assets byte for byte. The public copies passed the release verifier, including both Apple ticket checks.
+
+All four archives come from [b89e91be0815](https://github.com/kevinswiber/hubble.rex/commit/b89e91be081571d417f0e7f9971e91857cc44712). The [Windows ARM64 and x64 jobs](https://github.com/kevinswiber/hubble.rex/actions/runs/51474457407) ran the extracted executables on matching runners. Those builds are unsigned and CPU-only. The release verifier checked the four source records, CPU architectures, ZIP checksums and executable hashes against the [v0.2.0 Clutch pins](https://github.com/kevinswiber/hubble.rex/tree/v0.2.0/native/).
 
 We signed the two GPU-capable Mac builds locally with Developer ID. Apple accepted both ZIPs. Both extracted executables passed the team, identifier and notarization checks and ran with `--help` on Apple silicon after we set quarantine on disposable copies. The standalone `spctl` assessment of the ARM64 CLI reported valid code but rejected it as a non-app. This launch test covers neither a fresh browser download nor native Intel hardware.
 
-The disposable Apple silicon installer test passed initial install, bad checksum rejection, upgrade from the v0.1.0 archive, offline rollback and damaged cache detection. Test downloads and actual Clutch upgrades on both operating systems after publication. The [viewer tests](unseen.md#quick-return-and-resize) used candidate builds before packaging.
+The disposable Apple silicon installer test passed initial install, bad checksum rejection, upgrade from the v0.1.0 archive, offline rollback and damaged cache detection.
+
+#### Live Clutch upgrade and viewer return
+
+We upgraded both ARM64 hosts from v0.1.0 through Clutch. Both lockfiles selected `ffa70cc`, and both installed executables matched their pinned SHA-256 hashes. Both hosts used [screensaver.rex at 7a2183e](https://github.com/kevinswiber/screensaver.rex/commit/7a2183e45cbf7e4e61d5d5c1e122f51066abb409) with a one-minute idle timer and the default `pause_unseen = true`. The Mac used a separate checkout with window coverage. Windows used a managed checkout.
+
+| Host | Automatic idle launch and disconnect | Hubble CPU time during the same five-second pause sample |
+| --- | --- | --- |
+| Apple silicon Mac, GPU enabled | Two sessions each lost their only viewer. Both paused after ten seconds. | Neither process advanced at the counter’s 0.01 s resolution. |
+| Windows 11 ARM64 VM, CPU rendering | One session kept rendering with one of two viewers left. It paused ten seconds after the last viewer left. | 0.03125 s, about 0.6% of one core. |
+
+On both hosts the watcher released the pause files in the same logged second that the first viewer returned. CPU time advanced again in all three original processes. We restored both viewers and confirmed no pause files remained.
+
+This single cycle measured watcher decisions and process CPU time. Time to the first displayed frame, GPU power and live x64 upgrades and playback remain unmeasured. The [quick reconnect and resize checks](unseen.md#quick-return-and-resize) used a candidate build before packaging.
