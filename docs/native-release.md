@@ -2,6 +2,47 @@
 
 For a fresh release, build all four targets at the same full Git commit in clean, isolated checkouts. Retain the installed version for rollback. The binaries run on the host serving the pane. Phones and tablets need no package of their own.
 
+## Repeatable checks
+
+| When | Where | What passes |
+| --- | --- | --- |
+| Pull request or push to main | [Renderer and launcher](../.github/workflows/checks.yml) on Ubuntu | Lua launcher and viewer specs, Python diagnostics and release check fixtures, locked CPU workspace tests, and a release binary in a private terminal. The terminal exercises pause, resize, resume, signals, shared-memory stalls and cleanup. |
+| Before pinning | [Native release candidates](../.github/workflows/native.yml) on four native runners | Build the same revision on both architectures of macOS and Windows, check ZIP layout and machine headers, then run each extracted binary. Sign and notarize separately on the trusted Mac. |
+| After publication | [Published native packages](../.github/workflows/published.yml) on the same four runner types | Each host anonymously downloads its ZIP and checksum, checks the build record and both pinned digests, verifies Mac notarization where applicable, and runs the installer in disposable storage. |
+| Before recommending an upgrade | Mac and Windows VM running Rex | Check the real Clutch revision approvals, lockfile, idle start, viewer transitions, process continuity, visible motion and dismissal. Record which machines and viewers participated. |
+
+The CPU image test uses seed 3 at 0 and 25 seconds, a 192 × 100 raster and the preview path to remove portrait worker timing. Each quadrant’s red, green and blue totals must stay within 2% of the reference. Inspect changed images before updating baselines. This coarse check can miss a local artifact or timing regression. GPU, Swift display capture, and the Lua runtime embedded in Rex still need separate coverage.
+
+### Recheck a published release
+
+The published workflow also accepts a manual tag on a branch containing the checks and matching pins. For v0.2.0 use the updated main branch once available. The original tag predates these workflows. Use a full Git history with tags. The checker compares each checkout pin with the requested tag and finds the preceding distinct executable in that pin’s history. This skips a preview that used the same bytes. The preceding archive must still be publicly available.
+
+Run from the root on a matching host with Python 3, Git and curl. Windows needs PowerShell 7. For x64 replace `aarch64` with `x86_64`.
+
+```fish
+python3 -B tools/check_public.py v0.2.0 aarch64-apple-darwin
+```
+
+On Windows run `python -B tools/check_public.py v0.2.0 aarch64-pc-windows-msvc`.
+
+The [checker](../tools/check_public.py) installs the previous binary, rejects a damaged ZIP, installs the new one, switches back with a missing ZIP to prove cache reuse, and rejects a damaged cached executable. It changes only temporary files. It does not exercise Clutch’s plugin selection, change a live lockfile or publish a release. If a job fails, check the failing target before recommending upgrades. Keep the previous working spec and lockfile available.
+
+### Check a live idle flight
+
+1. Follow the [managed upgrade steps](managed-install.md#update-and-recover) on each host. Verify the Hubble lockfile commit against the tag and check for an observer-capable screensaver.rex. Set one minute of idle time, Hubble HD only, window coverage, attached sessions and cooperative pausing. Leave observation-only mode off. Confirm the settings with `rex do screensaver_status --json`.
+2. Dismiss existing flights. Use one attached session on the server under test and no other Hubble processes. Run [check_idle.py](../tools/check_idle.py) from a separate control terminal, such as SSH, that stays accessible when the GUI exits. For the two-viewer test attach both apps to that same session. Keep the host idle. Do not start Hubble manually.
+
+   ```fish
+   python3 -B tools/check_idle.py aarch64-apple-darwin
+   ```
+
+   On Windows run `python -B tools/check_idle.py aarch64-pc-windows-msvc --two-viewers`. Either host accepts the flag. Use `--log PATH` for a nonstandard watcher log or `--timeout SECONDS` to change the four-minute deadline.
+
+3. With two viewers, disconnect one when prompted. Wait for the single-viewer CPU sample. Disconnect the last viewer when prompted, keeping the server running. Closing a window can leave the app attached. Wait for the paused CPU report before reconnecting. Restore all viewers even if the check stops.
+4. Confirm visible motion after return, then dismiss the saver. Separately try a return within ten seconds and check that no pause was requested. Try returning at a different pane size and inspect the first image. The private terminal regression checks fresh resized uploads and camera continuity. Only viewer evidence establishes what was displayed.
+
+The read-only live checker follows new watcher log entries, verifies the cached executable against the checkout pin and follows the same PID. It requires a ten-second grace period, a matching block release and a pause file during the hold. Its smoke thresholds are less than 5% of one core over at least five seconds paused and more than 1% while active and after return. Paused CPU must also be less than half of each active sample. These are diagnostic thresholds for the field scene. Investigate a miss before attributing it to the renderer. The checker does not measure power, client frame rate or display latency. Record timings and CPU deltas here without hostnames, session IDs or private logs.
+
 ## Build
 
 Run `python3 tests/test_package.py` first. Use the normal Cargo configuration and the checkout’s own target directory. The packager builds with the lockfile, collects license notices, checks the ZIP layout and revision, and runs the packaged executable with `--help` outside the checkout. It never installs or publishes the output.

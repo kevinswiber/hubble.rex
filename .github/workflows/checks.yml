@@ -1,0 +1,34 @@
+name: Renderer and launcher
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Launcher and offline diagnostics
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4 luajit
+          lua5.4 tests/module_spec.lua
+          lua5.4 tests/viewers_spec.lua
+          python -B -m unittest discover -s tests
+      - name: CPU renderer
+        run: cargo test --locked --workspace --manifest-path rust/Cargo.toml
+      - name: Pause, resize, pacing and terminal cleanup
+        run: |
+          cargo build --locked --release --manifest-path rust/Cargo.toml --bin hubble-hd
+          tests/run.sh --rust

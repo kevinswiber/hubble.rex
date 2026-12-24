@@ -375,13 +375,13 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**Make release checks repeatable.** Use the [v0.2.0 live cycle](native-release.md#live-clutch-upgrade-and-viewer-return) as the regression test. Verify that two viewers dropping to one keeps the flight running, zero viewers for ten seconds pauses it, and reconnecting resumes the same process. Include a [quick return and resize](unseen.md#quick-return-and-resize). If a viewer reports a delayed return, measure the first visible frame with client telemetry or a recording.
+**Qualify the [repeatable release checks](native-release.md#repeatable-checks).** The disposable installer checks passed the v0.1.0 to v0.2.0 upgrade and rollback on both ARM64 hosts. Run the workflows on GitHub and compare the read-only live checker with the [manual v0.2.0 cycle](native-release.md#live-clutch-upgrade-and-viewer-return). Keep [quick reconnect and resize](unseen.md#quick-return-and-resize) in the viewer checklist. If a viewer reports a delayed return, measure the first visible frame with client telemetry or a recording.
 
 The [original measurements](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. Keep attachment as the pause signal and track OS visibility separately.
 
 | Proposed milestone | Work and decision criteria |
 | --- | --- |
-| 0.2.x · Maintenance | Add routine renderer and launcher CI, fixed-pose image checks and repeatable upgrade and idle checks. Record physical x64 playback when hardware is available. |
+| 0.2.x · Maintenance | Confirm the first hosted runs, review the fixed-pose tolerances across CPUs and record live idle results with the checker. Record physical x64 playback when hardware is available. |
 | Next · Efficiency | Compare full-session CPU, memory and power on battery and on AC over longer runs. Test recovery after pressure clears. Offer explicit quality, remote and energy-saving profiles with individual overrides. Make the standalone field the default while retaining explicit study scenes. |
 | Platform integration | Keep attachment policy in screensaver.rex. Evaluate new viewer signals when Rex exposes them. Compare [Windows pane dimensions](windows.md#can-rex-supply-the-missing-size) at equal sample counts before increasing resolution. Keep Mac GPU painting opt-in until its [memory and power trade-off](gpu-pipeline.md#what-to-do-next) holds on more machines. |
 | Later | Use a second full saver to guide library extraction. Revisit custom blocks if they provide lifecycle or presentation feedback. Review LuaJIT retirement after more native installations. |

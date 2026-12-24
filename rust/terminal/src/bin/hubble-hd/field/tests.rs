@@ -636,3 +636,50 @@ fn profile_pane(pane: Size, scale: f64) {
         }
     }
 }
+
+#[test]
+fn fixed_pose_field_colors() {
+    // Keep the preview path independent of portrait worker scheduling.
+    let mut field = Field::new(3, FieldOptions::default());
+    for (at, expected) in [
+        (
+            0.,
+            [
+                [89600, 72349, 60529],
+                [62032, 45205, 39767],
+                [90807, 74802, 67779],
+                [56636, 43867, 37191],
+            ],
+        ),
+        (
+            25.,
+            [
+                [342283, 306021, 304106],
+                [355401, 317440, 313651],
+                [160606, 139588, 141826],
+                [101084, 84997, 83843],
+            ],
+        ),
+    ] {
+        advance(&mut field, at);
+        let image = field.render([192, 100], at);
+        let mut sums = [[0u32; 3]; 4];
+        for (i, pixel) in image.pixels.iter().enumerate() {
+            let quadrant = (i / 192 / 50) * 2 + (i % 192 / 96);
+            for (sum, value) in sums[quadrant].iter_mut().zip(pixel) {
+                *sum += u32::from(*value);
+            }
+        }
+        // Allow small cross-platform rounding differences in the RGB totals.
+        for (actual, reference) in sums
+            .into_iter()
+            .flatten()
+            .zip(expected.into_iter().flatten())
+        {
+            assert!(
+                actual.abs_diff(reference) <= reference / 50,
+                "pose {at}: {sums:?}"
+            );
+        }
+    }
+}
