@@ -1,5 +1,0 @@
-run,engine,start_offset_us,span_us,saver_pct,server_pct,exit_cpu_s,wake_ms,format,uploads,shared_bytes,fresh_hz,fresh_max_ms,fresh_late,expired_ticks,resizes
-1,lua,6130,45002689,58.9183,7.207,26.55146,32.248,,,,,,,,
-2,rust,11390,45005021,46.5455,10.2969,20.967604,26.651,shm,2698,2727645624,59.93,40.617,7,0,0
-3,rust,12560,45005018,45.8922,10.3429,20.684151,21.935,shm,2701,2730678588,59.98,30.798,7,0,0
-4,lua,12254,45005153,59.3785,7.5912,26.790513,45.756,,,,,,,,

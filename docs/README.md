@@ -15,16 +15,6 @@ The [older LuaJIT script](luajit.md) has a separate guide and may be deprecated 
 
 Start with the [development guide](development.md) for the source map, build commands and tests. See the [native release checklist](native-release.md) for packaging, signing and verification.
 
-## Investigate performance
+## Compare settings
 
-| Question | Start here |
-| --- | --- |
-| Why does the renderer work this way? | [Rendering decisions](rendering-decisions.md) and [controlled flights](rust-flight.md) |
-| Does an unseen saver keep drawing? | [Idle sessions and viewer visibility](unseen.md) |
-| How should we compare AC and battery use? | [Energy measurements and trial design](energy.md) |
-| Where does the CPU time go? | [Full flights in Rex](rex-complete.md) and [profiling](rex-profile.md) |
-| When does GPU painting help? | [GPU trial](gpu-trial.md) and [pipeline measurements](gpu-pipeline.md) |
-| How can Hubble respond to load? | [Backpressure](field-pressure.md) and [adaptive controls](rust-field.md#rate-and-transfer) |
-| Why might remote playback stutter? | [Traffic](rex-traffic.md), [frame timing](pose-tracking.md) and [preloaded clips](tablet-motion.md) |
-
-The reports link to their measurements. Browse [all CSV data](data/) to work with the original numbers.
+Use the [controlled flights](rust-flight.md) to repeat one scene while changing a setting. The [adaptive controls](rust-field.md#rate-and-transfer) cover how Hubble responds to load.

@@ -1,4 +1,0 @@
-fps,start_scheduled_us,end_scheduled_us,fresh_intervals,longest_sender_gap_us,max_camera_step_error_us
-60,50000,8050000,480,19503,1
-30,8050000,20183333,364,56117,1
-60,20183333,49983333,1788,20557,1

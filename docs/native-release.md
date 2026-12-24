@@ -70,7 +70,7 @@ security find-identity -v -p codesigning
 python3 tools/package.py --gpu --developer-id FINGERPRINT
 ```
 
-The Mac preview includes the experimental field renderer. Omit `--gpu` for a smaller CPU-only build. Keep CPU painting as the default because the device has a substantial memory cost (see [measurements](gpu-pipeline.md)). The ZIP includes upstream workspace licenses for crates missing them in Cargo, matched by source revision. Recheck those files on dependency updates.
+The Mac preview includes the experimental field renderer. Omit `--gpu` for a smaller CPU-only build. Keep CPU painting as the default because the device has a substantial memory cost. The ZIP includes upstream workspace licenses for crates missing them in Cargo, matched by source revision. Recheck those files on dependency updates.
 
 On Windows ARM64 use a native MSVC toolchain with Cargo and Python available.
 
@@ -161,7 +161,7 @@ We upgraded both ARM64 hosts from v0.1.0 through Clutch. Both lockfiles selected
 
 On both hosts the watcher released the pause files in the same logged second that the first viewer returned. CPU time advanced again in all three original processes. We restored both viewers and confirmed no pause files remained.
 
-This single cycle measured watcher decisions and process CPU time. Time to the first displayed frame, GPU power and live x64 upgrades and playback remain unmeasured. The [quick reconnect and resize checks](unseen.md#quick-return-and-resize) used a candidate build before packaging.
+This single cycle measured watcher decisions and process CPU time. Time to the first displayed frame, GPU power and live x64 upgrades and playback remain unmeasured. The quick reconnect and resize checks used a candidate build before packaging.
 
 ### Stable v0.3.0 verification
 
@@ -171,7 +171,7 @@ We published [v0.3.0](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.
 
 All four packages used [28e98963b89b](https://github.com/kevinswiber/hubble.rex/commit/28e98963b89b3139e5bad1830028faafa36f2429). The later cleanup fix affects only the packaging tool. Each archive passed layout, machine type, revision, extracted executable and checksum checks.
 
-- **macOS**. Rust 1.100.0 on Apple silicon produced the ARM64 and Intel ZIPs with optional GPU rendering. Both extracted binaries ran on this Mac, with Rosetta for Intel. Both passed Developer ID and notarization checks. Apple accepted submissions `519d2f0a-55a7-49b4-a260-f797570042e3` (ARM64) and `36044f8f-cc11-4e37-add5-50e822d63c51` (Intel). The disposable ARM64 installer check passed install, rejection of an incorrect ZIP, upgrade from v0.2.0, offline rollback and detection of a damaged cache. See the [separate live Mac battery test](energy.md#live-charger-transitions-on-24-december-2026).
+- **macOS**. Rust 1.100.0 on Apple silicon produced the ARM64 and Intel ZIPs with optional GPU rendering. Both extracted binaries ran on this Mac, with Rosetta for Intel. Both passed Developer ID and notarization checks. Apple accepted submissions `519d2f0a-55a7-49b4-a260-f797570042e3` (ARM64) and `36044f8f-cc11-4e37-add5-50e822d63c51` (Intel). The disposable ARM64 installer check passed install, rejection of an incorrect ZIP, upgrade from v0.2.0, offline rollback and detection of a damaged cache.
 - **Windows**. Rust 1.98.1 with MSVC in a Windows 11 ARM64 VM produced both unsigned CPU-only packages. The native unit suites passed 107 tests with 19 ignored. In a private Rex server, the extracted binaries each completed a three-second field flight with `trust=1 fps=60 battery=1`. The host reported AC. ARM64 sent 170 images and emulated x64 sent 152. These were headless 640 × 384 sender checks. We did not measure visible playback, native x64 hardware or a physical Windows battery transition.
 
 The x64 smoke command exited successfully but Windows briefly denied deletion of the extracted executable. A disposable copy was removable after 101 ms. The release packaging run retried temporary cleanup after 150 ms. Both ZIPs then passed the updated verifier, which retries only deletion of the tested Windows executable for up to one second on access or sharing errors. It never retries execution or suppresses a persistent failure.
@@ -185,4 +185,4 @@ Clutch upgraded both ARM64 hosts from v0.2.0 to `db0f4d6`. We verified each lock
 | Apple silicon Mac on AC | About 60 seconds | Four flights across two sessions with experimental pane coverage. All four ran `scene=field battery=1 gpu=1`. |
 | Windows 11 ARM64 VM | About 61 seconds | One flight in one session with the existing `scene=field trust=1` settings. |
 
-All five processes used the verified v0.3.0 executables and accumulated CPU time. This check covered startup and launch settings. We did not measure displayed frames, repeat the disconnect cycle or unplug either host during this check. The [Mac charger transition](energy.md#live-charger-transitions-on-24-december-2026) used a local build before publication.
+All five processes used the verified v0.3.0 executables and accumulated CPU time. This check covered startup and launch settings. We did not measure displayed frames, repeat the disconnect cycle or unplug either host during this check. The Mac charger transition used a local build before publication.

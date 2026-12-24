@@ -89,15 +89,15 @@ For remote viewing, see [Hubble HD over a slower connection](docs/remote-viewing
 
 - **Hubble HD is missing or launches the wrong program.** Check **Plugins: Status** and **List Screensavers**. Look for the executable path followed by `scene=field`. [Check the module and executable paths](docs/rust-field.md#use-a-local-build-with-clutch) even if `rex config check` succeeds.
 - **The saver opens and closes at once.** Run its command by hand in a Rex pane to see what it says. **List Screensavers** in the command palette shows the command.
-- **The Rex server uses a lot of CPU.** With the Rust field on a Mac, try [`format=shm-zlib`](docs/rex-transfers.md). Hubble does the compression. In the [45-second tests](docs/rex-complete.md), this cut server CPU by 65% and total CPU by 5.5% at the same resolution and 60 Hz. It takes more CPU in Hubble itself.
-- **The saver uses too much of the processor.** To keep the Rust field at 60 Hz, try `scale=0.333`. In a [Mac comparison](docs/rex-profile.md#does-a-smaller-frame-help-in-the-full-field) that saved 4.3% CPU across Hubble and Rex. Try `fps=30` to paint fewer frames. The [adaptive setting](docs/rust-field.md#rate-and-transfer) can slow down when Hubble struggles to keep up, but it can't see CPU use inside Rex.
-- **It uses too much memory.** In the Rust field, try `detail=0`. In a [Mac comparison](docs/rex-profile.md#does-lower-detail-help-in-the-mac-app), Hubble's peak fell from 87 to 50 MiB. CPU across Hubble and Rex fell only 1.7%. Keep the default `detail=2` for finer stars.
+- **The Rex server uses a lot of CPU.** With the Rust field on a Mac, try `format=shm-zlib`. Hubble does the compression. In the 45-second tests, this cut server CPU by 65% and total CPU by 5.5% at the same resolution and 60 Hz. It takes more CPU in Hubble itself.
+- **The saver uses too much of the processor.** To keep the Rust field at 60 Hz, try `scale=0.333`. In a Mac comparison that saved 4.3% CPU across Hubble and Rex. Try `fps=30` to paint fewer frames. The [adaptive setting](docs/rust-field.md#rate-and-transfer) can slow down when Hubble struggles to keep up, but it can't see CPU use inside Rex.
+- **It uses too much memory.** In the Rust field, try `detail=0`. In a Mac comparison, Hubble's peak fell from 87 to 50 MiB. CPU across Hubble and Rex fell only 1.7%. Keep the default `detail=2` for finer stars.
 
 ## How it draws
 
-The Rust field projects each galaxy at a fractional pixel position and sends one complete image per update. The [rendering notes](docs/rendering-decisions.md#why-port-the-field-first) explain how it prepares the next group while the current one moves.
+The Rust field projects each galaxy at a fractional pixel position and sends one complete image per update. It prepares the next group while the current one moves.
 
-A background thread prepares detailed galaxy images. Rex's Lua module passes the command and its arguments to screensaver.rex. See the [controlled flights](docs/rust-flight.md) and [experiment log](docs/rendering-decisions.md) for measurements of jitter, compression and CPU use.
+A background thread prepares detailed galaxy images. Rex's Lua module passes the command and its arguments to screensaver.rex. See the [controlled flights](docs/rust-flight.md) for measurements of jitter, compression and CPU use.
 
 The field is inspired by the Hubble Space Telescope’s deep field photographs. The project isn't affiliated with NASA, ESA, or STScI.
 

@@ -1,6 +1,0 @@
-phase,window,phase_s,pty_bytes,send_batches,acked_frames,p95_error_ms,max_gap_ms,gt50ms,sample_s,helper_in,helper_out,out_mbps,viewer_report
-Live PNG,interior,6.00,18961755,180,,7.64,51.24,1,4.993,470006,17247621,27.636,smooth
-Load,outer,2.68,9482163,,90,,,,4.003,246708,10291892,20.567,
-Frame numbers,interior,6.00,4662,180,,1.89,36.26,0,5.000,35464,22955,0.037,smooth
-Rex clock,interior,6.00,29,1,,,,,5.000,468,468,0.001,possible stall otherwise smooth
-Total,whole,,,,,,,,26.008,837649,30871631,9.496,

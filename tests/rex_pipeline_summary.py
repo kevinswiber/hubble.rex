@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Turn the files tests/rex_pipeline.py wrote into the tables docs/gpu-pipeline.md reads.
+"""Turn the files tests/rex_pipeline.py wrote into the tables the GPU pipeline report reads.
 
 Name the flights in the order they flew. Each --series starts a new series.
 
-    python3 tests/rex_pipeline_summary.py --runs DIR --out docs --name gpu-pipeline \\
+    python3 tests/rex_pipeline_summary.py --runs DIR --out OUT --name gpu-pipeline \\
         --series d1-gpu0 d2-gpu1 d3-gpu1 d4-gpu0 --series d5-gpu0 d6-gpu1 d7-gpu1 d8-gpu0
 
 It writes NAME.csv with one row per flight, NAME-cpu.csv with one row per second, NAME-samples.csv

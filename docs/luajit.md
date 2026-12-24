@@ -60,7 +60,7 @@ luajit hubble.rex/hubble-hd.lua fps=24 scale=0.5 detail=0 mbps=8
 
 The same settings work in `hubble.setup({ settings = { fps = 24, scale = 0.5, detail = 0, mbps = 8 } })`. They affect every viewer of the pane. If the terminal can edit images, Hubble sends large replacements in bands while the old sheet keeps moving. The flight keeps its speed, but a tight budget makes turns and fades less frequent. Leave out `mbps` if smooth fades matter more.
 
-With LuaJIT, lowering `fps` alone mostly saves small commands that move images. [What the measurements show](rendering.md) explains why. The Rust field sends a fresh image per update. See [rate and transfer controls](rust-field.md#rate-and-transfer) for the trade-off.
+With LuaJIT, lowering `fps` alone mostly saves small commands that move images. The Rust field sends a fresh image per update. See [rate and transfer controls](rust-field.md#rate-and-transfer) for the trade-off.
 
 ## As a Rex screensaver
 
@@ -228,4 +228,4 @@ The LuaJIT version paints each new galaxy a little at a time between frames.
 
 ## Comparing the renderers
 
-In [six Mac flights at 60 Hz](rex-complete.md), Rust showed a [denser sky](field-density.md), started moving about 0.4 seconds sooner than the original LuaJIT saver and used about 80% less peak saver memory. We saw fewer long gaps between window changes. Counting Hubble, the Rex server and the Mac app, Rust used 23.5% more CPU with raw shared images and 16.7% more with compressed ones.
+In six Mac flights at 60 Hz, Rust showed a denser sky, started moving about 0.4 seconds sooner than the original LuaJIT saver and used about 80% less peak saver memory. We saw fewer long gaps between window changes. Counting Hubble, the Rex server and the Mac app, Rust used 23.5% more CPU with raw shared images and 16.7% more with compressed ones.

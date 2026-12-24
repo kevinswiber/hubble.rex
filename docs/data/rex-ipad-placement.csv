@@ -1,5 +1,0 @@
-pair,run,place_ms,scene,seed,format,scale,palette,crowd,fps,pane_px,image_px,resizes,first_image_ms,first_image_tick,last_pose_s,jumps,fresh,fresh_hz,cpu_pct,upload_mb,p95_error_ms,short,late,expired,mean_offset_ms,max_ms,gap_end_s,gap_write_ms,gap_place_wait_ms,recoveries,eligible,recoveries_within_50ms,wake_p95_error_ms,write_change_p95_ms,motion_error_p95_ms,pair_shared,pair_matches,unpaired,viewer
-1,1,0,field,3,png8,0.2925,standard,0.5,30,1600x2160,390x527,0,35.7,2,29.933,0,899,29.994,37.8,93.37,6.082,0,0,0,3.830,48.506,8.585,3.374,0.000,5,897,5,1.86,5.60,6.08,898,898,1,jitter
-1,2,16,field,3,png8,0.2925,standard,0.5,30,1600x2160,390x527,0,84.7,3,29.900,0,898,30.000,39.0,93.26,1.867,0,0,0,17.667,41.683,8.060,2.108,22.129,0,896,0,1.52,6.06,1.87,898,898,0,jitter
-2,1,0,field,3,png8,0.2925,standard,0.5,30,1600x2160,390x527,0,35.8,2,29.933,0,899,30.000,37.6,93.37,5.922,0,0,0,3.846,45.408,7.348,10.734,0.000,2,897,2,1.87,5.14,5.92,899,899,0,smooth
-2,2,16,field,3,png8,0.2925,standard,0.5,30,1600x2160,390x527,0,49.7,2,29.933,0,899,29.999,37.5,93.37,1.862,0,0,0,17.419,42.530,4.593,4.933,21.141,1,897,1,1.85,5.13,1.86,899,899,0,smooth
