@@ -1,6 +1,6 @@
 # Managed Hubble HD in Clutch
 
-[v0.1.0](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.1.0) is published. Existing local installations can keep using the [ZIP method](install.md).
+The example targets v0.2.0. Check [published releases](https://github.com/kevinswiber/hubble.rex/releases) before switching tags. If v0.2.0 is still in draft, keep [the v0.1.0 spec](https://github.com/kevinswiber/hubble.rex/blob/v0.1.0/examples/clutch/managed.lua). Existing local installations can keep using the [ZIP method](install.md).
 
 Clutch installs the Rust executable. Rex runs the plugin with its built-in Lua. No separate Lua or LuaJIT installation is required.
 
@@ -28,7 +28,7 @@ Reload the configuration and choose **Plugins: Install** or **Plugins: Sync**. I
 
 ## Update and recover
 
-**From v0.1.0-preview.1**, change only the Hubble spec’s `tag` to `"v0.1.0"` and follow the update steps below. The releases use identical binaries. Clutch updates the plugin revision and the installer verifies the existing executable in place. Its path stays the same.
+**Upgrading from v0.1.0 or its preview** requires a new executable. Once published, set `tag = "v0.2.0"` and update [screensaver.rex](https://github.com/kevinswiber/screensaver.rex/commit/7a2183e45cbf7e4e61d5d5c1e122f51066abb409) to include the viewer observer. The next idle launch can then [pause when the last viewer leaves](install.md#when-the-last-viewer-leaves).
 
 1. Save the working Clutch lockfile or record the current plugin commit. Change the tag in the spec to the next published version, reload, then use **Plugins: Update**. The build runs outside config load when the managed checkout changes.
 2. On failure Clutch can withhold the plugin. Use **Plugins: Build** to retry a transient failure. A digest mismatch needs investigation. Never fix it by trusting the bytes just downloaded.

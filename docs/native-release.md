@@ -82,3 +82,11 @@ With the idle timer set to one minute, we matched each watcher's automatic start
 | Windows 11 ARM64 VM | 59.8–61.8 seconds | A spiral moved through the pane during the automatic flight. |
 
 These checks confirmed visible motion. We did not measure frame rate or jitter. Intel Mac and Windows x64 passed packaging and startup checks. Playback on physical x64 hardware remains unverified.
+
+### v0.2.0 candidate verification
+
+All four archives come from [b89e91be0815](https://github.com/kevinswiber/hubble.rex/commit/b89e91be081571d417f0e7f9971e91857cc44712). The [Windows ARM64 and x64 jobs](https://github.com/kevinswiber/hubble.rex/actions/runs/51474457407) ran the extracted executables on matching runners. Those builds are unsigned and CPU-only. The release verifier checked the four source records, CPU architectures, ZIP checksums and executable hashes against the [Clutch pins](../native/).
+
+We signed the two GPU-capable Mac builds locally with Developer ID. Apple accepted both ZIPs. Both extracted executables passed the team, identifier and notarization checks and ran with `--help` on Apple silicon after we set quarantine on disposable copies. The standalone `spctl` assessment of the ARM64 CLI reported valid code but rejected it as a non-app. This launch test covers neither a fresh browser download nor native Intel hardware.
+
+The disposable Apple silicon installer test passed initial install, bad checksum rejection, upgrade from the v0.1.0 archive, offline rollback and damaged cache detection. Test downloads and actual Clutch upgrades on both operating systems after publication. The [viewer tests](unseen.md#quick-return-and-resize) used candidate builds before packaging.
