@@ -4,6 +4,8 @@ Make the Rust flight as smooth as the preferred Filtered preview, then find out 
 
 The [field guide](rust-field.md) covers the screensaver and the [flight guide](rust-flight.md) covers controlled comparisons. The [decision log](rendering-decisions.md) holds the evidence, including unsuccessful ideas. Update this plan as each decision changes.
 
+**Shipped in [v0.3.0](native-release.md#stable-v030-verification).** The [optional battery cap](install.md#optional-battery-cap) limits the host to 30 Hz on battery and restores the configured rate on AC. Lower rates stay in effect. All four published packages passed the installer checks. Both ARM64 hosts upgraded through Clutch and started fresh flights after one minute of idle time.
+
 **Shipped in [v0.2.0](native-release.md#stable-v020-verification).** Hubble HD now pauses an idle flight ten seconds after the last Rex app disconnects from its session. The first returning viewer resumes the same flight. A hidden app may still count as attached. See [setup and opt-out](install.md#when-the-last-viewer-leaves).
 
 Use the Rust field through [Clutch](managed-install.md) or [native ZIPs](install.md) for Mac and Windows on ARM64 and x64. Both ARM64 hosts passed [visible playback on v0.1.0](native-release.md#stable-v010-verification) and the v0.2.0 upgrade, idle and reconnect checks. The [original script](luajit.md) remains available. Running the binary without arguments still selects the Dense study.
@@ -375,15 +377,15 @@ Built [versioned ZIPs](../tools/package.py) from `cce17632b56e` on both ARM64 ho
 
 ## Next milestone
 
-**[Automatic battery cap](energy.md#live-charger-transitions-on-24-december-2026).** A local Mac build switched 60 → 30 → 60 Hz in one Rex flight without a camera jump. Keep `battery=1` opt-in. Both Windows architectures ran in an ARM64 VM on AC. Check charger transitions on a Windows laptop and repeat whole-machine measurements before considering a default.
+**Measure sustained power savings before changing defaults.** A [local Mac build](energy.md#live-charger-transitions-on-24-december-2026) switched 60 → 30 → 60 Hz in one flight without a camera jump. Both Windows builds ran in an ARM64 VM on AC. Keep `battery=1` opt-in until we test a physical Windows laptop and repeat the [Mac power comparison](energy.md#next-comparison-in-rex) across several full measurement intervals in both orders.
 
-The [first hosted checks](https://github.com/kevinswiber/hubble.rex/actions/runs/51479085573) passed on Linux. All four [native runners](https://github.com/kevinswiber/hubble.rex/actions/runs/51479117210) verified v0.2.0 and exercised installer rollback. The [live checker](native-release.md#live-checker-qualification) passed on the ARM64 Mac and Windows VM. Keep [quick reconnect and resize](unseen.md#quick-return-and-resize) in the viewer checklist.
+The [v0.3.0 idle checks](native-release.md#live-clutch-upgrade-and-fresh-idle-activation) verified startup. Keep the [live disconnect and return test](native-release.md#check-a-live-idle-flight) and [quick reconnect and resize](unseen.md#quick-return-and-resize) as separate viewer checks.
 
 The [original measurements](unseen.md) found 60 Hz delivery on an app-free private server and 15.9% of one core in a Windows idle flight with zero connected apps. A lost Windows client retained its size request for about a minute. Keep attachment as the pause signal and track OS visibility separately.
 
 | Proposed milestone | Work and decision criteria |
 | --- | --- |
-| 0.2.x · Maintenance | Review fixed-pose tolerances across CPUs and repeat the idle checklist for each release. Record physical x64 playback when hardware is available. |
+| 0.3.x · Maintenance | Review fixed-pose tolerances across CPUs and repeat the idle checklist for each release. Record physical x64 playback when hardware is available. |
 | Next · Efficiency | Compare full-session CPU, memory and power on battery and on AC over longer runs. Test recovery after pressure clears. Offer explicit quality, remote and energy-saving profiles with individual overrides. Make the standalone field the default while retaining explicit study scenes. |
 | Platform integration | Keep attachment policy in screensaver.rex. Evaluate new viewer signals when Rex exposes them. Compare [Windows pane dimensions](windows.md#can-rex-supply-the-missing-size) at equal sample counts before increasing resolution. Keep Mac GPU painting opt-in until its [memory and power trade-off](gpu-pipeline.md#what-to-do-next) holds on more machines. |
 | Later | Use a second full saver to guide library extraction. Revisit custom blocks if they provide lifecycle or presentation feedback. Review LuaJIT retirement after more native installations. |
