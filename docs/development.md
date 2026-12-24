@@ -26,6 +26,7 @@ cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
 | Path | What's there |
 | --- | --- |
 | `rust/terminal/src/bin/hubble-hd/` | The Rust renderer and terminal launcher |
+| `macos/` | [Prototype macOS screensaver](../macos/README.md) that shares the Rust renderer |
 | `savers/hubble.lua` | The saver in characters, for screensaver.rex |
 | `lua/hubble/init.lua` | Registers the HD and character savers with screensaver.rex |
 | `docs/galaxies.md`, `docs/galaxies/` | Pictures of each kind of galaxy, and the script that makes them |

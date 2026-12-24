@@ -287,8 +287,8 @@ fn extent(width: u32, height: u32) -> wgpu::Extent3d {
 /// worker makes a portrait's texture before a frame needs it.
 #[derive(Clone)]
 pub struct Loader {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     // The bind group layouts of the light and veil pipelines.
     light: wgpu::BindGroupLayout,
     veil: wgpu::BindGroupLayout,
@@ -411,6 +411,8 @@ pub struct Cost {
 pub struct Renderer {
     #[cfg_attr(not(test), allow(dead_code))]
     pub adapter: String,
+    // The pixel order of whatever the pipelines draw on.
+    format: wgpu::TextureFormat,
     loader: Loader,
     pipelines: [wgpu::RenderPipeline; 4],
     // The first error the device reports, including its own loss.
@@ -431,8 +433,19 @@ impl Renderer {
     /// build. The saver calls this on a thread of its own.
     pub fn new() -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        Self::on(&instance, None, FORMAT).map(|(renderer, _)| renderer)
+    }
+
+    /// Paint in the given pixel order on an adapter that can show `surface`,
+    /// if there is one. The macOS saver draws on its layer this way.
+    pub fn on(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        format: wgpu::TextureFormat,
+    ) -> Result<(Self, wgpu::Adapter), String> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: surface,
             ..Default::default()
         }))
         .map_err(|e| e.to_string())?;
@@ -496,7 +509,7 @@ impl Renderer {
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: FORMAT,
+                        format,
                         blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
@@ -526,8 +539,9 @@ impl Renderer {
             queue,
             sampler,
         };
-        Ok(Self {
+        let renderer = Self {
             adapter: format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type),
+            format,
             loader,
             pipelines,
             trouble,
@@ -538,12 +552,19 @@ impl Renderer {
             glows: Vec::new(),
             lights: Vec::new(),
             draws: Vec::new(),
-        })
+        };
+        Ok((renderer, adapter))
     }
 
-    #[cfg(test)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn loader(&self) -> &Loader {
         &self.loader
+    }
+
+    /// The first error the device reported, if any.
+    #[allow(dead_code)]
+    pub fn trouble(&self) -> Option<&str> {
+        self.trouble.get().map(String::as_str)
     }
 
     /// Draw a small frame with every pipeline. The driver finishes setting
@@ -667,7 +688,7 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
+            format: self.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -688,12 +709,9 @@ impl Renderer {
         });
     }
 
-    /// Draw one frame and wait for its pixels. After an error this
-    /// renderer is of no further use.
-    pub fn render(&mut self, size: Size, tape: &Tape) -> Result<(Raster<3>, Cost), String> {
-        let start = Instant::now();
+    /// Sort the tape into draws and hand the instances to the queue.
+    pub fn stage(&mut self, size: Size, tape: &Tape) {
         self.batch(size, tape);
-        self.target(size);
         let Loader { device, queue, .. } = &self.loader;
         let bytes: &[u8] = bytemuck::cast_slice(&self.staged);
         if self
@@ -708,34 +726,52 @@ impl Renderer {
                 mapped_at_creation: false,
             }));
         }
-        let instances = self.instances.as_ref().unwrap();
-        queue.write_buffer(instances, 0, bytes);
+        queue.write_buffer(self.instances.as_ref().unwrap(), 0, bytes);
+    }
+
+    /// Encode the staged frame. Its tape must be the one that was staged.
+    pub fn encode(&self, view: &wgpu::TextureView, tape: &Tape) -> wgpu::CommandEncoder {
+        let mut encoder = self
+            .loader
+            .device
+            .create_command_encoder(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        if let Some(instances) = &self.instances {
+            pass.set_vertex_buffer(0, instances.slice(..));
+        }
+        for draw in &self.draws {
+            pass.set_pipeline(&self.pipelines[draw.pipeline]);
+            if let Some(place) = draw.texture {
+                pass.set_bind_group(0, &tape.textures[place as usize].group, &[]);
+            }
+            pass.draw(0..4, draw.start..draw.end);
+        }
+        drop(pass);
+        encoder
+    }
+
+    /// Draw one frame and wait for its pixels. After an error this
+    /// renderer is of no further use.
+    pub fn render(&mut self, size: Size, tape: &Tape) -> Result<(Raster<3>, Cost), String> {
+        let start = Instant::now();
+        self.stage(size, tape);
+        self.target(size);
         let built = Instant::now();
 
+        let Loader { device, queue, .. } = &self.loader;
         let target = self.target.as_ref().unwrap();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_vertex_buffer(0, instances.slice(..));
-            for draw in &self.draws {
-                pass.set_pipeline(&self.pipelines[draw.pipeline]);
-                if let Some(place) = draw.texture {
-                    pass.set_bind_group(0, &tape.textures[place as usize].group, &[]);
-                }
-                pass.draw(0..4, draw.start..draw.end);
-            }
-        }
+        let mut encoder = self.encode(&target.view, tape);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target.texture,
@@ -818,6 +854,15 @@ pub struct Gate {
 }
 
 impl Gate {
+    /// A gate for a renderer that is already here and stays with its owner.
+    #[allow(dead_code)]
+    pub fn open(loader: Loader) -> Arc<Self> {
+        Arc::new(Self {
+            stage: Mutex::new(Stage::Ready(loader, None, Instant::now())),
+            settled: Condvar::new(),
+        })
+    }
+
     fn settle(&self, stage: Stage) {
         *self.stage.lock().expect("the gate") = stage;
         self.settled.notify_all();

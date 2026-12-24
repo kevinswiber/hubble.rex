@@ -37,6 +37,9 @@ pub struct Field {
     /// Set by `gpu=1`. The CPU painter draws every frame this declines.
     #[cfg(feature = "gpu")]
     gpu: Option<crate::gpu::Live>,
+    /// Where a new portrait finds the device to make its texture on.
+    #[cfg(feature = "gpu")]
+    gate: Option<std::sync::Arc<crate::gpu::Gate>>,
 }
 
 impl Field {
@@ -50,6 +53,8 @@ impl Field {
             painting: None,
             #[cfg(feature = "gpu")]
             gpu: None,
+            #[cfg(feature = "gpu")]
+            gate: None,
         }
     }
 
@@ -57,7 +62,29 @@ impl Field {
     /// device fails, the CPU paints.
     #[cfg(feature = "gpu")]
     pub fn use_gpu(&mut self) {
-        self.gpu = Some(crate::gpu::Live::start());
+        let live = crate::gpu::Live::start();
+        self.gate = Some(live.gate());
+        self.gpu = Some(live);
+    }
+
+    /// Make portrait textures for a renderer that someone else drives.
+    #[cfg(feature = "gpu")]
+    #[allow(dead_code)]
+    pub fn share(&mut self, gate: std::sync::Arc<crate::gpu::Gate>) {
+        self.gate = Some(gate);
+    }
+
+    /// Record one frame for that renderer. Call this between `tap::start`
+    /// and `tap::finish`, when no primitive touches the CPU's pixels.
+    #[cfg(feature = "gpu")]
+    #[allow(dead_code)]
+    pub fn record(&mut self, size: Size, at: f64) {
+        self.step(at);
+        let mut unused = Raster {
+            size,
+            pixels: Vec::new(),
+        };
+        self.layers(&mut unused, at, || {});
     }
 
     #[cfg(feature = "gpu")]
@@ -76,14 +103,18 @@ impl Field {
 
     pub fn draw(&mut self, size: Size, at: f64, crowd_fade: f32) -> Raster<3> {
         self.sky.crowd_fade = crowd_fade;
-        self.course.advance(at, &self.options);
-        self.journey.advance(at, &self.options);
-        self.prepare(at);
+        self.step(at);
         #[cfg(feature = "gpu")]
         if let Some(frame) = self.replay(size, at) {
             return frame;
         }
         self.render(size, at)
+    }
+
+    fn step(&mut self, at: f64) {
+        self.course.advance(at, &self.options);
+        self.journey.advance(at, &self.options);
+        self.prepare(at);
     }
 
     fn render(&mut self, size: Size, at: f64) -> Raster<3> {
@@ -183,7 +214,7 @@ impl Field {
             side: [1024, 1280, 1536][self.options.detail],
             relief: self.options.relief,
             #[cfg(feature = "gpu")]
-            gate: self.gpu.as_ref().map(|gpu| gpu.gate()),
+            gate: self.gate.clone(),
         })
     }
 }

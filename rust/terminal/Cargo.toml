@@ -35,5 +35,12 @@ gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
 name = "gpu_device"
 required-features = ["gpu"]
 
+# The renderer as a library for the macOS screensaver. macos/build.sh links it.
+[[example]]
+name = "hubble_saver"
+path = "src/bin/hubble-hd/macos.rs"
+crate-type = ["staticlib"]
+required-features = ["gpu"]
+
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
 rustix = { version = "1", features = ["shm", "mm"] }

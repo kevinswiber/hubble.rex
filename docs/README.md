@@ -6,6 +6,7 @@
 - [Install a native ZIP](install.md) for a manual setup on macOS or Windows.
 - [Run from source and tune the flight](rust-field.md) with camera, galaxy and rendering settings.
 - [View over a slower connection](remote-viewing.md) with starting points for iPhone and iPad.
+- [Try the native macOS screensaver](../macos/README.md), a prototype that needs neither Rex nor a terminal.
 - [Explore all 17 galaxy types](galaxies.md) and choose which ones to fly through.
 
 The [older LuaJIT script](luajit.md) has a separate guide and may be deprecated soon.
