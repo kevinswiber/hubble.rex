@@ -89,6 +89,24 @@ The bridge copies a single raster into a reusable buffer. One worker runs the sa
 
 For paced replacements, Hubble can also submit a band of rows to the worker. The motion settings, decision to split an image and timing of each write stay in Lua. A library built before `rex_saver_edit_v1` still supports whole images.
 
+## Run Hubble as a Rex block
+
+`hubble-hd rex-plugin` serves Hubble to Rex as a block of type `dev.swiber.hubble.field`. It works on macOS and Linux. See [the setup guide](../docs/rex-block.md) to use it. The code is in [`plugin.rs`](terminal/src/bin/hubble-hd/plugin.rs) and the folder beside it.
+
+Rex starts the plugin from an entry in its config and talks to it over two pipes. Run by hand, it prints a message and exits with status 2.
+
+```lua
+rex.plugin({ name = "hubble", command = { "/path/to/hubble-hd", "rex-plugin" } })
+```
+
+A block's options are Hubble settings, such as `{ seed = 101, fps = 30 }`. Hubble's own parser checks them before the block is made. When someone first opens the block's terminal, the plugin runs its own executable with `scene=field` and those settings on a pseudoterminal. It passes the terminal's input, output and size along.
+
+While nobody is watching the terminal, the plugin keeps a fresh pause file for Hubble and the flight holds still. `p` pauses it and `n` starts a new course. `n` does nothing in a course's first half second. Any other key ends Hubble, and the block closes. If Hubble fails, its message stays on screen until a key closes the block. No Hubble outlives its block or the plugin.
+
+Rex has not published the block plugin protocol. This follows revision 71 as seen in Rex Server 1.1.0-snapshot.3792. A later server can still accept it, but any build can change it.
+
+`hubble-hd rex-plugin --program PATH` runs `PATH` in place of Hubble, with the same arguments. [`tests/rex_plugin.py`](../tests/rex_plugin.py) uses it to play the server without Rex or a graphics terminal. It needs a release build. `tests/run.sh --rust` runs it with the other terminal tests.
+
 ## Check it
 
 ```fish

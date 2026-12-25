@@ -89,12 +89,12 @@ end
 -- Load a fresh copy for each platform with just one file available. Any lookup of the
 -- LuaJIT script, the PATH or an FFI library fails the test.
 local binary = "/My Tools/hubble-hd"
-local function rust_module(path, windows)
+local function rust_module(path, windows, api)
   local function unexpected(name)
     error("unexpected lookup: " .. tostring(name))
   end
   local function open(file, mode)
-    if file == path then
+    if file == path or file == path .. ".other" then
       return io.open(hubble.saver, mode)
     elseif file == path .. ".missing" then
       return nil
@@ -106,7 +106,18 @@ local function rust_module(path, windows)
     io = { open = open },
     os = { getenv = unexpected },
     require = unexpected,
+    rex = api,
   })
+end
+
+-- A stand-in for Rex's Lua API, which records the plugins that are declared to it.
+local function fake_rex()
+  local plugins = {}
+  return {
+    plugin = function(spec)
+      plugins[#plugins + 1] = spec
+    end,
+  }, plugins
 end
 
 test("the Clutch example keeps the character saver when Rust setup fails", function()
@@ -388,6 +399,124 @@ test("Rust checks its own settings before opening a pane", function()
   raises(function()
     hubble.setup({ luajit = "luajit", settings = { format = "auto" } })
   end, "format is not a setting")
+end)
+
+test("leaves the Rex block off unless asked", function()
+  local api, plugins = fake_rex()
+  local rust = rust_module(binary, false, api)
+  rust.setup({ rust = binary })
+  rust.setup({ rust = binary, block = false })
+  eq(#plugins, 0)
+  eq(rust.savers()["hubble-block"], nil)
+  eq(rust.name(), "hubble-hd")
+end)
+
+test("declares the block plugin through a rex.plugin that is a callable table", function()
+  -- Rex 1.1 gives a table with __call, not a function.
+  local plugins = {}
+  local callable = setmetatable({}, {
+    __call = function(_, spec)
+      plugins[#plugins + 1] = spec
+    end,
+  })
+  local rust = rust_module(binary, false, { plugin = callable })
+  rust.setup({ rust = binary, block = true })
+  eq(#plugins, 1)
+  eq(plugins[1].command[2], "rex-plugin")
+  eq(rust.name(), "hubble-block")
+end)
+
+test("declares the block plugin once and offers its saver", function()
+  local api, plugins = fake_rex()
+  local rust = rust_module(binary, false, api)
+  rust.setup({ luajit = false })
+  rust.setup({ rust = binary, block = true })
+  rust.setup({ rust = binary, block = true })
+  eq(#plugins, 1)
+  eq(plugins[1].name, "hubble")
+  eq(#plugins[1].command, 2)
+  eq(plugins[1].command[1], binary)
+  eq(plugins[1].command[2], "rex-plugin")
+  eq(rust.name(), "hubble-block")
+  local savers = rust.savers()
+  eq(savers["hubble-block"].title, "Hubble block")
+  eq(savers["hubble-block"].block, "dev.swiber.hubble.field")
+  eq(savers["hubble-block"].command, nil)
+  eq(savers["hubble-block"].path, nil)
+  eq(savers["hubble-block"].pause_file, nil)
+  eq(next(savers["hubble-block"].options), nil)
+  eq(savers["hubble-hd"].command[1], binary)
+  eq(savers.hubble.path, rust.saver)
+end)
+
+test("gives the block its settings as numbers and text", function()
+  local rust = rust_module(binary, false, fake_rex())
+  rust.setup({
+    rust = binary,
+    block = true,
+    settings = { seed = 101, fps = "30", gpu = 1, adaptive = "crowd", only = { "grand", "pair" } },
+  })
+  local options = rust.savers()["hubble-block"].options
+  eq(options.seed, 101)
+  eq(options.fps, "30")
+  eq(options.gpu, 1)
+  eq(options.adaptive, "crowd")
+  eq(options.only, "grand,pair")
+  eq(options.scene, nil)
+  options.seed = 7
+  eq(rust.savers()["hubble-block"].options.seed, 101)
+  rust.setup({ rust = binary, block = true, settings = { seed = "18446744073709551615" } })
+  eq(rust.savers()["hubble-block"].options.seed, "18446744073709551615")
+  eq(rust.savers()["hubble-block"].options.fps, nil)
+end)
+
+test("takes the block's executable from an earlier setup", function()
+  local api, plugins = fake_rex()
+  local rust = rust_module(binary, false, api)
+  rust.setup({ rust = binary })
+  rust.setup({ block = true, settings = { palette = "compact", format = "png8" } })
+  eq(plugins[1].command[1], binary)
+  eq(rust.savers()["hubble-hd"].command[1], binary)
+  eq(rust.savers()["hubble-block"].options.palette, "compact")
+end)
+
+test("refuses to declare a second block program", function()
+  local api, plugins = fake_rex()
+  local rust = rust_module(binary, false, api)
+  rust.setup({ rust = binary, block = true })
+  raises(function()
+    rust.setup({ rust = binary .. ".other", block = true })
+  end, "hubble: the block plugin is already declared with another program")
+  eq(#plugins, 1)
+  eq(rust.options.rust, binary)
+end)
+
+test("says what a Rex block needs", function()
+  local api, plugins = fake_rex()
+  local rust = rust_module(binary, false, api)
+  raises(function()
+    rust.setup({ block = true })
+  end, "hubble: `block` needs `rust`")
+  raises(function()
+    rust.setup({ rust = binary, block = 1 })
+  end, "hubble: `block` is true or false")
+  raises(function()
+    rust.setup({ rust = binary, block = true, settings = { fps = 0 } })
+  end, "fps must be")
+  eq(#plugins, 0)
+  local old = rust_module(binary, false, {})
+  old.setup({ luajit = false })
+  raises(function()
+    old.setup({ rust = binary, block = true })
+  end, "has no rex.plugin")
+  eq(old.name(), "hubble")
+  eq(old.savers()["hubble-block"], nil)
+  local path = [[C:\My Tools\hubble-hd.exe]]
+  local windows = rust_module(path, true, api)
+  raises(function()
+    windows.setup({ rust = path, block = true, settings = { trust = 1 } })
+  end, "hubble: `block` is not available on Windows")
+  eq(#plugins, 0)
 end)
 
 test("adds to the savers it is given", function()

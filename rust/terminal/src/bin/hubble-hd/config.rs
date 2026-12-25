@@ -54,7 +54,8 @@ Rust flights for a Kitty graphics terminal. Press a key or click to exit.
   --trace                       First 3600 ticks as CSV on exit (2>flight.csv, macOS/Linux)
   --stored-blocks               Test uncompressed zlib blocks (--trace, format=shm-zlib)
   --overlay                     Show pose and elapsed sender time (filtered, mbps=0)
-  --mark-poses                  Draw a machine-readable pose (--trace, filtered, mbps=0)";
+  --mark-poses                  Draw a machine-readable pose (--trace, filtered, mbps=0)
+  rex-plugin                    Serve blocks to Rex, which starts this (first word, not Windows)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
