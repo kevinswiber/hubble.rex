@@ -21,12 +21,12 @@ This was seen with Rex.app 1.0.3-snapshot.2524.
 
 - macOS or Linux.
 - A Rex server with block plugins. This was tested with Rex Server & CLI 1.1.0-snapshot.3792.
-- A `hubble-hd` that has the `rex-plugin` subcommand. The v0.3.0 release doesn't, so today you need to [build it from source](rust-field.md#run-it).
+- Hubble v0.4.0 or newer. Older releases have no `rex-plugin` subcommand. The releases have no Linux package, so on Linux [build it from source](rust-field.md#run-it).
 - To use it as a screensaver, a [screensaver.rex](https://github.com/kevinswiber/screensaver.rex) that accepts block savers.
 
 ## Set it up
 
-1. Turn on `block` and give `rust` the absolute path of your build. Then pass `hubble.savers()` and `hubble.name()` to screensaver.rex as before.
+1. Turn on `block` and give `rust` the absolute path of your `hubble-hd`. Then pass `hubble.savers()` and `hubble.name()` to screensaver.rex as before.
 
    ```lua
    local hubble = require("hubble").setup({
@@ -40,7 +40,7 @@ This was seen with Rex.app 1.0.3-snapshot.2524.
    })
    ```
 
-   With Clutch, add `block = true` to `opts` in your Hubble spec. See the [local build example](../examples/clutch/hubble.lua).
+   With Clutch, add `block = true` to `opts` in your Hubble spec. The [managed example](../examples/clutch/managed.lua) and the [local build example](../examples/clutch/hubble.lua) both have the line commented out.
 
 2. Reload your Rex config.
 
