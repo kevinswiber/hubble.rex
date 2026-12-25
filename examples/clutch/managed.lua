@@ -2,12 +2,12 @@
 local windows = package.config:sub(1, 1) == "\\"
 return {
   "kevinswiber/hubble.rex",
-  tag = "v0.3.0",
+  tag = "v0.4.0",
   build = windows and { "pwsh", "-NoProfile", "-NonInteractive", "-File", "native/install.ps1" }
     or { "/bin/bash", "native/install.sh" },
   opts = {
     settings = windows and { trust = 1, fps = 30 } or nil,
-    -- block = true, -- Run as a Rex block. Needs a hubble-hd newer than v0.3.0. Not on Windows.
+    -- block = true, -- Run as a Rex block. Needs v0.4.0 or newer. Not on Windows.
   },
   config = function(_, opts)
     local hubble = require("hubble")

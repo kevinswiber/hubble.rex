@@ -186,3 +186,13 @@ Clutch upgraded both ARM64 hosts from v0.2.0 to `db0f4d6`. We verified each lock
 | Windows 11 ARM64 VM | About 61 seconds | One flight in one session with the existing `scene=field trust=1` settings. |
 
 All five processes used the verified v0.3.0 executables and accumulated CPU time. This check covered startup and launch settings. We did not measure displayed frames, repeat the disconnect cycle or unplug either host during this check. The Mac charger transition used a local build before publication.
+
+### v0.4.0 candidate verification
+
+On 25 December 2026 all four packages used [23f68bad6ec6](https://github.com/kevinswiber/hubble.rex/commit/23f68bad6ec6c2a8449900c560fe9b016e2cf8cb). The [pins](../native/) record the ZIP and executable SHA-256 values. Each archive passed layout, machine type, revision, extracted executable and checksum checks.
+
+- **macOS**. Rust 1.100.0 on Apple silicon produced the ARM64 and Intel ZIPs with optional GPU rendering. Both extracted binaries ran on this Mac after we set quarantine on disposable copies, with Rosetta for Intel. Both passed Developer ID and notarization checks. Apple accepted submissions `102ade7a-4712-4471-8af8-3282b7b51c20` (ARM64) and `0674c9bb-c2c3-43a3-8b1f-bc0f34993069` (Intel). The disposable ARM64 installer check passed install, rejection of an incorrect ZIP, upgrade from v0.3.0, offline rollback and detection of a damaged cache.
+- **Rex block**. The [plugin regression](../tests/rex_plugin.py) passed all 23 tests against each extracted Mac binary. In a private Rex Server 1.1.0-snapshot.3792, the extracted ARM64 binary came up as plugin version 0.4.0 at API revision 71. A block started Hubble only when first viewed and held it while unviewed. It handled pause, a new course, resize, `gpu=1 battery=1` and close. Over seven-second samples Hubble used 6.0% of one core while viewed and 0.1% while unviewed. This used a headless viewer. We did not run the Intel binary in a Rex server or press keys in the Rex app.
+- **Windows**. The [native runners](https://github.com/kevinswiber/hubble.rex/actions/runs/51863492159) produced both unsigned CPU-only packages and ran each extracted executable with `--help` on matching hardware. The same run built and started unsigned candidates on both Mac runner types. We did not run the Windows builds in a Rex pane. They have no block plugin.
+
+After publishing, verify public downloads, managed upgrades and idle activation separately. The draft checks use local archives.

@@ -1,6 +1,6 @@
 # Managed Hubble HD in Clutch
 
-The example targets v0.3.0. Check [published releases](https://github.com/kevinswiber/hubble.rex/releases) before switching tags. If v0.3.0 is still in draft, keep [the v0.2.0 spec](https://github.com/kevinswiber/hubble.rex/blob/v0.2.0/examples/clutch/managed.lua). Existing local installations can keep using the [ZIP method](install.md).
+The example targets v0.4.0. Check [published releases](https://github.com/kevinswiber/hubble.rex/releases) before switching tags. If v0.4.0 is still in draft, keep [the v0.3.0 spec](https://github.com/kevinswiber/hubble.rex/blob/v0.3.0/examples/clutch/managed.lua). Existing local installations can keep using the [ZIP method](install.md).
 
 Clutch installs the Rust executable. Rex runs the plugin with its built-in Lua. No separate Lua or LuaJIT installation is required.
 
@@ -28,9 +28,11 @@ Reload the configuration and choose **Plugins: Install** or **Plugins: Sync**. I
 
 ## Update and recover
 
-**Upgrading from v0.2.0** keeps the same playback settings by default. After v0.3.0 is published, change the tag and update the plugin before enabling [the battery cap](rust-field.md#automatic-battery-cap). Use `settings = { battery = 1 }` on Mac or `settings = { trust = 1, fps = 60, battery = 1 }` on Windows in the Hubble spec. A fixed rate of 30 Hz or less needs no cap. Remove the battery key before rolling back to an older build.
+**Upgrading from v0.3.0** keeps the same playback settings. After v0.4.0 is published, change the tag and update the plugin. To [run Hubble as a Rex block](rex-block.md) on a Mac, then add `block = true` to `opts` and update screensaver.rex to [6c8eb8e](https://github.com/kevinswiber/screensaver.rex/commit/6c8eb8e) or newer. Remove `block` before rolling back to an older build.
 
-**Upgrading from v0.1.0 or its preview** requires a new executable. Once published, set `tag = "v0.3.0"` and update [screensaver.rex](https://github.com/kevinswiber/screensaver.rex/commit/7a2183e45cbf7e4e61d5d5c1e122f51066abb409) to include the viewer observer. The next idle launch can then [pause when the last viewer leaves](install.md#when-the-last-viewer-leaves).
+**Upgrading from v0.2.0** keeps the same playback settings by default. Change the tag and update the plugin before enabling [the battery cap](rust-field.md#automatic-battery-cap). Use `settings = { battery = 1 }` on Mac or `settings = { trust = 1, fps = 60, battery = 1 }` on Windows in the Hubble spec. A fixed rate of 30 Hz or less needs no cap. Remove the battery key before rolling back to an older build.
+
+**Upgrading from v0.1.0 or its preview** requires a new executable. Set `tag = "v0.4.0"` and update [screensaver.rex](https://github.com/kevinswiber/screensaver.rex/commit/7a2183e45cbf7e4e61d5d5c1e122f51066abb409) to include the viewer observer. The next idle launch can then [pause when the last viewer leaves](install.md#when-the-last-viewer-leaves).
 
 1. Save the working Clutch lockfile or record the current plugin commit. Change the tag in the spec to the next published version, reload, then use **Plugins: Update**. The build runs outside config load when the managed checkout changes.
 2. On failure Clutch can withhold the plugin. Use **Plugins: Build** to retry a transient failure. A digest mismatch needs investigation. Never fix it by trusting the bytes just downloaded.
