@@ -7,10 +7,11 @@ return {
     or { "/bin/bash", "native/install.sh" },
   opts = {
     settings = windows and { trust = 1, fps = 30 } or nil,
+    -- block = true, -- Run as a Rex block. Needs a hubble-hd newer than v0.3.0. Not on Windows.
   },
   config = function(_, opts)
     local hubble = require("hubble")
     hubble.setup({ luajit = false })
-    hubble.setup({ rust = hubble.managed_binary(), settings = opts.settings })
+    hubble.setup({ rust = hubble.managed_binary(), settings = opts.settings, block = opts.block })
   end,
 }

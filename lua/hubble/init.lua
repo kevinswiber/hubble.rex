@@ -3,6 +3,7 @@
 --
 --   local hubble = require("hubble")
 --   require("screensaver").setup({ saver = hubble.name(), savers = hubble.savers() })
+-- luacheck: read globals rex
 local M = {}
 
 -- True on Windows, where Lua's directory separator is a backslash.
@@ -12,10 +13,18 @@ local WINDOWS = package.config:sub(1, 1) == "\\"
 ---@field luajit? string|false The LuaJIT that runs hubble-hd: its path, or a name that the shell can find. Left out, it is looked for. `false` disables LuaJIT.
 ---@field rust? string Absolute path to the Rust hubble-hd executable. Takes precedence over `luajit`.
 ---@field settings? table<string, number|string|string[]> Settings of hubble-hd's by name, such as `{ speed = 2 }`.
+---@field block? boolean Run Hubble as a Rex block. Needs `rust` and a Rex server with block plugins. Not on Windows.
 
 ---The options in use.
 ---@type HubbleOptions
 M.options = { settings = {} }
+
+-- The block type that `hubble-hd rex-plugin` offers.
+local BLOCK = "dev.swiber.hubble.field"
+-- The program declared to Rex as the block plugin. It is declared once, however often setup runs.
+local declared
+-- The block's options: the settings in use, each a number or text as it was given.
+local block_options = {}
 
 ---@param name string
 ---@return string? value Nil when the variable is unset or empty.
@@ -305,6 +314,15 @@ local function setting(can, name, value)
   return table.concat(wanted, ",")
 end
 
+-- A checked setting for a block's options, which keep the difference between numbers and text.
+local function as_given(name, given, checked)
+  -- A very large seed stays text, so that no digit of it is lost on the way to the plugin.
+  if type(given) == "number" and (name ~= "seed" or given < 1e14) then
+    return tonumber(checked)
+  end
+  return checked
+end
+
 -- Only the OS target is machine state. Clutch restores the pin with the checkout.
 -- No subprocess or network access during config load.
 function M.managed_binary()
@@ -332,7 +350,26 @@ function M.setup(opts)
   if type(opts) ~= "table" then
     error("hubble: the options are a table", 0)
   end
-  local options = { settings = {} }
+  local block, rust = opts.block, opts.rust
+  if block ~= nil and type(block) ~= "boolean" then
+    error("hubble: `block` is true or false", 0)
+  end
+  if block then
+    if WINDOWS then
+      error("hubble: `block` is not available on Windows", 0)
+    end
+    -- An earlier call may have named the executable.
+    if rust == nil then
+      rust = M.options.rust
+    end
+    if rust == nil then
+      error("hubble: `block` needs `rust`, the absolute path of a hubble-hd executable", 0)
+    end
+  end
+  local options, typed = { settings = {}, block = block or nil }, {}
+  if block then
+    options.rust = rust
+  end
   for name, value in pairs(opts) do
     if name == "rust" then
       if not rust_binary(value) then
@@ -348,12 +385,14 @@ function M.setup(opts)
       if type(value) ~= "table" then
         error("hubble: `settings` is a table of hubble-hd's settings, such as { speed = 2 }", 0)
       end
-      local can = opts.rust and RUST or known()
+      local can = rust and RUST or known()
       for key, each in pairs(value) do
         options.settings[key] = setting(can, key, each)
+        typed[key] = as_given(key, each, options.settings[key])
       end
-    else
-      error(("hubble: %s is not an option. The options are luajit, rust and settings."):format(tostring(name)), 0)
+    elseif name ~= "block" then
+      local message = "hubble: %s is not an option. The options are luajit, rust, settings and block."
+      error(message:format(tostring(name)), 0)
     end
   end
   local settings = options.settings
@@ -375,12 +414,25 @@ function M.setup(opts)
       error("hubble: place_ms must fit in half a frame period", 0)
     end
   end
-  M.options = options
+  -- Last, so that a setup with a mistake in it declares nothing.
+  if options.block then
+    -- Rex's own rex.plugin is a table that can be called, so only its absence is checked.
+    if not (rex and rex.plugin ~= nil) then
+      error("hubble: `block` needs a Rex with block plugins. This one has no rex.plugin.", 0)
+    end
+    if not declared then
+      rex.plugin({ name = "hubble", command = { options.rust, "rex-plugin" } })
+      declared = options.rust
+    elseif declared ~= options.rust then
+      error("hubble: the block plugin is already declared with another program", 0)
+    end
+  end
+  M.options, block_options = options, typed
   return M
 end
 
 ---The savers, as screensaver.rex's `savers` option takes them: `hubble`, and `hubble-hd` where
----there is a Rust executable or LuaJIT to run it.
+---there is a Rust executable or LuaJIT to run it, and `hubble-block` where `block` is on.
 ---@param into? table A `savers` table to add them to, which is returned.
 ---@return table savers
 function M.savers(into)
@@ -398,13 +450,24 @@ function M.savers(into)
     end
     savers["hubble-hd"] = { title = "Hubble HD", command = command, pause_file = M.options.rust and true or nil }
   end
+  if M.options.block then
+    local options = {}
+    for name, value in pairs(block_options) do
+      options[name] = value
+    end
+    savers["hubble-block"] = { title = "Hubble block", block = BLOCK, options = options }
+  end
   return savers
 end
 
----The better saver that this machine can run, for screensaver.rex's `saver` option: `hubble-hd`
----where Rust is selected or LuaJIT is available, and `hubble` elsewhere.
----@return "hubble-hd"|"hubble"
+---The better saver that this machine can run, for screensaver.rex's `saver` option:
+---`hubble-block` where `block` is on, `hubble-hd` where Rust is selected or LuaJIT is available,
+---and `hubble` elsewhere.
+---@return "hubble-block"|"hubble-hd"|"hubble"
 function M.name()
+  if M.options.block then
+    return "hubble-block"
+  end
   return (M.options.rust or M.luajit()) and "hubble-hd" or "hubble"
 end
 

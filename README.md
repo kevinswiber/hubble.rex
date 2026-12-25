@@ -21,6 +21,8 @@ Install Hubble on the server running screensaver.rex. Everyone viewing a pane se
 
 On Windows, read `%APPDATA%\rex` wherever this page says `~/.config/rex`.
 
+On macOS or Linux you can also [run Hubble as a Rex block](docs/rex-block.md). It is off by default and needs a local build today.
+
 ### With clutch.rex
 
 1. Set up [clutch.rex](https://github.com/kevinswiber/clutch.rex#installation) if you haven't. On Windows, follow its [Windows guide](https://github.com/kevinswiber/clutch.rex/blob/main/docs/windows.md).

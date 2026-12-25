@@ -8,6 +8,7 @@ return {
     rust = windows and binary .. ".exe" or binary,
     -- Use trust only in a Windows Rex pane that supports Kitty graphics.
     settings = windows and { trust = 1, fps = 30 } or nil,
+    -- block = true, -- Run as a Rex block. Needs Rex block plugins. Not on Windows.
   },
   config = function(_, opts)
     local hubble = require("hubble")
