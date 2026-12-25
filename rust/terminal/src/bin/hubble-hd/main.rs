@@ -15,6 +15,8 @@ mod paint;
 mod palette;
 mod pass;
 mod pause;
+#[cfg(unix)]
+mod plugin;
 mod power;
 mod present;
 #[cfg(test)]
@@ -32,6 +34,18 @@ use std::{
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "rex-plugin") {
+        #[cfg(unix)]
+        return plugin::run(&args[1..]);
+        #[cfg(not(unix))]
+        {
+            let _ = writeln!(
+                io::stderr(),
+                "hubble-hd: rex-plugin is not supported on this platform"
+            );
+            return ExitCode::from(2);
+        }
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{HELP}");
         return ExitCode::SUCCESS;
