@@ -196,3 +196,37 @@ On 25 December 2026 all four packages used [23f68bad6ec6](https://github.com/kev
 - **Windows**. The [native runners](https://github.com/kevinswiber/hubble.rex/actions/runs/51863492159) produced both unsigned CPU-only packages and ran each extracted executable with `--help` on matching hardware. The same run built and started unsigned candidates on both Mac runner types. We did not run the Windows builds in a Rex pane. They have no block plugin.
 
 After publishing, verify public downloads, managed upgrades and idle activation separately. The draft checks use local archives.
+
+### Stable v0.4.0 verification
+
+We published [v0.4.0](https://github.com/kevinswiber/hubble.rex/releases/tag/v0.4.0) on 25 December 2026. The tag and `main` pointed to `300a178` at publication. GitHub listed it as latest. All four ZIPs and four SHA-256 files downloaded anonymously matched the draft assets byte for byte. The public copies passed the release verifier against the [v0.4.0 pins](https://github.com/kevinswiber/hubble.rex/tree/v0.4.0/native/). The packages are the ones in the [candidate checks](#v040-candidate-verification).
+
+The [renderer and launcher checks](https://github.com/kevinswiber/hubble.rex/actions/runs/51865281861) passed on the release commit. The [published package checks](https://github.com/kevinswiber/hubble.rex/actions/runs/51865521961) passed on all four runners. Each runner downloaded its ZIP and checksum anonymously and ran the installer in temporary storage. On Apple silicon the public ARM64 package also passed an upgrade from v0.3.0, rejection of a bad checksum, offline rollback and detection of a damaged cache.
+
+#### Live Clutch upgrade and the Rex block on a Mac
+
+On an Apple silicon Mac, Clutch upgraded `hubble.rex` from v0.3.0 at `db0f4d6` to `300a178` with revision approval enabled. The spec followed the [managed guide](managed-install.md) with `tag = "v0.4.0"` and `block = true`. Before the approval Clutch refused the update and v0.3.0 kept running. After the approval in Rex it checked out the tag, ran the installer and recorded a successful build. The lockfile selected `300a178`. Clutch's `verify` reported no issues. The installed executable matched the pinned ARM64 SHA-256.
+
+Rex Server 1.1.0-snapshot.3792 ran that executable as plugin `hubble` version 0.4.0. [screensaver.rex at 6c8eb8e](https://github.com/kevinswiber/screensaver.rex/commit/6c8eb8ee503b0ff3839bb3d57b39f5542d06fb65) selected the `hubble-block` saver. In a temporary session, `screensaver_start` opened a `dev.swiber.hubble.field` block over the session's pane.
+
+| Check in the Rex app | Result |
+| --- | --- |
+| Picture | Galaxies filled the pane and moved. |
+| `p` | Paused the flight, then resumed it. |
+| `n` | Started a new course. |
+| Click | Closed the saver and returned the shell. |
+| GPU painter | The renderer ran `scene=field battery=1 gpu=1`. The I/O Registry listed a GPU device client for it in all 39 samples taken two seconds apart. |
+
+The renderer used about 5 to 6% of one core while viewed. The Rex app was 1.0.3-snapshot.2524.
+
+Moving this Mac from a local build to the release spec first loaded v0.3.0, which has no block plugin. That reload removed the plugin while two Hubble block savers were open. They stayed in their panes as unavailable. With `wake_all = false` a click didn't close them, so we closed them with `rex block close`. Close block savers before a reload that removes the plugin.
+
+We did not wait for an automatic idle start of the block, measure frame rate or run the Intel binary in a Rex server.
+
+#### Live Clutch upgrade on Windows
+
+On the Windows 11 ARM64 VM, one Clutch sync upgraded `hubble.rex` from `db0f4d6` to `300a178` and screensaver.rex from `7a2183e` to `6c8eb8e`. Only the tag changed in the Hubble spec. It keeps `trust = 1` and sets no `block`, because the Windows builds have no block plugin. Revision approval was off on this host for the sync. The lockfile selected `300a178`. Clutch's `verify` reported no issues. The installed executable matched the pinned ARM64 SHA-256.
+
+The `hubble-hd` saver selected the new executable with `scene=field trust=1`. A flight started by hand in a Rex session ran that executable. Over a five-second sample it used 21% of one core.
+
+This check covered the installed executable, the launch settings and CPU time. We did not wait for an automatic idle start, check displayed frames or run the x64 build in a Rex pane.
